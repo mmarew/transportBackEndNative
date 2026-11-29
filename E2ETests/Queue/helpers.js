@@ -7,7 +7,7 @@
 const axios = require("axios");
 const { v4: uuidv4 } = require("uuid");
 const { backendURL, usersData, usersRoles, journeyStatusMap, cancellationReasonsType, USER_STATUS } = require("../constants");
-const { authConfig } = require("../Utils");
+const { authConfig, getUserUniqueIdByPhone } = require("../Utils");
 const { pool } = require("../../Middleware/Database.config");
 const { ensureUser } = require("../Auth/ensureUser");
 const { queueState } = require("./state");
@@ -215,12 +215,11 @@ const createQueueOrganization = async (name, token = superAdminToken()) => {
  */
 const ensureQueueOrgAdminMembership = async (queueOrganizationUniqueId) => {
   await ensureUser({ userType: "queueOrgAdmin", options: { fetchAccount: false } });
-  const [admins] = await pool.query(
-    `SELECT u.userUniqueId FROM Users u WHERE u.phoneNumber = ?`,
-    [usersData.queueOrgAdmin.phoneNumber],
-  );
-  if (!admins[0]) return;
-  const userUniqueId = admins[0].userUniqueId;
+  const userUniqueId = await getUserUniqueIdByPhone({
+    token: superAdminToken(),
+    phoneNumber: usersData.queueOrgAdmin.phoneNumber,
+  });
+  if (!userUniqueId) return;
   const [existing] = await pool.query(
     `SELECT 1 FROM QueueOrganizationMembership
      WHERE queueOrganizationUniqueId = ? AND userUniqueId = ?

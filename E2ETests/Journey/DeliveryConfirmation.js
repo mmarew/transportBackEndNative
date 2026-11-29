@@ -9,7 +9,7 @@ const fs = require("fs");
 const path = require("path");
 const axios = require("axios");
 const { backendURL, usersData, runId } = require("../constants");
-const { authConfig } = require("../Utils");
+const { authConfig, findUserByPhone } = require("../Utils");
 const { pool } = require("../../Middleware/Database.config");
 const { report } = require("../Reporter");
 const { armExpect, disarmExpect } = require("../Expect");
@@ -84,18 +84,18 @@ const testCreateDeliveryConfirmation = async ({ user, payload = {} } = {}) => {
 const verifyReceiverUserCreated = async () => {
   const phone = receiverPhone();
   try {
-    const [[receiver]] = await pool.query(
-      "SELECT userUniqueId, fullName, phoneNumber FROM Users WHERE phoneNumber = ?",
-      [phone],
-    );
+    const token = usersData.admin?.token || usersData.driver?.token;
+    const receiver = token
+      ? await findUserByPhone({ token, phoneNumber: phone })
+      : null;
     if (receiver) {
       console.log(`✅ Receiver user auto-created/reused: ${receiver.userUniqueId} (${receiver.fullName})`);
       return receiver.userUniqueId;
     }
-    console.warn("⚠️  Receiver user NOT found in Users after create");
+    console.warn("⚠️  Receiver user NOT found via /api/admin/getUserByFilterDetailed after create");
     return null;
   } catch (error) {
-    console.warn("⚠️  Could not verify receiver user row:", error.message);
+    console.warn("⚠️  Could not verify receiver user via API:", error.message);
     return null;
   }
 };

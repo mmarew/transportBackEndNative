@@ -16,7 +16,7 @@
  */
 const axios = require("axios");
 const { backendURL, usersData, usersRoles, cancellationReasonsType } = require("../constants");
-const { authConfig } = require("../Utils");
+const { authConfig, getUserUniqueIdByPhone } = require("../Utils");
 const { report } = require("../Reporter");
 const { expectGuardRejection, expectSuccess } = require("../Expect");
 const { pool } = require("../../Middleware/Database.config.js");
@@ -256,13 +256,8 @@ const getFleetRow = (companyUniqueId, vehicleUniqueId) =>
     )
     .then(([rows]) => rows[0]);
 
-const resolveUserUniqueIdByPhone = async (phoneNumber) => {
-  const [rows] = await pool.query(
-    `SELECT userUniqueId FROM Users WHERE phoneNumber = ? LIMIT 1`,
-    [phoneNumber],
-  );
-  return rows[0]?.userUniqueId || null;
-};
+const resolveUserUniqueIdByPhone = async (phoneNumber, token, roleId) =>
+  getUserUniqueIdByPhone({ token, phoneNumber, roleId });
 
 const countActiveAssignmentsForDriver = async (driverUserUniqueId) => {
   const [rows] = await pool.query(
@@ -357,7 +352,11 @@ const runReplacementFlowTests = async () => {
   const companyUniqueId = companyAdmin.companies?.[0]?.companyUniqueId;
   const driverUserUniqueId = driver?.accountData?.userData?.userUniqueId;
   const vehicleUniqueId = driver?.accountData?.vehicle?.vehicleUniqueId;
-  const replacementDriver = await resolveUserUniqueIdByPhone(companyAdmin.phoneNumber);
+  const replacementDriver = await resolveUserUniqueIdByPhone(
+    companyAdmin.phoneNumber,
+    companyAdmin.token,
+    usersRoles.companyAdminRoleId,
+  );
   if (!companyUniqueId || !driverUserUniqueId || !vehicleUniqueId || !replacementDriver) {
     report.skip(
       "replacementFlow",

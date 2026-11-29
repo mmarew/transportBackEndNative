@@ -14,11 +14,10 @@ const {
   usersRoles,
   runId,
 } = require("../constants");
-const { authConfig } = require("../Utils");
+const { authConfig, getUserUniqueIdByPhone } = require("../Utils");
 const { ensureUser } = require("../Auth/ensureUser");
 const { ensureCoreUsers } = require("../Auth/bootstrap");
 const { report } = require("../Reporter");
-const { pool } = require("../../Middleware/Database.config");
 const {
   expectSuccess,
   expectGuardRejection,
@@ -47,13 +46,13 @@ const adminToken = () => usersData.admin?.token;
 const driverToken = () => usersData[DRIVER_KEY]?.token;
 
 const driverUserUniqueIdByPhone = async () => {
-  const [rows] = await pool.query(
-    "SELECT userUniqueId FROM Users WHERE phoneNumber = ? LIMIT 1",
-    [usersData[DRIVER_KEY].phoneNumber],
-  );
-  const userUniqueId = rows[0]?.userUniqueId;
+  const userUniqueId = await getUserUniqueIdByPhone({
+    token: adminToken(),
+    phoneNumber: usersData[DRIVER_KEY].phoneNumber,
+    roleId: usersRoles.driverRoleId,
+  });
   if (!userUniqueId) {
-    throw new Error(`No Users row for ${DRIVER_KEY}`);
+    throw new Error(`No user found via /api/admin/getUserByFilterDetailed for ${DRIVER_KEY}`);
   }
   usersData[DRIVER_KEY].userUniqueId = userUniqueId;
   return userUniqueId;

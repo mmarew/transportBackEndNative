@@ -10,7 +10,7 @@
 const axios = require("axios");
 const { v4: uuidv4 } = require("uuid");
 const { backendURL, usersData, usersRoles, runId } = require("../constants");
-const { authConfig } = require("../Utils");
+const { authConfig, getUserUniqueIdByPhone } = require("../Utils");
 const { ensureUser } = require("../Auth/ensureUser");
 const {
   getCompanies,
@@ -76,14 +76,15 @@ const registerVehicle = async ({ token, target, body }) =>
   );
 
 const userIdByPhone = async (userType) => {
-  const [rows] = await pool.query(
-    "SELECT userUniqueId FROM Users WHERE phoneNumber = ? LIMIT 1",
-    [usersData[userType].phoneNumber],
-  );
-  if (!rows[0]?.userUniqueId) {
-    throw new Error(`No Users row for ${userType}`);
+  const userUniqueId = await getUserUniqueIdByPhone({
+    token: tokenFor("supperAdmin"),
+    phoneNumber: usersData[userType].phoneNumber,
+    roleId: usersRoles.driverRoleId,
+  });
+  if (!userUniqueId) {
+    throw new Error(`No user found via /api/admin/getUserByFilterDetailed for ${userType}`);
   }
-  return rows[0].userUniqueId;
+  return userUniqueId;
 };
 
 const scalarCount = async (sql, params) => {

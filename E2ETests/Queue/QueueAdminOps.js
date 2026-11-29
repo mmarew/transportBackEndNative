@@ -4,7 +4,7 @@
 
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
-const { authConfig } = require("../Utils");
+const { authConfig, getUserUniqueIdByPhone } = require("../Utils");
 const { pool } = require("../../Middleware/Database.config");
 const { report } = require("../Reporter");
 const { armExpect, disarmExpect } = require("../Expect");
@@ -70,13 +70,10 @@ const testTQ34OverridePosition = async () => {
       throw new Error(`override failed: ${JSON.stringify(row)}`);
     }
 
-    const qadminUserUniqueId = await (async () => {
-      const [rows] = await pool.query(
-        `SELECT userUniqueId FROM Users WHERE phoneNumber = ?`,
-        [usersData.queueOrgAdmin.phoneNumber],
-      );
-      return rows[0]?.userUniqueId;
-    })();
+    const qadminUserUniqueId = await getUserUniqueIdByPhone({
+      token: qadminToken(),
+      phoneNumber: usersData.queueOrgAdmin.phoneNumber,
+    });
 
     const [auditRows] = await pool.query(
       `SELECT * FROM QueueAuditLog

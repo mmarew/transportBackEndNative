@@ -94,6 +94,47 @@ const getDriverDeviceToken = async ({ token, userUniqueId, roleId }) => {
   return null;
 };
 
+const USER_BY_FILTER_PATH = "/api/admin/getUserByFilterDetailed";
+
+const normalizePhone = (phoneNumber) =>
+  String(phoneNumber || "").replace(/[^0-9]/g, "");
+
+/**
+ * Resolve a user through the API instead of querying Users directly.
+ * `search` intentionally mirrors the documented admin filter example; the
+ * exact normalized phone comparison avoids false positives from that substring
+ * search (e.g. another phone sharing the same tail digits).
+ */
+const findUserByPhone = async ({ token, phoneNumber, roleId, page = 1, limit = 10 }) => {
+  if (!token) throw new Error("findUserByPhone requires an auth token");
+  if (!phoneNumber) return null;
+
+  const params = new URLSearchParams({
+    page: String(page),
+    limit: String(limit),
+    search: String(phoneNumber),
+  });
+  if (roleId !== undefined && roleId !== null) {
+    params.set("roleId", String(roleId));
+  }
+
+  const res = await axios.get(
+    `${backendURL}${USER_BY_FILTER_PATH}?${params.toString()}`,
+    authConfig(token),
+  );
+  const rows = Array.isArray(res?.data?.data) ? res.data.data : [];
+  const wanted = normalizePhone(phoneNumber);
+  const entry = rows.find((row) => {
+    const user = row?.user || row;
+    return Boolean(user?.userUniqueId) && normalizePhone(user?.phoneNumber) === wanted;
+  });
+  const user = entry?.user || entry || null;
+  return user?.userUniqueId ? user : null;
+};
+
+const getUserUniqueIdByPhone = async (opts) =>
+  (await findUserByPhone(opts))?.userUniqueId || null;
+
 const getNoAnswerDriverPair = async ({ token }) => {
   const res = await axios.get(
     backendURL +
@@ -120,6 +161,8 @@ const getNoAnswerDriverPair = async ({ token }) => {
 
 module.exports = {
   authConfig,
+  findUserByPhone,
+  getUserUniqueIdByPhone,
   getAnyJourneyDecision,
   getActiveDelinquencyType,
   getPendingAttachedDocument,

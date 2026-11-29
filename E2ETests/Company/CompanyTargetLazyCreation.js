@@ -10,8 +10,8 @@
 //   7. individual_target with 9 vehicles accepted
 
 const axios = require("axios");
-const { backendURL, usersData, journeyStatusMap } = require("../constants");
-const { authConfig } = require("../Utils");
+const { backendURL, usersData, usersRoles, journeyStatusMap } = require("../constants");
+const { authConfig, findUserByPhone } = require("../Utils");
 const { pool } = require("../../Middleware/Database.config");
 const { ACTIVE_JOURNEY_STATUSES } = require("../../Services/DriverQueue/helpers");
 const uuid = () => require("uuid").v4();
@@ -21,18 +21,23 @@ const testBatchIds = [];
 
 // ── Setup: find shipper and vehicle type ─────────────────────────────────────
 const setupContext = async () => {
-  const [users] = await pool.query(
-    `SELECT u.userUniqueId FROM Users u
-     JOIN UserRole ur ON u.userUniqueId = ur.userUniqueId
-     WHERE ur.roleId = 1 LIMIT 1`,
-  );
-  if (users.length === 0) throw new Error("No shipper user found — seed DB first");
+  const token = usersData.shipper?.token || usersData.admin?.token;
+  const user = token
+    ? await findUserByPhone({
+        token,
+        phoneNumber: usersData.shipper?.phoneNumber,
+        roleId: usersRoles.shipperRoleId,
+      })
+    : null;
+  if (!user) {
+    throw new Error("No shipper user found via /api/admin/getUserByFilterDetailed — seed DB first");
+  }
 
   const [vtypes] = await pool.query(`SELECT vehicleTypeUniqueId FROM VehicleTypes LIMIT 1`);
   if (vtypes.length === 0) throw new Error("No VehicleTypes found — seed DB first");
 
   return {
-    shipperUniqueId: users[0].userUniqueId,
+    shipperUniqueId: user.userUniqueId,
     vehicleTypeUniqueId: vtypes[0].vehicleTypeUniqueId,
   };
 };

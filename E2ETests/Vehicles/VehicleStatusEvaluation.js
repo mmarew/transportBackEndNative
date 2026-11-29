@@ -15,7 +15,7 @@ const {
   usersRoles,
   runId,
 } = require("../constants");
-const { authConfig } = require("../Utils");
+const { authConfig, getUserUniqueIdByPhone } = require("../Utils");
 const { ensureUser } = require("../Auth/ensureUser");
 const { ensureCoreUsers } = require("../Auth/bootstrap");
 const { pool } = require("../../Middleware/Database.config");
@@ -90,14 +90,15 @@ const waitForStatus = async (
 };
 
 const userIdByPhone = async (phoneNumber) => {
-  const [rows] = await pool.query(
-    "SELECT userUniqueId FROM Users WHERE phoneNumber = ? LIMIT 1",
-    [phoneNumber],
-  );
-  if (!rows[0]?.userUniqueId) {
-    throw new Error(`No Users row for phone ${phoneNumber}`);
+  const userUniqueId = await getUserUniqueIdByPhone({
+    token: adminToken(),
+    phoneNumber,
+    roleId: usersRoles.driverRoleId,
+  });
+  if (!userUniqueId) {
+    throw new Error(`No user found via /api/admin/getUserByFilterDetailed for phone ${phoneNumber}`);
   }
-  return rows[0].userUniqueId;
+  return userUniqueId;
 };
 
 const getVehicleTypes = async () => {
