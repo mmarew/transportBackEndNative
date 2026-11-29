@@ -939,6 +939,50 @@ const ensureDriverQueueHistorySnapshotShape = async (connection) => {
   );
 };
 
+/**
+ * Apply all idempotent schema migrations for existing deployments.
+ *
+ * Kept separate from createTable() so startup only creates missing tables and
+ * never ALTERs/rebuilds/drops columns or indexes implicitly. Fresh databases
+ * get the current shape from Database/schema/*.js and HistoryTables.js.
+ */
+const runSchemaMigrations = async () => {
+  const { database: dbName, ...configWithoutDb } = dbConfig;
+  const adminConnection = await mysql.createConnection({
+    ...configWithoutDb,
+    multipleStatements: true,
+  });
+
+  try {
+    await adminConnection.query(
+      `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+    );
+    await adminConnection.query(`USE \`${dbName}\``);
+
+    await ensureVehicleStatusDescriptionColumn(adminConnection);
+    await ensureAssignmentStatusColumnRenames(adminConnection);
+    await ensureQueueOrgReferences(adminConnection);
+    await ensureBatchCreatedByColumn(adminConnection);
+    await ensureDriverQueueNoUniqueVehicleDay(adminConnection);
+    await ensureDriverActiveRequestGuard(adminConnection);
+    await ensureDeliveryConfirmationColumns(adminConnection);
+    await ensureDeliveryConfirmationPhotoAttachedBy(adminConnection);
+    await ensureDeliveryConfirmationLiveJourneyKey(adminConnection);
+    await ensureCompanyBidRequestBatchColumn(adminConnection);
+    await ensureDeliveryConfirmationDriverSignatureColumn(adminConnection);
+    await ensureSchemaColumnCompleteness(adminConnection);
+    await ensureDriverQueueHistorySnapshotShape(adminConnection);
+    await ensureNoLegacyShipperRequestBatchId(adminConnection);
+    await ensureSchemaEnums(adminConnection);
+    await ensureDriverQueueStatusJourneyMapInt(adminConnection);
+
+    logger.info("Schema migrations completed");
+    return { message: "Schema migrations completed", data: null };
+  } finally {
+    await adminConnection.end();
+  }
+};
+
 const createTable = async () => {
   // Connect WITHOUT specifying the database so we can create it if it doesn't exist.
   const { database: dbName, ...configWithoutDb } = dbConfig;
@@ -962,78 +1006,9 @@ const createTable = async () => {
     // Create the audit-history tables (one snapshot table per tracked entity)
     await adminConnection.query(historyTablesDdl);
 
-    // Idempotently add the per-vehicle status reason column to both the live
-    // table and its history mirror (existing DBs don't rerun CREATE TABLE).
-    await ensureVehicleStatusDescriptionColumn(adminConnection);
-
-    // Idempotently rename the overloaded assignmentStatus columns to their
-    // unambiguous, table-specific names (driver link vs fleet availability).
-    await ensureAssignmentStatusColumnRenames(adminConnection);
-
-    // Idempotently enforce the BATCH-canonical queueOrganizationUniqueId model
-    // (see ensureQueueOrgReferences). Must run while this connection still has the DB selected.
-    await ensureQueueOrgReferences(adminConnection);
-
-    // Idempotently add the batch-creator audit columns (batchCreatedBy /
-    // batchCreatedByRoleId) — AUDIT metadata, not an access-scoping filter.
-    await ensureBatchCreatedByColumn(adminConnection);
-
-    // Idempotently drop DriverQueue's legacy one-entry-per-day UNIQUE key so
-    // re-check-in can insert a brand-new row (fresh queueUniqueId) — see
-    // ensureDriverQueueNoUniqueVehicleDay.
-    await ensureDriverQueueNoUniqueVehicleDay(adminConnection);
-
-    // Idempotently enforce "one active request per driver" at the DB level
-    // (see ensureDriverActiveRequestGuard). Must run while this connection still
-    // has the DB selected.
-    await ensureDriverActiveRequestGuard(adminConnection);
-
-    // Idempotently add the DeliveryConfirmations enforcement columns (settle
-    // hash, two signatures, statement, Tier-A OTP) — see
-    // ensureDeliveryConfirmationColumns. Must run while this connection still has
-    // the DB selected.
-    await ensureDeliveryConfirmationColumns(adminConnection);
-
-    // Idempotently add who-attached attribution on POD photos — see
-    // ensureDeliveryConfirmationPhotoAttachedBy. Must run while this connection
-    // still has the DB selected.
-    await ensureDeliveryConfirmationPhotoAttachedBy(adminConnection);
-
-    // Idempotently make the per-journey DeliveryConfirmations uniqueness
-    // live-only (generated column) so a soft-deleted confirmation no longer
-    // blocks re-creating one for the same journey — see
-    // ensureDeliveryConfirmationLiveJourneyKey.
-    await ensureDeliveryConfirmationLiveJourneyKey(adminConnection);
-
-    // Idempotently reconcile CompanyBidRequest's batch-linkage column to the
-    // canonical shipperRequestBatchUniqueId (rename/add) — must run while this
-    // connection still has the DB selected.
-    await ensureCompanyBidRequestBatchColumn(adminConnection);
-
-    // Idempotently reconcile the Tier-A on-road signature column to the
-    // canonical deliveryConfirmationDriverSignature (rename/add).
-    await ensureDeliveryConfirmationDriverSignatureColumn(adminConnection);
-
-    // Idempotently add any Database.js schema columns missing from existing
-    // tables (isPodRequired on ShipperRequest/Batch, Journey stage-columns).
-    await ensureSchemaColumnCompleteness(adminConnection);
-
-    // Idempotently rebuild DriverQueueHistory as a snapshot mirror of
-    // DriverQueue when the legacy columnName/oldValue/newValue pivot is present.
-    await ensureDriverQueueHistorySnapshotShape(adminConnection);
-
-    // Idempotently drop the legacy ShipperRequest.shipperRequestBatchId column
-    // left over from before the shipperRequestBatchUniqueId rename.
-    await ensureNoLegacyShipperRequestBatchId(adminConnection);
-
-    // Idempotently widen any ENUM columns whose schema value-set grew (e.g.
-    // decisionBy gained 'queue'/'company', bidStatus gained 'completed').
-    await ensureSchemaEnums(adminConnection);
-
-    // Idempotently convert DriverQueue.status from the legacy string ENUM to a
-    // journeyStatusMap INT id (see ensureDriverQueueStatusJourneyMapInt). Must
-    // run while this connection still has the DB selected.
-    await ensureDriverQueueStatusJourneyMapInt(adminConnection);
+    // Schema migrations are intentionally NOT run here. createTable() only
+    // creates the database/tables; existing deployments must run the explicit
+    // migration script (npm run db:migrate) to apply ALTER/rebuild changes.
   } finally {
     await adminConnection.end();
   }
@@ -1297,6 +1272,7 @@ const checkTableExists = async (tableName) => {
 
 module.exports = {
   createTable,
+  runSchemaMigrations,
   dropTable,
   dropAllTables,
   updateTable,
