@@ -92,7 +92,7 @@ const findNearbyDrivers = async ({ shipperRequest }) => {
         DriverRequest.originLatitude  BETWEEN ? AND ?
         AND DriverRequest.originLongitude BETWEEN ? AND ?
         AND ${driverRequestStatusFilter} -- Status 'Waiting' (or, for bid orders, also 'rejectedByDriver' — driver is free again)
-        AND vd.assignmentStatus = 'active'
+        AND vd.driverLinkStatus = 'active'
         AND Vehicle.vehicleTypeUniqueId = ?
         ${
           isBiddingOrder

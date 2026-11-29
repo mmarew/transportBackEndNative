@@ -84,7 +84,7 @@ const resolveRecalcTargets = async ({ ownerType, ownerUniqueId, roleId, document
     const [rows] = await executor.query(
       `SELECT driverUserUniqueId FROM VehicleDriver
         WHERE vehicleUniqueId = ?
-          AND assignmentStatus = 'active'
+          AND driverLinkStatus = 'active'
           AND vehicleDriverDeletedAt IS NULL`,
       [ownerUniqueId]
     );
@@ -433,7 +433,7 @@ const acceptRejectAttachedDocuments = async body => {
               `SELECT u.phoneNumber FROM VehicleDriver vd
                JOIN Users u ON vd.driverUserUniqueId = u.userUniqueId
                WHERE vd.vehicleUniqueId = ?
-                 AND vd.assignmentStatus = 'active'
+                 AND vd.driverLinkStatus = 'active'
                  AND vd.vehicleDriverDeletedAt IS NULL`,
               [ownerUniqueId]
             );

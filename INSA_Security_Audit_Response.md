@@ -754,7 +754,7 @@ The database schema spans 70+ tables defined in `Database/Database.js` as raw SQ
 **`VehicleStatusTypes`** — Status type definitions (active, inactive, deleted, suspended, rejected, reserved)
 **`VehicleStatus`** — Status assignments with start/end dates
 **`VehicleOwnership`** — Ownership tracking: `vehicleUniqueId`, `userUniqueId`, `roleId`, ownership dates
-**`VehicleDriver`** — Driver-to-vehicle assignments: `vehicleUniqueId`, `driverUserUniqueId`, `assignmentStatus` (active/inactive)
+**`VehicleDriver`** — Driver-to-vehicle assignments: `vehicleUniqueId`, `driverUserUniqueId`, `driverLinkStatus` (active/inactive; legacy alias `assignmentStatus`)
 
 ---
 
@@ -851,7 +851,7 @@ The database schema spans 70+ tables defined in `Database/Database.js` as raw SQ
 
 **`CompanyRole`** — Company internal roles: Owner, Manager, Dispatcher, Driver
 **`CompanyMembership`** — User-company membership: `companyUniqueId`, `userUniqueId`, `companyRoleId`, `isActive`
-**`CompanyVehicle`** — Fleet vehicle assignment: `companyUniqueId`, `vehicleUniqueId`, `assignmentStatus`
+**`CompanyVehicle`** — Fleet vehicle assignment: `companyUniqueId`, `vehicleUniqueId`, `fleetAvailabilityStatus` (legacy alias `assignmentStatus`)
 
 **`CompanyBidRequest`** — Company bids on shipper batch requests
 

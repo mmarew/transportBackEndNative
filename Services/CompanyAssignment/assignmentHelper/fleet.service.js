@@ -9,10 +9,10 @@ const logger = require("../../../Utils/logger");
  * ───────────────────────
  * Vehicle-side fence for every assignment path (single, bulk, replace): the
  * truck must exist, belong to the company that submitted the bid, and still be
- * `assignmentStatus = 'active'` in that company's fleet.
+ * `fleetAvailabilityStatus = 'active'` in that company's fleet.
  *
  * This is the manual-assign counterpart of the auto-assigner's SQL filter
- * (`assignmentAuto.service.js:141`), which already required `cv.assignmentStatus
+ * (`assignmentAuto.service.js:141`), which already required `cv.fleetAvailabilityStatus
  * = 'active'` — before this helper the manual/bulk paths had no vehicle check at
  * all, so a dispatcher could put a retired or foreign truck on a job.
  *
@@ -34,7 +34,7 @@ const assertAssignableVehicle = async ({ companyUniqueId, vehicleUniqueId, compa
 
   const [[vehicle]] = companyVehicleUniqueId
     ? await db().query(
-        `SELECT cv.vehicleUniqueId, cv.companyUniqueId, cv.assignmentStatus,
+        `SELECT cv.vehicleUniqueId, cv.companyUniqueId, cv.fleetAvailabilityStatus,
                 cv.companyVehicleDeletedAt
            FROM CompanyVehicle cv
           WHERE cv.companyVehicleUniqueId = ?
@@ -42,7 +42,7 @@ const assertAssignableVehicle = async ({ companyUniqueId, vehicleUniqueId, compa
         [companyVehicleUniqueId],
       )
     : await db().query(
-        `SELECT cv.vehicleUniqueId, cv.companyUniqueId, cv.assignmentStatus,
+        `SELECT cv.vehicleUniqueId, cv.companyUniqueId, cv.fleetAvailabilityStatus,
                 cv.companyVehicleDeletedAt
            FROM CompanyVehicle cv
           WHERE cv.vehicleUniqueId = ?
@@ -61,7 +61,7 @@ const assertAssignableVehicle = async ({ companyUniqueId, vehicleUniqueId, compa
     );
   }
 
-  if (vehicle.assignmentStatus !== "active") {
+  if (vehicle.fleetAvailabilityStatus !== "active") {
     throw new AppError(
       "Vehicle is not active in the fleet. A dispatcher must re-free it (PATCH /api/company/fleet/:companyVehicleUniqueId) before it can be assigned.",
       AppError.CONFLICT,
@@ -170,7 +170,7 @@ const maybeInactivateVehicleOnRepeatedPreconfirmRejection = async (opts = {}) =>
     if ((excludeId ? priorCount >= 1 : priorCount >= 2)) {
       await exec.query(
         `UPDATE CompanyVehicle
-            SET assignmentStatus = 'inactive'
+            SET fleetAvailabilityStatus = 'inactive'
           WHERE vehicleUniqueId = ?
             AND companyVehicleDeletedAt IS NULL`,
         [resolvedVehicle],

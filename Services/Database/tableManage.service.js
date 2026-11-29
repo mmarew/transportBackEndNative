@@ -232,6 +232,61 @@ const ensureVehicleStatusDescriptionColumn = async (connection) => {
 };
 
 /**
+ * `assignmentStatus` was overloaded: it meant a driver↔vehicle link on
+ * VehicleDriver and fleet-pool availability on CompanyVehicle. Rename the
+ * physical columns to the unambiguous names used by the API now:
+ *   VehicleDriver(.History).assignmentStatus  -> driverLinkStatus
+ *   CompanyVehicle(.History).assignmentStatus -> fleetAvailabilityStatus
+ *
+ * Existing deployments get an idempotent CHANGE COLUMN; fresh DBs already get
+ * the new names from Database/schema/*.js. Nothing here changes the stored
+ * values, so no data backfill is required.
+ */
+const ensureAssignmentStatusColumnRenames = async (connection) => {
+  const dbName = dbConfig.database;
+  const renames = [
+    ["VehicleDriver", "driverLinkStatus"],
+    ["VehicleDriverHistory", "driverLinkStatus"],
+    ["CompanyVehicle", "fleetAvailabilityStatus"],
+    ["CompanyVehicleHistory", "fleetAvailabilityStatus"],
+  ];
+
+  for (const [tableName, canonicalName] of renames) {
+    const [cols] = await connection.query(
+      `SELECT column_name AS columnName
+       FROM information_schema.columns
+       WHERE table_schema = ? AND table_name = ?
+         AND column_name IN ('assignmentStatus', ?)`,
+      [dbName, tableName, canonicalName],
+    );
+    const names = new Set(cols.map((row) => row.columnName));
+
+    if (names.has(canonicalName)) continue;
+
+    if (names.has("assignmentStatus")) {
+      await connection.query(
+        `ALTER TABLE \`${tableName}\`
+         CHANGE COLUMN \`assignmentStatus\` \`${canonicalName}\`
+         ENUM('active','inactive') NOT NULL DEFAULT 'active'`,
+      );
+      logger.info(
+        `Migration: renamed ${tableName}.assignmentStatus -> ${canonicalName}`,
+      );
+      continue;
+    }
+
+    // Defensive convergence: a table should never be missing both, but create
+    // the canonical column so a partially built DB still boots.
+    await connection.query(
+      `ALTER TABLE \`${tableName}\`
+       ADD COLUMN \`${canonicalName}\`
+       ENUM('active','inactive') NOT NULL DEFAULT 'active'`,
+    );
+    logger.info(`Migration: added missing ${tableName}.${canonicalName} column`);
+  }
+};
+
+/**
  * Idempotently drop the DriverQueue `uq_queue_vehicle_day` UNIQUE key.
  *
  * Re-check-in now RETIRES the previous same-day entry (soft-delete) and inserts
@@ -911,6 +966,10 @@ const createTable = async () => {
     // table and its history mirror (existing DBs don't rerun CREATE TABLE).
     await ensureVehicleStatusDescriptionColumn(adminConnection);
 
+    // Idempotently rename the overloaded assignmentStatus columns to their
+    // unambiguous, table-specific names (driver link vs fleet availability).
+    await ensureAssignmentStatusColumnRenames(adminConnection);
+
     // Idempotently enforce the BATCH-canonical queueOrganizationUniqueId model
     // (see ensureQueueOrgReferences). Must run while this connection still has the DB selected.
     await ensureQueueOrgReferences(adminConnection);
@@ -1243,6 +1302,7 @@ module.exports = {
   updateTable,
   checkTableExists,
   ensureDriverActiveRequestGuard,
+  ensureAssignmentStatusColumnRenames,
   ensureDeliveryConfirmationColumns,
   ensureDeliveryConfirmationPhotoAttachedBy,
   ensureCompanyBidRequestBatchColumn,

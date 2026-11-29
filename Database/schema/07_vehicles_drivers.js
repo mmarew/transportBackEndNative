@@ -97,7 +97,7 @@ CREATE TABLE IF NOT EXISTS VehicleDriver (
     vehicleDriverUniqueId VARCHAR(36) UNIQUE NOT NULL,  -- UUID for the assignment
     vehicleUniqueId VARCHAR(36) NOT NULL,               -- FK to Vehicle
      driverUserUniqueId VARCHAR(36) NOT NULL,            -- FK to Users (driver)
-    assignmentStatus ENUM('active','inactive') NOT NULL DEFAULT 'active',
+    driverLinkStatus ENUM('active','inactive') NOT NULL DEFAULT 'active',  -- Driver-vehicle link state (not dispatch eligibility)
     assignmentStartDate DATETIME NOT NULL,
     assignmentEndDate DATETIME NULL,
     vehicleDriverCreatedBy VARCHAR(36) NOT NULL,  -- Who created the vehicle driver assignment

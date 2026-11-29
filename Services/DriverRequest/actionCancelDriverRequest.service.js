@@ -317,7 +317,7 @@ const cancelDriverRequest = async (data) => {
             `UPDATE CompanyVehicle cv
                JOIN CompanyBidVehicleAssignment cba
                  ON cba.vehicleUniqueId = cv.vehicleUniqueId
-              SET cv.assignmentStatus = 'inactive'
+              SET cv.fleetAvailabilityStatus = 'inactive'
              WHERE cba.driverRequestUniqueId = (
                      SELECT driverRequestUniqueId FROM DriverRequest WHERE driverRequestId = ? LIMIT 1
                    )

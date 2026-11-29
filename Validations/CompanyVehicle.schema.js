@@ -23,6 +23,8 @@ exports.assignVehicle = Joi.object({
   assignmentEndDate: Joi.date().iso().optional().allow(null),
 }).unknown(true);
 
+const fleetAvailabilityStatusSchema = Joi.string().valid("active", "inactive");
+
 exports.companyVehicleParams = Joi.object({
   companyVehicleUniqueId: uuidSchema.required(),
 });
@@ -30,8 +32,9 @@ exports.companyVehicleParams = Joi.object({
 exports.getCompanyVehiclesQuery = Joi.object({
   companyUniqueId: uuidSchema.optional(),
   vehicleUniqueId: uuidSchema.optional(),
-  assignmentStatus: Joi.string().valid("active", "inactive").optional(),
-  // Independent of assignmentStatus; active uses the driver's current role status.
+  fleetAvailabilityStatus: fleetAvailabilityStatusSchema.optional(),
+  assignmentStatus: fleetAvailabilityStatusSchema.optional(), // legacy alias
+  // Independent of the fleet-pool flag; active uses the driver's current role status.
   driverStatus: Joi.string().valid("all", "active", "inactive").optional(),
   page: Joi.number().integer().min(1).default(1).optional(),
   limit: Joi.number().integer().min(1).max(PAGINATION.MAX_PAGE_SIZE).default(PAGINATION.DEFAULT_PAGE_SIZE).optional(),
@@ -49,13 +52,14 @@ exports.moveVehicle = Joi.object({
 
 // PATCH /api/company/fleet/:companyVehicleUniqueId — partial assignment update.
 exports.updateCompanyVehicle = Joi.object({
-  assignmentStatus: Joi.string().valid("active", "inactive").optional(),
+  fleetAvailabilityStatus: fleetAvailabilityStatusSchema.optional(),
+  assignmentStatus: fleetAvailabilityStatusSchema.optional(), // legacy alias
   assignmentStartDate: Joi.date().iso().optional(),
   assignmentEndDate: Joi.date().iso().optional().allow(null),
 })
   .min(1)
   .unknown(false)
   .messages({
-    "object.min": "Provide at least one field to update: assignmentStatus, assignmentStartDate or assignmentEndDate",
+    "object.min": "Provide at least one field to update: fleetAvailabilityStatus, assignmentStartDate or assignmentEndDate",
     "object.unknown": "Unknown field provided",
   });

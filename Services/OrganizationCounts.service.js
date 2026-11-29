@@ -32,7 +32,7 @@ exports.getOrganizationCounts = async () => {
     ),
     exec.query(
       `SELECT COUNT(*) AS total FROM CompanyVehicle
-       WHERE assignmentStatus = 'active' AND companyVehicleDeletedAt IS NULL`,
+       WHERE fleetAvailabilityStatus = 'active' AND companyVehicleDeletedAt IS NULL`,
     ),
     exec.query(
       `SELECT COUNT(DISTINCT cm.userUniqueId) AS total

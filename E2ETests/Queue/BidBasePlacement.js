@@ -187,7 +187,7 @@ const testQBB05AutoEnrollBidWinner = async ({ queueOrganizationUniqueId }) => {
            JOIN ShipperRequest sr ON sr.shipperRequestId = jd.shipperRequestId
            JOIN VehicleDriver vd
                  ON vd.driverUserUniqueId = u.userUniqueId
-                AND vd.assignmentStatus = 'active'
+                AND vd.driverLinkStatus = 'active'
            LEFT JOIN DriverQueue dq
                   ON dq.vehicleDriverUniqueId = vd.vehicleDriverUniqueId
                  AND dq.queueOrganizationUniqueId = ?

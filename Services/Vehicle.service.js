@@ -61,7 +61,7 @@ const createVehicle = async (data, user, driverUserUniqueId, options = {}) => {
       conditions: {
         vehicleUniqueId,
         driverUserUniqueId,
-        assignmentStatus: "active",
+        driverLinkStatus: "active",
       },
     });
     if (activeAssignmentForPlate?.length > 0) {
@@ -112,7 +112,7 @@ const createVehicle = async (data, user, driverUserUniqueId, options = {}) => {
   if (driverUserUniqueId) {
     const activeAssignments = await getData({
       tableName: "VehicleDriver",
-      conditions: { driverUserUniqueId, assignmentStatus: "active" },
+      conditions: { driverUserUniqueId, driverLinkStatus: "active" },
     });
     driverHasOtherVehicle = (activeAssignments || []).some(
       (assignment) => assignment.vehicleUniqueId !== vehicleUniqueId,
@@ -143,7 +143,7 @@ const createVehicle = async (data, user, driverUserUniqueId, options = {}) => {
     vehicleUniqueId,
     driverUserUniqueId: driverUserUniqueId,
     assignmentStartDate: currentDate(),
-    assignmentStatus: "active",
+    driverLinkStatus: "active",
     vehicleDriverCreatedBy: user?.userUniqueId,
   });
 
@@ -198,7 +198,7 @@ const updateVehicle = async (vehicleUniqueId, updateValues, user) => {
     const verification = await pool.query(
       `SELECT 1 FROM Vehicle v
        LEFT JOIN VehicleOwnership vo ON v.vehicleUniqueId = vo.vehicleUniqueId AND vo.ownershipEndDate IS NULL
-       LEFT JOIN VehicleDriver vd ON v.vehicleUniqueId = vd.vehicleUniqueId AND vd.assignmentStatus = 'active' AND vd.assignmentEndDate IS NULL
+       LEFT JOIN VehicleDriver vd ON v.vehicleUniqueId = vd.vehicleUniqueId AND vd.driverLinkStatus = 'active' AND vd.assignmentEndDate IS NULL
        WHERE v.vehicleUniqueId = ? 
          AND (vo.userUniqueId = ? OR vd.driverUserUniqueId = ?)
          AND v.vehicleDeletedAt IS NULL`,
@@ -248,7 +248,7 @@ const deleteVehicle = async (vehicleUniqueId, user) => {
     const verification = await pool.query(
       `SELECT 1 FROM Vehicle v
        LEFT JOIN VehicleOwnership vo ON v.vehicleUniqueId = vo.vehicleUniqueId AND vo.ownershipEndDate IS NULL
-       LEFT JOIN VehicleDriver vd ON v.vehicleUniqueId = vd.vehicleUniqueId AND vd.assignmentStatus = 'active' AND vd.assignmentEndDate IS NULL
+       LEFT JOIN VehicleDriver vd ON v.vehicleUniqueId = vd.vehicleUniqueId AND vd.driverLinkStatus = 'active' AND vd.assignmentEndDate IS NULL
        WHERE v.vehicleUniqueId = ? 
          AND (vo.userUniqueId = ? OR vd.driverUserUniqueId = ?)
          AND v.vehicleDeletedAt IS NULL`,
@@ -365,7 +365,7 @@ const getVehicles = async (query) => {
     FROM Vehicle v
     LEFT JOIN VehicleTypes vt ON v.vehicleTypeUniqueId = vt.vehicleTypeUniqueId
     LEFT JOIN VehicleOwnership vo ON v.vehicleUniqueId = vo.vehicleUniqueId AND vo.ownershipEndDate IS NULL
-    LEFT JOIN VehicleDriver vd ON v.vehicleUniqueId = vd.vehicleUniqueId AND vd.assignmentStatus = 'active' AND vd.assignmentEndDate IS NULL
+    LEFT JOIN VehicleDriver vd ON v.vehicleUniqueId = vd.vehicleUniqueId AND vd.driverLinkStatus = 'active' AND vd.assignmentEndDate IS NULL
     LEFT JOIN (
       SELECT vs.*
       FROM VehicleStatus vs
@@ -389,7 +389,7 @@ const getVehicles = async (query) => {
     SELECT COUNT(DISTINCT v.vehicleUniqueId) as total
     FROM Vehicle v
     LEFT JOIN VehicleOwnership vo ON v.vehicleUniqueId = vo.vehicleUniqueId AND vo.ownershipEndDate IS NULL
-    LEFT JOIN VehicleDriver vd ON v.vehicleUniqueId = vd.vehicleUniqueId AND vd.assignmentStatus = 'active' AND vd.assignmentEndDate IS NULL
+    LEFT JOIN VehicleDriver vd ON v.vehicleUniqueId = vd.vehicleUniqueId AND vd.driverLinkStatus = 'active' AND vd.assignmentEndDate IS NULL
     ${whereClause}
   `;
   const executor = transactionStorage.getStore() || pool;

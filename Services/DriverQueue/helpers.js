@@ -967,7 +967,7 @@ const assertDriverNotDoubleBooked = async ({
 const resolveLatestActiveVehicleDriverForUser = async ({ driverUserUniqueId }) => {
   const { data = [] } = await getVehicleDrivers({
     driverUserUniqueId,
-    assignmentStatus: "active",
+    driverLinkStatus: "active",
     limit: 1,
     sortBy: "createdAt",
     sortOrder: "DESC",
@@ -988,7 +988,7 @@ const resolveActiveVehicleDriver = async ({
   const { data = [] } = await getVehicleDrivers({
     vehicleDriverUniqueId,
     phoneNumber,
-    assignmentStatus: "active",
+    driverLinkStatus: "active",
     limit: 1,
   });
   const vehicleDriver = data[0];

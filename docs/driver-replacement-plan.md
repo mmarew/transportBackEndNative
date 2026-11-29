@@ -14,7 +14,7 @@ finish it, and the dispatcher controls which vehicles may be assigned.
 | D1 | Replacement triggers = **driver cancel after acceptance** *and* **company recall** (post-confirm only). Pre-confirm `rejected_by_driver` does **not** deactivate a vehicle. |
 | D2 | Replacement is created through a new **atomic** `POST /api/company/assignments/:assignmentUniqueId/replace` (close old + open new in one transaction). |
 | D3 | The replacement assignment row carries status **`reassigned`** (schema spec, `18_company_bidding.js:100-101`). |
-| D4 | On a post-confirm drop/recall the replaced driver's `CompanyVehicle.assignmentStatus` goes **`active` → `inactive`**. |
+| D4 | On a post-confirm drop/recall the replaced driver's `CompanyVehicle.fleetAvailabilityStatus` goes **`active` → `inactive`**. |
 | D5 | Re-freeing is **manual only** — a dispatcher flips it back with the existing `PATCH /api/company/fleet/:companyVehicleUniqueId`. Normal `completed` never touches the flag. |
 | D6 | Assignment is allowed **only for `active` vehicles** (single, bulk and auto). |
 | D7 | Assignment endpoints stay gated to **platform admin / super admin / company admin / dispatcher** (already shipped: `Middleware/VerifyToken.js`). |
@@ -29,7 +29,7 @@ finish it, and the dispatcher controls which vehicles may be assigned.
   because `CompanyBidVehicleAssignment` has no UNIQUE on the slot.
 - **Gaps:**
   1. `cancelled_by_company` is written by nothing — the company cannot recall a driver who will not cancel. `DELETE /assignments/:id` is a bare soft-delete with no status and a copy-pasted message.
-  2. `assignmentCreate.service.js` performs **no `CompanyVehicle` check at all** — neither ownership nor `assignmentStatus='active'` (only `assignmentAuto.service.js:141` filters active).
+  2. `assignmentCreate.service.js` performs **no `CompanyVehicle` check at all** — neither ownership nor `fleetAvailabilityStatus='active'` (only `assignmentAuto.service.js:141` filters active).
   3. `needsReassignment` is keyed exclusively on a prior `cancelled_by_driver`, so rejected/recalled slots read as `notAssigned`.
   4. `reassigned` exists in the live enum but is never written; two filters already expect it (`cancelBatch.service.js:246`, `partialCancelBatch.service.js:164`), while three exact-match `= 'assigned'` filters would lose a `reassigned` slot from every bucket.
   5. No test covers CancelRules R1 (`E2ETests/Company/CancelRules.js:6-7`, header only).
@@ -53,13 +53,13 @@ finish it, and the dispatcher controls which vehicles may be assigned.
 - [x] Return `{ previousAssignmentUniqueId, assignment }`. — returns `{previousAssignmentUniqueId, assignmentUniqueId, assignmentStatus: "reassigned", shipperRequestUniqueId, driverRequestUniqueId, journeyDecisionUniqueId}`; live curl → 201.
 
 ### P3 — "Assign actives only"
-- [x] `createAssignment`: assert the vehicle belongs to the bid's company and is `assignmentStatus='active'` (409 otherwise). — `assertAssignableVehicle` (`assignmentHelper/fleet.service.js`: 404 unknown / 403 foreign / 409 inactive).
+- [x] `createAssignment`: assert the vehicle belongs to the bid's company and is `fleetAvailabilityStatus='active'` (409 otherwise). — `assertAssignableVehicle` (`assignmentHelper/fleet.service.js`: 404 unknown / 403 foreign / 409 inactive).
 - [x] `createBulkAssignments`: same check per row. — one bad row fails the whole atomic batch.
 - [x] `assignmentAuto`: unchanged (already filters active).
 - [x] Re-free documented against the existing `PATCH /api/company/fleet/:companyVehicleUniqueId`. — `fleet.service.js` docblock + `recall.service.js:186` comment; E2E D5 asserts the re-free round-trip.
 
 ### P4 — Deactivate the replaced driver's vehicle
-- [x] `cancelled_by_driver` path (`actionCancelDriverRequest.service.js:313-329`) → `CompanyVehicle.assignmentStatus='inactive'`.
+- [x] `cancelled_by_driver` path (`actionCancelDriverRequest.service.js:313-329`) → `CompanyVehicle.fleetAvailabilityStatus='inactive'`.
 - [x] `cancelled_by_company` path (P1/P2) → same. — `recall.service.js:190-191`.
 - [x] Not applied to `rejected_by_driver`, not applied to `completed`. — grep: only the two sites above write `inactive` (excluding the unrelated fleet soft-delete).
 

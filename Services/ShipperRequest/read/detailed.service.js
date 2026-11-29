@@ -337,7 +337,7 @@ const getDetailedJourneyData = async (shipperRequests) => {
     if (allDriverUserIds.length > 0) {
       const [allVehicles] = await executor.query(
         `SELECT V.*, VD.vehicleDriverId, VD.vehicleDriverUniqueId,
-                VD.driverUserUniqueId, VD.assignmentStatus, VD.assignmentStartDate,
+                VD.driverUserUniqueId, VD.driverLinkStatus, VD.assignmentStartDate,
                 VD.assignmentEndDate, VD.vehicleDriverCreatedBy, VD.vehicleDriverUpdatedBy,
                 VD.vehicleDriverDeletedBy, VD.vehicleDriverCreatedAt, VD.vehicleDriverUpdatedAt,
                 VD.vehicleDriverDeletedAt,
@@ -348,7 +348,7 @@ const getDetailedJourneyData = async (shipperRequests) => {
          FROM Vehicle V
          JOIN VehicleDriver VD ON V.vehicleUniqueId = VD.vehicleUniqueId
          JOIN VehicleTypes VT ON V.vehicleTypeUniqueId = VT.vehicleTypeUniqueId
-         WHERE VD.driverUserUniqueId IN (?) AND VD.assignmentStatus = 'active'`,
+         WHERE VD.driverUserUniqueId IN (?) AND VD.driverLinkStatus = 'active'`,
         [allDriverUserIds],
       );
       for (const v of allVehicles) {
@@ -597,9 +597,17 @@ const getDetailedJourneyData = async (shipperRequests) => {
       item.driverRequests = decisions
         .map((decision) => {
           const driver = driversByRequestId.get(decision.driverRequestId);
+          const vehicleOfDriver =
+            vehiclesByDriver.get(driver.userUniqueId) || null;
           return {
             ...driver,
-            vehicleOfDriver: vehiclesByDriver.get(driver.userUniqueId) || null,
+            vehicleOfDriver: vehicleOfDriver
+              ? {
+                  ...vehicleOfDriver,
+                  // Legacy alias for existing clients.
+                  assignmentStatus: vehicleOfDriver.driverLinkStatus,
+                }
+              : null,
             driverProfilePhoto: photosByDriver.get(driver.userUniqueId) || null,
           };
         })
@@ -617,9 +625,17 @@ const getDetailedJourneyData = async (shipperRequests) => {
           if (!driver) {
             return null;
           }
+          const vehicleOfDriver =
+            vehiclesByDriver.get(driver.userUniqueId) || null;
           return {
             ...driver,
-            vehicleOfDriver: vehiclesByDriver.get(driver.userUniqueId) || null,
+            vehicleOfDriver: vehicleOfDriver
+              ? {
+                  ...vehicleOfDriver,
+                  // Legacy alias for existing clients.
+                  assignmentStatus: vehicleOfDriver.driverLinkStatus,
+                }
+              : null,
             driverProfilePhoto: photosByDriver.get(driver.userUniqueId) || null,
           };
         })

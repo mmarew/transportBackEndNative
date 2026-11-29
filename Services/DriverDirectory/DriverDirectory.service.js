@@ -89,7 +89,7 @@ exports.searchDriverDirectory = async ({
   const offset = (currentPage - 1) * pageLimit;
 
   const conditions = [
-    "vd.assignmentStatus = 'active'",
+    "vd.driverLinkStatus = 'active'",
     "vd.vehicleDriverDeletedAt IS NULL",
     "v.vehicleDeletedAt IS NULL",
     "u.userDeletedAt IS NULL",

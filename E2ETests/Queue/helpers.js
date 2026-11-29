@@ -78,7 +78,7 @@ const onboardQueueDriver = async ({ driverKey, vehicleTypeIndex }) => {
   );
 
   const vd = await axios.get(
-    backendURL + "/api/vehicleDriver?driverUserUniqueId=self&assignmentStatus=active",
+    backendURL + "/api/vehicleDriver?driverUserUniqueId=self&driverLinkStatus=active",
     authConfig(token),
   );
   const row = Array.isArray(vd.data.data) ? vd.data.data[0] : vd.data.data;

@@ -23,7 +23,7 @@ const getAssignmentAvailability = async ({ companyUniqueId, vehicleTypeUniqueId,
     `SELECT 
        cv.companyVehicleUniqueId,
        cv.vehicleUniqueId,
-       cv.assignmentStatus AS companyVehicleAssignmentStatus,
+       cv.fleetAvailabilityStatus AS companyVehicleFleetAvailabilityStatus,
        v.plateNumber,
        v.vehicleTypeUniqueId,
        vd.driverUserUniqueId,
@@ -91,9 +91,9 @@ const getAssignmentAvailability = async ({ companyUniqueId, vehicleTypeUniqueId,
      LEFT JOIN UserRoleStatusCurrent ursc ON ursc.userRoleId = ur.userRoleId
      LEFT JOIN Statuses s ON s.statusId = ursc.statusId
      WHERE cv.companyUniqueId = ?
-       AND cv.assignmentStatus = 'active'
+       AND cv.fleetAvailabilityStatus = 'active'
        AND cv.companyVehicleDeletedAt IS NULL
-       AND vd.assignmentStatus = 'active'
+       AND vd.driverLinkStatus = 'active'
        AND u.isDeleted IS NULL
        AND u.userDeletedAt IS NULL
        ${vehicleTypeFilter}

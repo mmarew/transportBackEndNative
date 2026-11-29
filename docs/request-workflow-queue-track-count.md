@@ -434,7 +434,7 @@ findNearbyDrivers:
    - exact Haversine great-circle distance
    - MAX_RADIUS_KM = 10
    - DriverRequest.journeyStatusId = 1 (waiting)
-   - active vehicle assignment (VehicleDriver.assignmentStatus = 'active')
+   - active vehicle assignment (VehicleDriver.driverLinkStatus = 'active')
    - matching vehicle type
    - ORDER BY distanceKm ASC, driverRequestId ASC (FIFO tiebreaker)
    - HAVING distanceKm <= 10

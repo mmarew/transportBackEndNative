@@ -91,7 +91,7 @@ const getCompanyVehicles = async ({
   const url =
     backendURL +
     COMPANY_VEHICLE_ENDPOINTS.GET_COMPANY_VEHICLES +
-    `?companyUniqueId=${company.companyUniqueId}&assignmentStatus=active${driverStatusFilter}`;
+    `?companyUniqueId=${company.companyUniqueId}&fleetAvailabilityStatus=active${driverStatusFilter}`;
   const config = { ...authConfig(token) };
 
   try {

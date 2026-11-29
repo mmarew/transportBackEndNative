@@ -80,7 +80,7 @@ const getDriverVehicle = async (executor, driverUserUniqueId) => {
             vt.vehicleTypeName, vt.vehicleTypeUniqueId
      FROM Users u
      JOIN VehicleDriver vd ON vd.driverUserUniqueId = u.userUniqueId
-       AND vd.assignmentStatus = 'active' AND vd.vehicleDriverDeletedAt IS NULL
+       AND vd.driverLinkStatus = 'active' AND vd.vehicleDriverDeletedAt IS NULL
      JOIN Vehicle v          ON v.vehicleUniqueId        = vd.vehicleUniqueId
      JOIN VehicleTypes vt    ON vt.vehicleTypeUniqueId   = v.vehicleTypeUniqueId
      WHERE u.userUniqueId = ? LIMIT 1`,

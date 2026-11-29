@@ -119,7 +119,7 @@ const getUnauthorizedDriver = async query => {
   if (vehicleType || licensePlate || search && search.trim() !== "") {
     joins += `
     LEFT JOIN VehicleDriver ON Users.userUniqueId = VehicleDriver.driverUserUniqueId 
-      AND VehicleDriver.assignmentStatus = 'active'
+      AND VehicleDriver.driverLinkStatus = 'active'
       AND VehicleDriver.assignmentEndDate IS NULL
     LEFT JOIN Vehicle ON VehicleDriver.vehicleUniqueId = Vehicle.vehicleUniqueId
       AND Vehicle.vehicleDeletedAt IS NULL

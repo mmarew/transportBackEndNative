@@ -134,7 +134,7 @@ const authorizeDocumentAccess = () => {
             `SELECT vehicleUniqueId FROM VehicleDriver
              WHERE driverUserUniqueId = ?
                AND vehicleUniqueId = ?
-               AND assignmentStatus = 'active'
+               AND driverLinkStatus = 'active'
                AND vehicleDriverDeletedAt IS NULL
              LIMIT 1`,
             [currentUser.userUniqueId, targetUniqueId],
@@ -162,7 +162,7 @@ const authorizeDocumentAccess = () => {
              INNER JOIN CompanyMembership cm
                ON cm.companyUniqueId = cv.companyUniqueId
              WHERE cv.vehicleUniqueId = ?
-               AND cv.assignmentStatus = 'active'
+               AND cv.fleetAvailabilityStatus = 'active'
                AND cv.companyVehicleDeletedAt IS NULL
                AND cm.userUniqueId = ?
                AND cm.isActive = 1

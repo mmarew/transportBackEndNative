@@ -93,13 +93,13 @@ const scalarCount = async (sql, params) => {
 
 const activeDriverLinks = (vehicleUniqueId) =>
   scalarCount(
-    "SELECT COUNT(*) AS n FROM VehicleDriver WHERE vehicleUniqueId = ? AND assignmentStatus = 'active'",
+    "SELECT COUNT(*) AS n FROM VehicleDriver WHERE vehicleUniqueId = ? AND driverLinkStatus = 'active'",
     [vehicleUniqueId],
   );
 
 const activeDriverLinksForDriver = (driverUserUniqueId) =>
   scalarCount(
-    "SELECT COUNT(*) AS n FROM VehicleDriver WHERE driverUserUniqueId = ? AND assignmentStatus = 'active'",
+    "SELECT COUNT(*) AS n FROM VehicleDriver WHERE driverUserUniqueId = ? AND driverLinkStatus = 'active'",
     [driverUserUniqueId],
   );
 
@@ -112,7 +112,7 @@ const activeOwnerships = (vehicleUniqueId) =>
 const activeFleetLinks = (vehicleUniqueId, companyUniqueId) =>
   scalarCount(
     `SELECT COUNT(*) AS n FROM CompanyVehicle
-     WHERE vehicleUniqueId = ? AND companyUniqueId = ? AND assignmentStatus = 'active'`,
+     WHERE vehicleUniqueId = ? AND companyUniqueId = ? AND fleetAvailabilityStatus = 'active'`,
     [vehicleUniqueId, companyUniqueId],
   );
 
@@ -213,8 +213,11 @@ const runVehicleRegistrationTargetTests = async ({
   const companyDriverUid = await userIdByPhone("vrDriverCompany");
   const superDriverUid = await userIdByPhone("vrDriverSuper");
 
-  // Baseline vehicle for the "driver already registered before" regressions.
+  // Baseline vehicles for the "driver already registered before" regressions
+  // and the no-driver fleet-status alias checks.
   let companyDriverFirstVehicleId = null;
+  let sentinelVehicleId = null;
+  let sentinelFleetId = null;
 
   // VR-01 — driver /self keeps the full onboarding behavior.
   await runCase("VR-01 driver /self creates vehicle + driver + ownership", async () => {
@@ -255,7 +258,7 @@ const runVehicleRegistrationTargetTests = async ({
     const vehicleUniqueId = vehicleUniqueIdFrom(res);
     const [rows] = await pool.query(
       `SELECT driverUserUniqueId FROM VehicleDriver
-       WHERE vehicleUniqueId = ? AND assignmentStatus = 'active'`,
+       WHERE vehicleUniqueId = ? AND driverLinkStatus = 'active'`,
       [vehicleUniqueId],
     );
     if (rows[0]?.driverUserUniqueId !== adminUid) {
@@ -274,7 +277,7 @@ const runVehicleRegistrationTargetTests = async ({
     const vehicleUniqueId = vehicleUniqueIdFrom(res);
     const [rows] = await pool.query(
       `SELECT driverUserUniqueId FROM VehicleDriver
-       WHERE vehicleUniqueId = ? AND assignmentStatus = 'active'`,
+       WHERE vehicleUniqueId = ? AND driverLinkStatus = 'active'`,
       [vehicleUniqueId],
     );
     if (rows[0]?.driverUserUniqueId !== superDriverUid) {
@@ -298,7 +301,7 @@ const runVehicleRegistrationTargetTests = async ({
     }
     const [rows] = await pool.query(
       `SELECT driverUserUniqueId FROM VehicleDriver
-       WHERE vehicleUniqueId = ? AND assignmentStatus = 'active'`,
+       WHERE vehicleUniqueId = ? AND driverLinkStatus = 'active'`,
       [vehicleUniqueId],
     );
     if (rows[0]?.driverUserUniqueId !== companyDriverUid) {
@@ -316,6 +319,7 @@ const runVehicleRegistrationTargetTests = async ({
       body: { ...baseBody(), companyUniqueId },
     });
     const vehicleUniqueId = vehicleUniqueIdFrom(res);
+    sentinelVehicleId = vehicleUniqueId;
     if (res.data?.data?.vehicleOnly !== true) {
       throw new Error("Response did not flag vehicleOnly: true");
     }
@@ -330,6 +334,110 @@ const runVehicleRegistrationTargetTests = async ({
     }
     report.pass("VR-06 no-driver-is-assigned-yet creates vehicle-only company vehicle");
   });
+
+  // VR-06b — canonical/legacy fleet status names, raw pool flag, and the
+  // document-driven effective status in the fleet response.
+  await runCase("VR-06b fleet status aliases and effective status", async () => {
+    if (!sentinelVehicleId) {
+      throw new Error("VR-06 did not produce a sentinel vehicle");
+    }
+    const fleetUrl = `${backendURL}/api/company/fleet`;
+    const auth = authConfig(tokenFor("companyAdmin"));
+    const [dbRows] = await pool.query(
+      `SELECT companyVehicleUniqueId, fleetAvailabilityStatus
+         FROM CompanyVehicle
+        WHERE vehicleUniqueId = ? AND companyUniqueId = ? AND companyVehicleDeletedAt IS NULL`,
+      [sentinelVehicleId, companyUniqueId],
+    );
+    const fleetRow = dbRows[0];
+    if (!fleetRow) {
+      throw new Error("Sentinel vehicle is missing its CompanyVehicle row");
+    }
+    const companyVehicleUniqueId = fleetRow.companyVehicleUniqueId;
+    sentinelFleetId = companyVehicleUniqueId;
+    const originalRawStatus = fleetRow.fleetAvailabilityStatus;
+
+    const listByCanonical = await axios.get(
+      `${fleetUrl}?companyUniqueId=${companyUniqueId}&vehicleUniqueId=${sentinelVehicleId}&fleetAvailabilityStatus=${originalRawStatus}`,
+      auth,
+    );
+    const item = listByCanonical.data?.data?.[0];
+    if (!item) {
+      throw new Error("Canonical fleetAvailabilityStatus query did not find the vehicle");
+    }
+    // A freshly registered vehicle has no mandatory documents, so the dispatch-
+    // aware canonical value is inactive even though the raw pool flag is active.
+    if (item.fleetAvailabilityStatus !== "inactive") {
+      throw new Error(
+        `Expected effective fleetAvailabilityStatus inactive, got ${item.fleetAvailabilityStatus}`,
+      );
+    }
+    if (item.fleetAssignmentStatus !== originalRawStatus) {
+      throw new Error(
+        `fleetAssignmentStatus must expose the raw pool flag ${originalRawStatus}, got ${item.fleetAssignmentStatus}`,
+      );
+    }
+    if (item.assignmentStatus !== item.fleetAvailabilityStatus) {
+      throw new Error("Legacy assignmentStatus must mirror the effective status");
+    }
+    const statusFields = [
+      "VehicleStatusTypeId",
+      "VehicleStatusTypeUniqueId",
+      "VehicleStatusTypeName",
+      "VehicleStatusTypeDescription",
+      "statusDescription",
+    ];
+    const missingStatusFields = statusFields.filter((field) => !(field in item));
+    if (missingStatusFields.length) {
+      throw new Error(`Fleet response is missing: ${missingStatusFields.join(", ")}`);
+    }
+
+    const listByLegacy = await axios.get(
+      `${fleetUrl}?companyUniqueId=${companyUniqueId}&vehicleUniqueId=${sentinelVehicleId}&assignmentStatus=${originalRawStatus}`,
+      auth,
+    );
+    if (!listByLegacy.data?.data?.length) {
+      throw new Error("Legacy assignmentStatus fleet query did not find the vehicle");
+    }
+
+    const patchedByLegacy = await axios.patch(
+      `${fleetUrl}/${companyVehicleUniqueId}`,
+      { assignmentStatus: "inactive" },
+      auth,
+    );
+    if (
+      patchedByLegacy.data?.data?.fleetAvailabilityStatus !== "inactive" ||
+      patchedByLegacy.data?.data?.assignmentStatus !== "inactive"
+    ) {
+      throw new Error("Legacy fleet PATCH did not return the canonical/legacy status fields");
+    }
+    const [afterLegacyRows] = await pool.query(
+      "SELECT fleetAvailabilityStatus FROM CompanyVehicle WHERE companyVehicleUniqueId = ?",
+      [companyVehicleUniqueId],
+    );
+    if (afterLegacyRows[0]?.fleetAvailabilityStatus !== "inactive") {
+      throw new Error("Legacy fleet PATCH did not write fleetAvailabilityStatus");
+    }
+
+    await axios.patch(
+      `${fleetUrl}/${companyVehicleUniqueId}`,
+      { fleetAvailabilityStatus: originalRawStatus },
+      auth,
+    );
+    report.pass("VR-06b fleet status aliases and effective status");
+  });
+
+  await runCase("VR-06c conflicting fleet statuses are rejected", () =>
+    expectRejection(
+      "VR-06c conflicting fleet statuses are rejected",
+      400,
+      () =>
+        axios.patch(
+          `${backendURL}/api/company/fleet/${sentinelFleetId}`,
+          { fleetAvailabilityStatus: "active", assignmentStatus: "inactive" },
+          authConfig(tokenFor("companyAdmin")),
+        ),
+    ));
 
   // VR-07 — company admin cannot use the sentinel without a company.
   await runCase("VR-07 company admin no-driver target requires companyUniqueId", () =>

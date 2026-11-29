@@ -240,7 +240,7 @@ const verifyDriverJourneyStatus = async ({ userUniqueId, activeRequest }) => {
     // Step 1: Check if the driver has a vehicle via VehicleDriver relation
     const vdResult = await getVehicleDrivers({
       driverUserUniqueId: userUniqueId,
-      assignmentStatus: "active",
+      driverLinkStatus: "active",
       limit: 1,
       page: 1,
     });

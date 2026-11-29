@@ -71,7 +71,9 @@ const USER_STATUS = {
   GRACE_PERIOD_EXPIRED: 9,
 };
 
-const backendURL = "http://127.0.0.1:3000";
+// Defaults to the usual local dev server; override with BACKEND_URL when
+// testing a freshly started instance on another port.
+const backendURL = process.env.BACKEND_URL || "http://127.0.0.1:3000";
 
 // Unique run identifier — makes phone numbers and emails unique per test run
 // so multiple runs can coexist in the same database without conflicts.

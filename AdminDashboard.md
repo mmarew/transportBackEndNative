@@ -261,7 +261,7 @@ GET /company/memberships
 ### View Driver Vehicle
 
 ```
-GET /vehicleDriver?driverUserUniqueId=<uuid>&assignmentStatus=active
+GET /vehicleDriver?driverUserUniqueId=<uuid>&driverLinkStatus=active
 ```
 
 **Access:** Authenticated
@@ -276,6 +276,7 @@ GET /vehicleDriver?driverUserUniqueId=<uuid>&assignmentStatus=active
       "vehicleDriverUniqueId": "uuid",
       "vehicleUniqueId": "uuid",
       "driverUserUniqueId": "uuid",
+      "driverLinkStatus": "active",
       "assignmentStatus": "active",
       "licensePlate": "AA-1234",
       "color": "White",
@@ -317,7 +318,7 @@ GET /company/fleet
 | Param | Type | Description |
 |-------|------|-------------|
 | `companyUniqueId` | string (uuid) | Required for non-admins with multiple companies |
-| `assignmentStatus` | string | `active` or `inactive` |
+| `fleetAvailabilityStatus` | string | `active` or `inactive` (legacy `assignmentStatus` also accepted) |
 
 **Response `200`:**
 
@@ -333,7 +334,11 @@ GET /company/fleet
       "color": "White",
       "vehicleTypeName": "Truck",
       "carryingCapacity": 50,
+      "fleetAvailabilityStatus": "active",
+      "fleetAssignmentStatus": "active",
       "assignmentStatus": "active",
+      "vehicleStatusTypeName": "active",
+      "statusDescription": null,
       "driverFullName": "John Doe",
       "driverPhoneNumber": "+251911111111",
       "assignmentStartDate": "2025-01-01T00:00:00.000Z"

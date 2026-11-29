@@ -98,7 +98,7 @@ WHERE ad.ownerType = 'user'
     if (vehicleRequiredDocuments.length > 0) {
       // Get the driver's active vehicle assignment
       const [vehicleRows] = await executor.query(`SELECT vehicleUniqueId FROM VehicleDriver
-         WHERE driverUserUniqueId = ? AND assignmentStatus = 'active'
+         WHERE driverUserUniqueId = ? AND driverLinkStatus = 'active'
          LIMIT 1`, [ownerUserUniqueId]);
       const vehicleUniqueId = vehicleRows[0]?.vehicleUniqueId;
       if (vehicleUniqueId) {
@@ -143,7 +143,7 @@ WHERE ad.ownerType = 'vehicle'
     // Check if the user has a registered vehicle via VehicleDriver service
     const vehicleDriverResult = await getVehicleDrivers({
       driverUserUniqueId: ownerUserUniqueId,
-      assignmentStatus: "active",
+      driverLinkStatus: "active",
       limit: 1,
       page: 1
     });

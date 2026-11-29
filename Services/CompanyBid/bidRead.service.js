@@ -269,7 +269,7 @@ const getGroupedBids = async (scope = {}, filters = {}) => {
             u.fullName AS submittedByName,
             (SELECT COUNT(*) FROM CompanyVehicle cv
              WHERE cv.companyUniqueId = cbr.companyUniqueId
-               AND cv.assignmentStatus = 'active'
+               AND cv.fleetAvailabilityStatus = 'active'
                AND cv.companyVehicleDeletedAt IS NULL
             ) AS companyFleetSize
      FROM CompanyBidRequest cbr

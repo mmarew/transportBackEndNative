@@ -249,7 +249,7 @@ const getAssignmentRow = (assignmentUniqueId) =>
 const getFleetRow = (companyUniqueId, vehicleUniqueId) =>
   pool
     .query(
-      `SELECT companyVehicleUniqueId, assignmentStatus
+      `SELECT companyVehicleUniqueId, fleetAvailabilityStatus
          FROM CompanyVehicle
         WHERE companyUniqueId = ? AND vehicleUniqueId = ? AND companyVehicleDeletedAt IS NULL`,
       [companyUniqueId, vehicleUniqueId],
@@ -276,14 +276,14 @@ const countActiveAssignmentsForDriver = async (driverUserUniqueId) => {
 const ensureVehicleActive = async (companyUniqueId, vehicleUniqueId, token) => {
   const row = await getFleetRow(companyUniqueId, vehicleUniqueId);
   if (!row) throw new Error(`truck ${vehicleUniqueId} is not in the company fleet`);
-  if (row.assignmentStatus !== "active") {
+  if (row.fleetAvailabilityStatus !== "active") {
     await axios.patch(
       backendURL + "/api/company/fleet/" + row.companyVehicleUniqueId,
-      { assignmentStatus: "active" },
+      { fleetAvailabilityStatus: "active" },
       authConfig(token),
     );
     const again = await getFleetRow(companyUniqueId, vehicleUniqueId);
-    if (again.assignmentStatus !== "active") {
+    if (again.fleetAvailabilityStatus !== "active") {
       throw new Error("fleet PATCH did not re-free the truck (D5)");
     }
   }
@@ -339,7 +339,7 @@ const cloneTruckIntoFleet = async (companyUniqueId, sourceVehicleUniqueId, creat
     [truckUniqueId, src[0].vehicleTypeUniqueId, licensePlate, src[0].color, createdBy],
   );
   await pool.query(
-    `INSERT INTO CompanyVehicle (companyVehicleUniqueId, companyUniqueId, vehicleUniqueId, assignmentStatus, assignmentStartDate, companyVehicleCreatedAt, companyVehicleCreatedBy)
+    `INSERT INTO CompanyVehicle (companyVehicleUniqueId, companyUniqueId, vehicleUniqueId, fleetAvailabilityStatus, assignmentStartDate, companyVehicleCreatedAt, companyVehicleCreatedBy)
      VALUES (?, ?, ?, 'active', NOW(), NOW(), ?)`,
     [fleetRowUniqueId, companyUniqueId, truckUniqueId, createdBy],
   );
@@ -421,8 +421,8 @@ const runReplacementFlowTests = async () => {
       throw new Error(`A1 expected cancelled_by_driver, got ${a1Row.assignmentStatus}`);
     }
     const truckRow = await getFleetRow(companyUniqueId, vehicleUniqueId);
-    if (truckRow.assignmentStatus !== "inactive") {
-      throw new Error(`truck must be pulled to inactive after post-confirm driver cancel, got ${truckRow.assignmentStatus}`);
+    if (truckRow.fleetAvailabilityStatus !== "inactive") {
+      throw new Error(`truck must be pulled to inactive after post-confirm driver cancel, got ${truckRow.fleetAvailabilityStatus}`);
     }
     report.pass("replacement R1: driver cancel → slot stays 4, row cancelled_by_driver, truck pulled (P4)");
 
@@ -512,11 +512,11 @@ const runReplacementFlowTests = async () => {
       throw new Error("new row must hold the replacement driver + clone truck");
     }
     const oldTruckRow = await getFleetRow(companyUniqueId, vehicleUniqueId);
-    if (oldTruckRow.assignmentStatus !== "inactive") {
-      throw new Error(`old truck must be inactive after replace (D4), got ${oldTruckRow.assignmentStatus}`);
+    if (oldTruckRow.fleetAvailabilityStatus !== "inactive") {
+      throw new Error(`old truck must be inactive after replace (D4), got ${oldTruckRow.fleetAvailabilityStatus}`);
     }
     const cloneFleetRow = await getFleetRow(companyUniqueId, cloneVehicleUniqueId);
-    if (cloneFleetRow.assignmentStatus !== "active") {
+    if (cloneFleetRow.fleetAvailabilityStatus !== "active") {
       throw new Error("clone truck must stay active after replace");
     }
     if ((await countActiveAssignmentsForDriver(driverUserUniqueId)) !== 0) {
@@ -549,7 +549,7 @@ const runReplacementFlowTests = async () => {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Policy: 2 pre-confirm rejections (rejected_by_driver) by the same driver in
-// the same shipperRequestBatchUniqueId → CompanyVehicle.assignmentStatus becomes
+// the same shipperRequestBatchUniqueId → CompanyVehicle.fleetAvailabilityStatus becomes
 // inactive on the 2nd rejection. cancelled_by_driver (post-confirm) remains 1st.
 // Dispatcher can re-free the vehicle and it can take further jobs.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -629,9 +629,9 @@ const runRepeatedPreconfirmRejectionTests = async () => {
       throw new Error(`A1 expected rejected_by_driver, got ${a1Row.assignmentStatus}`);
     }
     const truckAfter1 = await getFleetRow(companyUniqueId, vehicleUniqueId);
-    if (truckAfter1.assignmentStatus !== "active") {
+    if (truckAfter1.fleetAvailabilityStatus !== "active") {
       throw new Error(
-        `truck must stay active after 1st pre-confirm rejection, got ${truckAfter1.assignmentStatus}`,
+        `truck must stay active after 1st pre-confirm rejection, got ${truckAfter1.fleetAvailabilityStatus}`,
       );
     }
     report.pass("repeatedReject: 1st pre-confirm rejection keeps vehicle active");
@@ -673,9 +673,9 @@ const runRepeatedPreconfirmRejectionTests = async () => {
       throw new Error(`A2 expected rejected_by_driver, got ${a2Row.assignmentStatus}`);
     }
     const truckAfter2 = await getFleetRow(companyUniqueId, vehicleUniqueId);
-    if (truckAfter2.assignmentStatus !== "inactive") {
+    if (truckAfter2.fleetAvailabilityStatus !== "inactive") {
       throw new Error(
-        `truck must be inactive after 2nd pre-confirm rejection in same batch, got ${truckAfter2.assignmentStatus}`,
+        `truck must be inactive after 2nd pre-confirm rejection in same batch, got ${truckAfter2.fleetAvailabilityStatus}`,
       );
     }
     report.pass("repeatedReject: 2nd pre-confirm rejection in same batch sets vehicle inactive");
@@ -709,8 +709,8 @@ const runRepeatedPreconfirmRejectionTests = async () => {
     const a3 = a3Res.data?.data;
     if (!a3?.assignmentUniqueId) throw new Error("A3 missing assignmentUniqueId");
     const truckAfter3 = await getFleetRow(companyUniqueId, vehicleUniqueId);
-    if (truckAfter3.assignmentStatus !== "active") {
-      throw new Error(`truck should remain active after reassignment, got ${truckAfter3.assignmentStatus}`);
+    if (truckAfter3.fleetAvailabilityStatus !== "active") {
+      throw new Error(`truck should remain active after reassignment, got ${truckAfter3.fleetAvailabilityStatus}`);
     }
     report.pass("repeatedReject: reactivated vehicle can take further jobs");
   } catch (error) {

@@ -99,7 +99,7 @@ The bidding process is implemented as a multi-step workflow inside the **`Create
       "vehicleUniqueId": "v-98b7c6d5",
       "licensePlate": "ET-3-A12345",
       "vehicleTypeName": "Flatbed Heavy",
-      "assignmentStatus": "Available",
+      "fleetAvailabilityStatus": "active",
       "color": "Blue",
       "carryingCapacity": "20 Tons"
     }

@@ -17,6 +17,40 @@ const {
 } = require("../Utils/ListOfSeedData");
 const { insertHistoryRecord } = require("./History/History.service");
 
+const FLEET_AVAILABILITY_STATUSES = ["active", "inactive"];
+
+/**
+ * `assignmentStatus` was the old name on CompanyVehicle. Accept it as a legacy
+ * input alias, but make `fleetAvailabilityStatus` the canonical name everywhere.
+ */
+const resolveFleetAvailabilityStatus = (data = {}, { required = false } = {}) => {
+  const hasCanonical = data.fleetAvailabilityStatus !== undefined;
+  const hasLegacy = data.assignmentStatus !== undefined;
+  if (!hasCanonical && !hasLegacy) {
+    if (required) {
+      throw new AppError("Missing fleetAvailabilityStatus", AppError.BAD_REQUEST);
+    }
+    return { provided: false, value: "active" };
+  }
+  if (
+    hasCanonical &&
+    hasLegacy &&
+    data.fleetAvailabilityStatus !== data.assignmentStatus
+  ) {
+    throw new AppError(
+      "fleetAvailabilityStatus conflicts with legacy assignmentStatus",
+      AppError.BAD_REQUEST,
+    );
+  }
+  const value = hasCanonical
+    ? data.fleetAvailabilityStatus
+    : data.assignmentStatus;
+  if (!FLEET_AVAILABILITY_STATUSES.includes(value)) {
+    throw new AppError("Invalid fleetAvailabilityStatus", AppError.BAD_REQUEST);
+  }
+  return { provided: true, value };
+};
+
 /**
  * Returns all companies a driver is associated with, via two paths:
  *   1. Direct membership  (CompanyMembership)
@@ -65,13 +99,13 @@ exports.getDriverCompanies = async (driverUserUniqueId) => {
      FROM VehicleDriver vd
      JOIN CompanyVehicle cv
         ON cv.vehicleUniqueId = vd.vehicleUniqueId
-       AND cv.assignmentStatus = 'active'
+       AND cv.fleetAvailabilityStatus = 'active'
        AND cv.companyVehicleDeletedAt IS NULL
      JOIN TransportCompany tc
         ON tc.companyUniqueId = cv.companyUniqueId
        AND tc.isDeleted = 0
      WHERE vd.driverUserUniqueId = ?
-       AND vd.assignmentStatus = 'active'
+       AND vd.driverLinkStatus = 'active'
        AND vd.assignmentEndDate IS NULL`,
     [driverUserUniqueId, driverUserUniqueId],
   );
@@ -106,7 +140,7 @@ exports.assignVehicle = async (data) => {
     `SELECT cv.companyVehicleId, cv.companyUniqueId, tc.companyName
      FROM CompanyVehicle cv
      JOIN TransportCompany tc ON cv.companyUniqueId = tc.companyUniqueId
-     WHERE cv.vehicleUniqueId = ? AND cv.assignmentStatus = 'active' AND cv.companyVehicleDeletedAt IS NULL`,
+     WHERE cv.vehicleUniqueId = ? AND cv.fleetAvailabilityStatus = 'active' AND cv.companyVehicleDeletedAt IS NULL`,
     [vehicleUniqueId],
   );
   if (dup.length > 0) {
@@ -126,7 +160,7 @@ exports.assignVehicle = async (data) => {
   await db().query(
     `INSERT INTO CompanyVehicle
       (companyVehicleUniqueId, companyUniqueId, vehicleUniqueId,
-       assignmentStatus, assignmentStartDate, assignmentEndDate,
+       fleetAvailabilityStatus, assignmentStartDate, assignmentEndDate,
        companyVehicleCreatedBy, companyVehicleCreatedAt)
      VALUES (?, ?, ?, 'active', ?, ?, ?, ?)`,
     [companyVehicleUniqueId, companyUniqueId, vehicleUniqueId,
@@ -166,7 +200,7 @@ exports.moveVehicle = async (data) => {
     `SELECT cv.companyVehicleUniqueId, cv.companyUniqueId, tc.companyName
      FROM CompanyVehicle cv
      JOIN TransportCompany tc ON cv.companyUniqueId = tc.companyUniqueId
-     WHERE cv.vehicleUniqueId = ? AND cv.assignmentStatus = 'active' AND cv.companyVehicleDeletedAt IS NULL`,
+     WHERE cv.vehicleUniqueId = ? AND cv.fleetAvailabilityStatus = 'active' AND cv.companyVehicleDeletedAt IS NULL`,
     [vehicleUniqueId],
   );
 
@@ -185,7 +219,7 @@ exports.moveVehicle = async (data) => {
 
     await db().query(
       `UPDATE CompanyVehicle
-       SET assignmentStatus = 'inactive', companyVehicleDeletedAt = ?, companyVehicleDeletedBy = ?
+       SET fleetAvailabilityStatus = 'inactive', companyVehicleDeletedAt = ?, companyVehicleDeletedBy = ?
        WHERE companyVehicleUniqueId = ?`,
       [currentDate(), createdByUserUniqueId, existing[0].companyVehicleUniqueId],
     );
@@ -210,7 +244,7 @@ exports.moveVehicle = async (data) => {
 
     await db().query(
       `UPDATE CompanyVehicle
-       SET assignmentStatus = 'active',
+       SET fleetAvailabilityStatus = 'active',
            assignmentStartDate = ?, assignmentEndDate = ?,
            companyVehicleDeletedAt = NULL, companyVehicleDeletedBy = NULL,
            companyVehicleUpdatedBy = ?, companyVehicleUpdatedAt = ?
@@ -233,7 +267,7 @@ exports.moveVehicle = async (data) => {
   await db().query(
     `INSERT INTO CompanyVehicle
       (companyVehicleUniqueId, companyUniqueId, vehicleUniqueId,
-       assignmentStatus, assignmentStartDate, assignmentEndDate,
+       fleetAvailabilityStatus, assignmentStartDate, assignmentEndDate,
        companyVehicleCreatedBy, companyVehicleCreatedAt)
      VALUES (?, ?, ?, 'active', ?, ?, ?, ?)`,
     [companyVehicleUniqueId, companyUniqueId, vehicleUniqueId,
@@ -310,9 +344,12 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
     clauses.push("cv.vehicleUniqueId = ?");
     params.push(filters.vehicleUniqueId);
   }
-  if (filters.assignmentStatus) {
-    clauses.push("cv.assignmentStatus = ?");
-    params.push(filters.assignmentStatus);
+  const statusFilter = resolveFleetAvailabilityStatus(filters, {
+    required: false,
+  });
+  if (statusFilter.provided) {
+    clauses.push("cv.fleetAvailabilityStatus = ?");
+    params.push(statusFilter.value);
   }
   if (filters.driverStatus === "active") {
     clauses.push("ursc.statusId = ?");
@@ -350,19 +387,19 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
             vst.VehicleStatusTypeUniqueId,
             vst.VehicleStatusTypeName,
             vst.VehicleStatusTypeDescription,
-            cv.assignmentStatus AS fleetAssignmentStatus,
+            cv.fleetAvailabilityStatus AS fleetAvailabilityStatusRaw,
             CASE
               WHEN vs.VehicleStatusTypeId = ${VEHICLE_STATUS_TYPES.ACTIVE}
-                THEN cv.assignmentStatus
+                THEN cv.fleetAvailabilityStatus
               ELSE 'inactive'
-            END AS effectiveAssignmentStatus
+            END AS effectiveFleetAvailabilityStatus
      FROM CompanyVehicle cv
      JOIN Vehicle v ON cv.vehicleUniqueId = v.vehicleUniqueId
      JOIN VehicleTypes vt ON v.vehicleTypeUniqueId = vt.vehicleTypeUniqueId
      JOIN TransportCompany tc ON tc.companyUniqueId = cv.companyUniqueId
      LEFT JOIN VehicleDriver vd
             ON vd.vehicleUniqueId = cv.vehicleUniqueId
-           AND vd.assignmentStatus = 'active'
+           AND vd.driverLinkStatus = 'active'
            AND vd.assignmentEndDate IS NULL
      LEFT JOIN Users u ON u.userUniqueId = vd.driverUserUniqueId
      LEFT JOIN UserRole ur
@@ -391,7 +428,7 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
      JOIN VehicleTypes vt ON v.vehicleTypeUniqueId = vt.vehicleTypeUniqueId
      LEFT JOIN VehicleDriver vd
             ON vd.vehicleUniqueId = cv.vehicleUniqueId
-           AND vd.assignmentStatus = 'active'
+           AND vd.driverLinkStatus = 'active'
            AND vd.assignmentEndDate IS NULL
      LEFT JOIN UserRole ur
             ON ur.userUniqueId = vd.driverUserUniqueId
@@ -405,10 +442,24 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
     offset,
   );
 
-  result.data = (result.data || []).map(({ effectiveAssignmentStatus, ...row }) => ({
-    ...row,
-    assignmentStatus: effectiveAssignmentStatus || "inactive",
-  }));
+  result.data = (result.data || []).map(
+    ({
+      effectiveFleetAvailabilityStatus,
+      fleetAvailabilityStatusRaw,
+      fleetAvailabilityStatus,
+      ...row
+    }) => ({
+      ...row,
+      // Canonical value is dispatch-aware; a non-active vehicle is never shown as available.
+      fleetAvailabilityStatus:
+        effectiveFleetAvailabilityStatus || "inactive",
+      // Raw stored fleet-pool flag, kept under its established name.
+      fleetAssignmentStatus:
+        fleetAvailabilityStatusRaw || fleetAvailabilityStatus || "inactive",
+      // Legacy aliases for existing clients.
+      assignmentStatus: effectiveFleetAvailabilityStatus || "inactive",
+    }),
+  );
   return result;
 };
 
@@ -424,7 +475,7 @@ exports.removeVehicle = async (companyVehicleUniqueId, deletedBy, user = {}) => 
 
   const [res] = await db().query(
     `UPDATE CompanyVehicle
-     SET assignmentStatus = 'inactive', companyVehicleDeletedAt = ?, companyVehicleDeletedBy = ?
+     SET fleetAvailabilityStatus = 'inactive', companyVehicleDeletedAt = ?, companyVehicleDeletedBy = ?
      WHERE companyVehicleUniqueId = ? AND companyVehicleDeletedAt IS NULL`,
     [currentDate(), deletedBy, companyVehicleUniqueId],
   );
@@ -455,7 +506,6 @@ async function assertCompanyVehicleAccess(user, companyVehicleUniqueId) {
 // (companyUniqueId / vehicleUniqueId) is fixed at assignment time, and removal
 // has its own DELETE endpoint, so only these three fields are editable here.
 const UPDATABLE_FLEET_COLUMNS = {
-  assignmentStatus: "assignmentStatus",
   assignmentStartDate: "assignmentStartDate",
   assignmentEndDate: "assignmentEndDate",
 };
@@ -469,6 +519,13 @@ exports.updateCompanyVehicle = async (
 
   const setParts = [];
   const values = [];
+  const statusUpdate = resolveFleetAvailabilityStatus(changes, {
+    required: false,
+  });
+  if (statusUpdate.provided) {
+    setParts.push("fleetAvailabilityStatus = ?");
+    values.push(statusUpdate.value);
+  }
   for (const [field, column] of Object.entries(UPDATABLE_FLEET_COLUMNS)) {
     if (changes[field] !== undefined) {
       setParts.push(`${column} = ?`);
@@ -477,7 +534,7 @@ exports.updateCompanyVehicle = async (
   }
   if (setParts.length === 0) {
     throw new AppError(
-      "No updatable fields provided. Expected at least one of: assignmentStatus, assignmentStartDate, assignmentEndDate.",
+      "No updatable fields provided. Expected at least one of: fleetAvailabilityStatus, assignmentStartDate, assignmentEndDate.",
       AppError.BAD_REQUEST,
     );
   }
@@ -499,10 +556,20 @@ exports.updateCompanyVehicle = async (
 
   const [updated] = await db().query(
     `SELECT companyVehicleUniqueId, companyUniqueId, vehicleUniqueId,
-            assignmentStatus, assignmentStartDate, assignmentEndDate,
+            fleetAvailabilityStatus, assignmentStartDate, assignmentEndDate,
             companyVehicleUpdatedAt
      FROM CompanyVehicle WHERE companyVehicleUniqueId = ?`,
     [companyVehicleUniqueId],
   );
-  return { message: "Fleet assignment updated successfully", data: updated?.[0] ?? null };
+  const row = updated?.[0] ?? null;
+  return {
+    message: "Fleet assignment updated successfully",
+    data: row
+      ? {
+          ...row,
+          // Legacy alias for existing clients.
+          assignmentStatus: row.fleetAvailabilityStatus,
+        }
+      : null,
+  };
 };

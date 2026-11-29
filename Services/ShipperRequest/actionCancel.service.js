@@ -321,7 +321,7 @@ const cancelShipperRequest = async body => {
         // Get vehicle data for the driver
         const vehicleResult = await getVehicleDrivers({
           driverUserUniqueId,
-          assignmentStatus: "active",
+          driverLinkStatus: "active",
           limit: 1,
           page: 1
         });

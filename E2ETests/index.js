@@ -95,6 +95,9 @@ const {
 const {
   runVehicleStatusEvaluationTests,
 } = require("./Vehicles/VehicleStatusEvaluation");
+const {
+  runVehicleDriverCreateTests,
+} = require("./Vehicles/VehicleDriverCreate");
 
 const { runReferenceCRUD } = require("./Phases/runReferenceCRUD");
 const { runIndividualFlow } = require("./Phases/runIndividualFlow");
@@ -398,6 +401,11 @@ const initiateTest = async () => {
     // Uses its own dedicated driver and vehicle, counts add to grand total.
     await safe("runVehicleStatusEvaluationTests", () =>
       runVehicleStatusEvaluationTests({ reset: false }))();
+
+    // ── POST /api/vehicleDriver without legacy userUniqueId ──────────────
+    // Provisions its own driver/vehicle and cleans up its link.
+    await safe("runVehicleDriverCreateTests", () =>
+      runVehicleDriverCreateTests({ reset: false }))();
 
     const passed = report.summary();
     // Negative-traffic accounting: 🛡 = a test declared the rejection up-front

@@ -140,8 +140,8 @@ exports.autoAssignBatch = async (data) => {
      JOIN UserRoleStatusCurrent ursc ON ursc.userRoleId = ur.userRoleId
      WHERE cv.companyUniqueId = ?
        AND v.vehicleTypeUniqueId = ?
-       AND cv.assignmentStatus = 'active' AND cv.companyVehicleDeletedAt IS NULL
-       AND vd.assignmentStatus = 'active'
+       AND cv.fleetAvailabilityStatus = 'active' AND cv.companyVehicleDeletedAt IS NULL
+       AND vd.driverLinkStatus = 'active'
        AND ursc.statusId = 1
        -- Layer 1: no active trip elsewhere
        AND NOT EXISTS (

@@ -72,7 +72,7 @@ const getAttachedDocumentsByFilter = async (req, res, next) => {
           const [rows] = await dbPool.query(
             `SELECT vehicleDriverId FROM VehicleDriver
              WHERE driverUserUniqueId = ? AND vehicleUniqueId = ?
-               AND assignmentStatus = 'active' AND vehicleDriverDeletedAt IS NULL LIMIT 1`,
+               AND driverLinkStatus = 'active' AND vehicleDriverDeletedAt IS NULL LIMIT 1`,
             [currentUser.userUniqueId, doc.ownerUniqueId],
           );
           allowed = rows.length > 0;

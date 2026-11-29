@@ -119,7 +119,7 @@ const computeLiveDriverStatus = async (executor, userUniqueId) => {
   const [vehicleRows] = await executor.query(
     `SELECT vehicleUniqueId FROM VehicleDriver
       WHERE driverUserUniqueId = ?
-        AND assignmentStatus = 'active'
+        AND driverLinkStatus = 'active'
         AND vehicleDriverDeletedAt IS NULL
       LIMIT 1`,
     [userUniqueId],

@@ -90,7 +90,7 @@
                 "vehicleDriverId": 114,
                 "vehicleDriverUniqueId": "85c8b1a0-9369-45f9-86f2-1459d651bafb",
                 "driverUserUniqueId": "957ea622-a626-42cf-ae00-c5ca54e41e84",
-                "assignmentStatus": "active",
+                "driverLinkStatus": "active",
                 "assignmentStartDate": "2026-10-04T09:58:10.000Z",
                 "assignmentEndDate": null,
                 "vehicleDriverCreatedBy": "957ea622-a626-42cf-ae00-c5ca54e41e84",

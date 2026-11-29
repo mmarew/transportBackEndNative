@@ -170,7 +170,7 @@ CREATE TABLE IF NOT EXISTS CompanyVehicle (
     companyVehicleUniqueId VARCHAR(36) UNIQUE NOT NULL,
     companyUniqueId VARCHAR(36) NOT NULL,                  -- FK → TransportCompany
     vehicleUniqueId VARCHAR(36) NOT NULL,                  -- FK → Vehicle
-    assignmentStatus ENUM('active','inactive') NOT NULL DEFAULT 'active',
+    fleetAvailabilityStatus ENUM('active','inactive') NOT NULL DEFAULT 'active',  -- Fleet-pool availability (not dispatch eligibility)
     assignmentStartDate DATETIME NOT NULL,
     assignmentEndDate DATETIME NULL,
 
@@ -184,7 +184,7 @@ CREATE TABLE IF NOT EXISTS CompanyVehicle (
     UNIQUE KEY uq_company_vehicle (companyUniqueId, vehicleUniqueId),  -- One vehicle per company at a time
     INDEX idx_companyVehicle_company (companyUniqueId),
     INDEX idx_companyVehicle_vehicle (vehicleUniqueId),
-    INDEX idx_companyVehicle_status (assignmentStatus),
+    INDEX idx_companyVehicle_fleetAvailabilityStatus (fleetAvailabilityStatus),
     FOREIGN KEY (companyUniqueId) REFERENCES TransportCompany(companyUniqueId),
     FOREIGN KEY (vehicleUniqueId) REFERENCES Vehicle(vehicleUniqueId),
     FOREIGN KEY (companyVehicleCreatedBy) REFERENCES Users(userUniqueId),

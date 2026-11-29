@@ -212,7 +212,7 @@ const recallAssignment = async ({ assignment, actorUserUniqueId }) => {
   if (assignment.vehicleUniqueId) {
     await db().query(
       `UPDATE CompanyVehicle
-          SET assignmentStatus = 'inactive'
+          SET fleetAvailabilityStatus = 'inactive'
         WHERE vehicleUniqueId = ?
           AND companyVehicleDeletedAt IS NULL`,
       [assignment.vehicleUniqueId],

@@ -420,7 +420,7 @@ const fetchJourneyNotificationData = async (
       if (!vehicleOfDriver) {
         const vdResult = await getVehicleDrivers({
           driverUserUniqueId: driver.userUniqueId,
-          assignmentStatus: "active",
+          driverLinkStatus: "active",
           limit: 1,
           page: 1,
         });

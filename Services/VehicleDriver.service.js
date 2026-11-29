@@ -8,39 +8,66 @@ const { transactionStorage } = require("../Utils/TransactionContext");
 const { PAGINATION } = require("../Utils/Constants");
 const { insertHistoryRecord } = require("./History/History.service");
 
+const DRIVER_LINK_STATUSES = ["active", "inactive"];
+
+/**
+ * `assignmentStatus` was the old name on VehicleDriver. Accept it as a legacy
+ * input alias, but make `driverLinkStatus` the canonical name everywhere.
+ */
+const resolveDriverLinkStatus = (data = {}, { required = false } = {}) => {
+  const hasCanonical = data.driverLinkStatus !== undefined;
+  const hasLegacy = data.assignmentStatus !== undefined;
+  if (!hasCanonical && !hasLegacy) {
+    if (required) {
+      throw new AppError("Missing driverLinkStatus", AppError.BAD_REQUEST);
+    }
+    return { provided: false, value: "active" };
+  }
+  if (
+    hasCanonical &&
+    hasLegacy &&
+    data.driverLinkStatus !== data.assignmentStatus
+  ) {
+    throw new AppError(
+      "driverLinkStatus conflicts with legacy assignmentStatus",
+      AppError.BAD_REQUEST,
+    );
+  }
+  const value = hasCanonical ? data.driverLinkStatus : data.assignmentStatus;
+  if (!DRIVER_LINK_STATUSES.includes(value)) {
+    throw new AppError("Invalid driverLinkStatus", AppError.BAD_REQUEST);
+  }
+  return { provided: true, value };
+};
+
 // Create a new VehicleDriver assignment
 const createVehicleDriver = async (data) => {
   const {
     vehicleUniqueId,
     driverUserUniqueId,
-    assignmentStatus = "active",
-    assignmentStartDate,
+    assignmentStartDate = currentDate(),
     assignmentEndDate = null,
     vehicleDriverCreatedBy,
     connection = null, // Optional connection for transaction
   } = data || {};
+  const { value: driverLinkStatus } = resolveDriverLinkStatus(data);
 
   // Basic validation
-  if (!vehicleUniqueId || !driverUserUniqueId || !assignmentStartDate) {
+  if (!vehicleUniqueId || !driverUserUniqueId) {
     throw new AppError("Missing required fields", AppError.BAD_REQUEST);
   }
-  // validate assignmentStatus
-  const allowedStatuses = ["active", "inactive"];
-  if (!allowedStatuses.includes(assignmentStatus)) {
-    throw new AppError("Invalid assignmentStatus", AppError.BAD_REQUEST);
-  }
-  // first check if this vehicle is reserved by another user driver
 
+  // first check if this vehicle is reserved by another user driver
   const vehicleDriver = await getData({
     tableName: "VehicleDriver",
-    conditions: { vehicleUniqueId, assignmentStatus: "active" },
+    conditions: { vehicleUniqueId, driverLinkStatus: "active" },
     connection,
   });
   // if vehicle is reserved by current user driver
   for (let data of vehicleDriver) {
     if (
       data.driverUserUniqueId === driverUserUniqueId &&
-      data.assignmentStatus === "active"
+      data.driverLinkStatus === "active"
     ) {
       throw new AppError("Vehicle is already reserved by you", AppError.BAD_REQUEST);
     }
@@ -56,7 +83,7 @@ const createVehicleDriver = async (data) => {
       vehicleDriverUniqueId,
       vehicleUniqueId,
       driverUserUniqueId,
-      assignmentStatus,
+      driverLinkStatus,
       assignmentStartDate,
       assignmentEndDate,
       vehicleDriverCreatedBy,
@@ -69,7 +96,7 @@ const createVehicleDriver = async (data) => {
     vehicleDriverUniqueId,
     vehicleUniqueId,
     driverUserUniqueId,
-    assignmentStatus,
+    driverLinkStatus,
     assignmentStartDate,
     assignmentEndDate,
     vehicleDriverCreatedBy,
@@ -80,7 +107,15 @@ const createVehicleDriver = async (data) => {
     throw new AppError("Insert failed", AppError.INTERNAL_SERVER_ERROR);
   }
 
-  return { message: "Vehicle driver assigned", data: { vehicleDriverUniqueId } };
+  return {
+    message: "Vehicle driver assigned",
+    data: {
+      vehicleDriverUniqueId,
+      driverLinkStatus,
+      // Legacy alias kept so existing clients do not break.
+      assignmentStatus: driverLinkStatus,
+    },
+  };
 };
 
 // Consolidated, secure, paginated GET
@@ -90,7 +125,8 @@ const getVehicleDrivers = async (filters = {}) => {
     vehicleUniqueId,
     driverUserUniqueId,
     phoneNumber,
-    assignmentStatus,
+    driverLinkStatus,
+    assignmentStatus, // legacy query alias
     assignmentStartStart, // range for assignmentStartDate
     assignmentStartEnd,
     assignmentEndStart, // range for assignmentEndDate
@@ -124,13 +160,13 @@ const getVehicleDrivers = async (filters = {}) => {
     where.push("dr.phoneNumber = ?");
     params.push(phoneNumber);
   }
-  if (assignmentStatus) {
-    const allowed = ["active", "inactive"];
-    if (!allowed.includes(assignmentStatus)) {
-      throw new AppError("Invalid assignmentStatus", AppError.BAD_REQUEST);
-    }
-    where.push("vd.assignmentStatus = ?");
-    params.push(assignmentStatus);
+  const statusFilter = resolveDriverLinkStatus(
+    { driverLinkStatus, assignmentStatus },
+    { required: false },
+  );
+  if (statusFilter.provided) {
+    where.push("vd.driverLinkStatus = ?");
+    params.push(statusFilter.value);
   }
   if (assignmentStartStart) {
     where.push("vd.assignmentStartDate >= ?");
@@ -210,7 +246,11 @@ const getVehicleDrivers = async (filters = {}) => {
 
   return {
     message: "Vehicle driver operation completed",
-    data: rows,
+    data: (rows || []).map((row) => ({
+      ...row,
+      // Legacy alias kept so existing clients do not break.
+      assignmentStatus: row.driverLinkStatus,
+    })),
     pagination: {
       currentPage: numPage,
       limit: numLimit,
@@ -231,7 +271,6 @@ const updateVehicleDriverByUniqueId = async (
 
   const fields = [];
   const params = [];
-  const allowedStatuses = ["active", "inactive"];
 
   if (data.vehicleUniqueId) {
     fields.push("vehicleUniqueId = ?");
@@ -245,12 +284,10 @@ const updateVehicleDriverByUniqueId = async (
     fields.push("driverUserUniqueId = ?");
     params.push(data.driverUserUniqueId);
   }
-  if (data.assignmentStatus) {
-    if (!allowedStatuses.includes(data.assignmentStatus)) {
-      throw new AppError("Invalid assignmentStatus", AppError.BAD_REQUEST);
-    }
-    fields.push("assignmentStatus = ?");
-    params.push(data.assignmentStatus);
+  const statusUpdate = resolveDriverLinkStatus(data, { required: false });
+  if (statusUpdate.provided) {
+    fields.push("driverLinkStatus = ?");
+    params.push(statusUpdate.value);
   }
   if (data.assignmentStartDate) {
     fields.push("assignmentStartDate = ?");

@@ -111,6 +111,52 @@
           }
         }
       },
+      "DriverLinkStatus": {
+        "type": "object",
+        "description": "VehicleDriver link state. `assignmentStatus` is a returned compatibility alias; conflicting canonical and legacy values are rejected with HTTP 400.",
+        "properties": {
+          "driverLinkStatus": {
+            "type": "string",
+            "enum": ["active", "inactive"],
+            "description": "Canonical driver-to-vehicle link state."
+          },
+          "assignmentStatus": {
+            "type": "string",
+            "enum": ["active", "inactive"],
+            "description": "Legacy alias for `driverLinkStatus`."
+          }
+        }
+      },
+      "FleetVehicleStatus": {
+        "type": "object",
+        "description": "CompanyVehicle / fleet status fields. `assignmentStatus` is a returned compatibility alias.",
+        "properties": {
+          "fleetAvailabilityStatus": {
+            "type": "string",
+            "enum": ["active", "inactive"],
+            "description": "Canonical, dispatch-aware effective fleet status: inactive whenever the latest vehicle status is not ACTIVE."
+          },
+          "fleetAssignmentStatus": {
+            "type": "string",
+            "enum": ["active", "inactive"],
+            "description": "Raw stored fleet-pool availability flag."
+          },
+          "assignmentStatus": {
+            "type": "string",
+            "enum": ["active", "inactive"],
+            "description": "Legacy alias mirroring the effective `fleetAvailabilityStatus` in fleet responses."
+          },
+          "VehicleStatusTypeId": { "type": "integer" },
+          "VehicleStatusTypeUniqueId": { "type": "string", "format": "uuid" },
+          "VehicleStatusTypeName": { "type": "string" },
+          "VehicleStatusTypeDescription": { "type": "string" },
+          "statusDescription": {
+            "type": "string",
+            "nullable": true,
+            "description": "Reason for the latest vehicle status transition."
+          }
+        }
+      },
       "CreateVehicleRequest": {
         "type": "object",
         "required": ["vehicleTypeUniqueId", "licensePlate", "color"],
@@ -181,7 +227,7 @@
       "post": {
         "tags": ["Vehicles"],
         "summary": "Register a vehicle (self / driver / unassigned company vehicle)",
-        "description": "Register a vehicle for self, for a driver UUID, or as a vehicle with no driver assigned. A new vehicle starts as inactive until mandatory vehicle documents are attached, then pending documents while awaiting admin approval, and active only once all mandatory vehicle documents are accepted and unexpired with no admin/maintenance hold.",
+        "description": "Register a vehicle for self, for a driver UUID, or as a vehicle with no driver assigned. A new vehicle starts as inactive until mandatory vehicle documents are attached, then pending documents while awaiting admin approval, and active only once all mandatory vehicle documents are accepted and unexpired with no admin/maintenance hold. Driver links use `driverLinkStatus` and company fleet rows use `fleetAvailabilityStatus`; the legacy `assignmentStatus` name is still accepted and returned as an alias. See the `DriverLinkStatus` and `FleetVehicleStatus` schemas.",
         "operationId": "createVehicle",
         "security": [{ "bearerAuth": [] }],
         "parameters": [

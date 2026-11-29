@@ -39,7 +39,12 @@ const testCreateVehicleDriver = async ({ user, payload } = {}) => {
       return { skipped: true };
     }
 
-    const defaultPayload = { vehicleUniqueId, driverUserUniqueId, ...payload };
+    const defaultPayload = {
+      ...(payload || {}),
+      vehicleUniqueId,
+      driverUserUniqueId,
+    };
+    delete defaultPayload.userUniqueId;
     const result = await axios.post(backendURL + BASE_URL, defaultPayload, authConfig(token));
     console.log("✅ VehicleDriver created:", result.data.vehicleDriverUniqueId || result.data.data?.vehicleDriverUniqueId);
     return result.data;
@@ -56,7 +61,7 @@ const testUpdateVehicleDriver = async ({ user, vehicleDriverUniqueId, payload } 
     if (!token) throw new Error("token not found");
     const id = vehicleDriverUniqueId || cache.data?.[0]?.vehicleDriverUniqueId;
     if (!id) throw new Error("No vehicleDriverUniqueId found to update");
-    const defaultPayload = { assignmentStatus: "active", ...payload };
+    const defaultPayload = { driverLinkStatus: "active", ...payload };
     const result = await axios.put(`${backendURL}${BASE_URL}/${id}`, defaultPayload, authConfig(token));
     console.log("✅ VehicleDriver updated:", id);
     return result.data;

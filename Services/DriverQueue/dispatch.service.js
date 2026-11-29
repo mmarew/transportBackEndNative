@@ -77,7 +77,7 @@ exports.dispatch = async (data) => {
        FROM Users u
        JOIN VehicleDriver vd ON vd.driverUserUniqueId = u.userUniqueId
        WHERE u.phoneNumber = ?
-         AND vd.assignmentStatus = 'active'
+         AND vd.driverLinkStatus = 'active'
          AND vd.vehicleDriverDeletedAt IS NULL
        LIMIT 1`,
       [driverPhoneNumber],

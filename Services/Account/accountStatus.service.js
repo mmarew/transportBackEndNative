@@ -269,7 +269,7 @@ const accountStatus = async ({
       // 2. Vehicle Check
       requiresVehicle ? getVehicleDrivers({
         driverUserUniqueId: resolvedUserUniqueId,
-        assignmentStatus: "active",
+        driverLinkStatus: "active",
         limit: 1,
         page: 1
       }) : Promise.resolve({

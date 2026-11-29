@@ -35,7 +35,7 @@ const { notifyShipperOnAssignment } = require("./assignmentCreate.service");
  *  3. Refuse to replace a row that is already terminal (409) and refuse a
  *     no-op replacement (same driver + same vehicle, 400).
  *  4. Validate the NEW driver/vehicle before anything is written:
- *     - truck exists, belongs to this company, and is `assignmentStatus='active'`
+ *     - truck exists, belongs to this company, and is `fleetAvailabilityStatus='active'`
  *       (`assertAssignableVehicle` — D6)
  *     - driver/vehicle not engaged elsewhere (`assertDriverNotDoubleBooked`,
  *       ignoring the very slot being replaced so re-picking the same driver
@@ -141,7 +141,7 @@ exports.replaceAssignment = async (data) => {
   if (vehicleUniqueId === previous.vehicleUniqueId) {
     await db().query(
       `UPDATE CompanyVehicle
-          SET assignmentStatus = 'active'
+          SET fleetAvailabilityStatus = 'active'
         WHERE vehicleUniqueId = ?
           AND companyVehicleDeletedAt IS NULL`,
       [vehicleUniqueId],
@@ -150,7 +150,7 @@ exports.replaceAssignment = async (data) => {
     // Ensure replacement truck is active
     await db().query(
       `UPDATE CompanyVehicle
-          SET assignmentStatus = 'active'
+          SET fleetAvailabilityStatus = 'active'
         WHERE vehicleUniqueId = ?
           AND companyVehicleDeletedAt IS NULL`,
       [vehicleUniqueId],

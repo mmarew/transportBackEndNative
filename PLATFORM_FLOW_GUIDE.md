@@ -557,7 +557,7 @@ Admin approves documents --> Dispatcher is ACTIVE
                                           the truck is pulled to inactive)
    PATCH /api/company/fleet/:companyVehicleUniqueId
                                           (manual re-free of the pulled truck —
-                                           assignmentStatus: active|inactive)
+                                           fleetAvailabilityStatus: active|inactive)
 
 6. Replace a live assignment atomically (driver + truck swap in one call):
    POST /api/company/assignments/:assignmentUniqueId/replace

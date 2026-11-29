@@ -10,6 +10,17 @@ The path value is `self`, a driver UUID, or `no-driver-is-assigned-yet`.
 
 A newly registered vehicle starts as `inactive` while mandatory vehicle documents are not attached. Once they are attached, it becomes `pending documents` while waiting for admin approval. It becomes `active` only after all mandatory vehicle documents are accepted and unexpired, and no admin/maintenance hold is in place.
 
+## Status field names
+
+The old overloaded `assignmentStatus` name has been split into two canonical fields:
+
+| Table / response | Canonical field | Meaning |
+| --- | --- | --- |
+| `VehicleDriver` | `driverLinkStatus` | Driver-to-vehicle link state (`active` / `inactive`). |
+| `CompanyVehicle` | `fleetAvailabilityStatus` | Company fleet-pool availability (`active` / `inactive`). |
+
+`assignmentStatus` is still accepted and returned as a compatibility alias for both fields. In `GET /api/company/fleet`, `fleetAvailabilityStatus` is the dispatch-aware effective value, `fleetAssignmentStatus` is the raw stored pool flag, and the legacy `assignmentStatus` mirrors the effective value. `GET /api/vehicles` and the fleet response also include `VehicleStatusTypeId`, `VehicleStatusTypeUniqueId`, `VehicleStatusTypeName`, `VehicleStatusTypeDescription`, and the per-transition `statusDescription`.
+
 ---
 
 ## 1. Self (`self`)

@@ -107,7 +107,7 @@ CREATE TABLE IF NOT EXISTS CompanyBidRequest (
 --       old row → cancelled_by_company, new row → 'reassigned',
 --       replaced driver freed, old truck pulled to inactive in the same transaction.
 --     → A pulled truck re-enters the pool only through the manual
---       PATCH /api/company/fleet/:companyVehicleUniqueId (assignmentStatus: active).
+--       PATCH /api/company/fleet/:companyVehicleUniqueId (fleetAvailabilityStatus: active).
 
 CREATE TABLE IF NOT EXISTS CompanyBidVehicleAssignment (
     assignmentId INT AUTO_INCREMENT PRIMARY KEY,
