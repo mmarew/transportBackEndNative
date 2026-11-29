@@ -1,4 +1,3 @@
-const { getData } = require("../CRUD/Read/ReadData");
 const { pool } = require("../Middleware/Database.config");
 const { v4: uuidv4 } = require("uuid");
 const { currentDate } = require("../Utils/CurrentDate");
@@ -6,9 +5,14 @@ const AppError = require("../Utils/AppError");
 
 const { transactionStorage } = require("../Utils/TransactionContext");
 const { PAGINATION } = require("../Utils/Constants");
+const { usersRoles, USER_STATUS } = require("../Utils/ListOfSeedData");
 const { insertHistoryRecord } = require("./History/History.service");
 
 const DRIVER_LINK_STATUSES = ["active", "inactive"];
+
+/** Use the active transaction when present, otherwise an explicit connection or the pool. */
+const getExecutor = (connection = null) =>
+  transactionStorage.getStore() || connection || pool;
 
 /**
  * `assignmentStatus` was the old name on VehicleDriver. Accept it as a legacy
@@ -40,42 +44,141 @@ const resolveDriverLinkStatus = (data = {}, { required = false } = {}) => {
   return { provided: true, value };
 };
 
+/** Ensure the vehicle exists and has not been soft-deleted. */
+const assertVehicleIsActive = async (vehicleUniqueId, executor) => {
+  if (!vehicleUniqueId) {
+    throw new AppError("Missing vehicleUniqueId", AppError.BAD_REQUEST);
+  }
+  const [rows] = await executor.query(
+    `SELECT vehicleUniqueId, vehicleDeletedAt
+       FROM Vehicle
+      WHERE vehicleUniqueId = ?
+      LIMIT 1`,
+    [vehicleUniqueId],
+  );
+  const vehicle = rows[0];
+  if (!vehicle || vehicle.vehicleDeletedAt) {
+    throw new AppError("Vehicle not found", AppError.NOT_FOUND);
+  }
+};
+
+/** Ensure the target user is an active driver account. */
+const assertDriverIsActive = async (driverUserUniqueId, executor) => {
+  if (!driverUserUniqueId) {
+    throw new AppError("Missing driverUserUniqueId", AppError.BAD_REQUEST);
+  }
+  const [rows] = await executor.query(
+    `SELECT u.userUniqueId
+       FROM Users u
+       INNER JOIN UserRole ur
+         ON ur.userUniqueId = u.userUniqueId
+        AND ur.userRoleDeletedAt IS NULL
+       INNER JOIN UserRoleStatusCurrent ursc
+         ON ursc.userRoleId = ur.userRoleId
+      WHERE u.userUniqueId = ?
+        AND u.userDeletedAt IS NULL
+        AND COALESCE(u.isDeleted, 0) = 0
+        AND ur.roleId = ?
+        AND ursc.statusId = ?
+      LIMIT 1`,
+    [driverUserUniqueId, usersRoles.driverRoleId, USER_STATUS.ACTIVE],
+  );
+  if (!rows.length) {
+    throw new AppError("Driver not found or not active", AppError.BAD_REQUEST);
+  }
+};
+
+/**
+ * When a company admin supplies companyUniqueId, verify the vehicle is really
+ * in that company's active fleet. This keeps the generic VehicleDriver route
+ * usable by driver clients while protecting company-scoped requests.
+ */
+const assertCompanyOwnsVehicle = async (
+  companyUniqueId,
+  vehicleUniqueId,
+  executor,
+) => {
+  if (!companyUniqueId) return;
+  const [rows] = await executor.query(
+    `SELECT companyVehicleUniqueId
+       FROM CompanyVehicle
+      WHERE companyUniqueId = ?
+        AND vehicleUniqueId = ?
+        AND fleetAvailabilityStatus = 'active'
+        AND companyVehicleDeletedAt IS NULL
+      LIMIT 1`,
+    [companyUniqueId, vehicleUniqueId],
+  );
+  if (!rows.length) {
+    throw new AppError(
+      "Vehicle does not belong to this company",
+      AppError.FORBIDDEN,
+    );
+  }
+};
+
+/** Reject a second active driver link for the same vehicle. */
+const assertNoOtherActiveLink = async (
+  vehicleUniqueId,
+  driverUserUniqueId,
+  executor,
+  excludeVehicleDriverUniqueId = null,
+) => {
+  const [rows] = await executor.query(
+    `SELECT vehicleDriverUniqueId, driverUserUniqueId
+       FROM VehicleDriver
+      WHERE vehicleUniqueId = ?
+        AND driverLinkStatus = 'active'
+        AND vehicleDriverDeletedAt IS NULL
+        ${excludeVehicleDriverUniqueId ? "AND vehicleDriverUniqueId <> ?" : ""}
+      LIMIT 1`,
+    excludeVehicleDriverUniqueId
+      ? [vehicleUniqueId, excludeVehicleDriverUniqueId]
+      : [vehicleUniqueId],
+  );
+  const existing = rows[0];
+  if (!existing) return;
+  if (existing.driverUserUniqueId === driverUserUniqueId) {
+    throw new AppError("Vehicle is already reserved by you", AppError.BAD_REQUEST);
+  }
+  throw new AppError(
+    "Vehicle is already reserved by another user",
+    AppError.BAD_REQUEST,
+  );
+};
+
 // Create a new VehicleDriver assignment
 const createVehicleDriver = async (data) => {
   const {
     vehicleUniqueId,
     driverUserUniqueId,
+    companyUniqueId,
     assignmentStartDate = currentDate(),
     assignmentEndDate = null,
     vehicleDriverCreatedBy,
     connection = null, // Optional connection for transaction
   } = data || {};
   const { value: driverLinkStatus } = resolveDriverLinkStatus(data);
+  const executor = getExecutor(connection);
 
   // Basic validation
   if (!vehicleUniqueId || !driverUserUniqueId) {
     throw new AppError("Missing required fields", AppError.BAD_REQUEST);
   }
+  if (
+    assignmentEndDate &&
+    new Date(assignmentEndDate).getTime() < new Date(assignmentStartDate).getTime()
+  ) {
+    throw new AppError(
+      "assignmentEndDate cannot be before assignmentStartDate",
+      AppError.BAD_REQUEST,
+    );
+  }
 
-  // first check if this vehicle is reserved by another user driver
-  const vehicleDriver = await getData({
-    tableName: "VehicleDriver",
-    conditions: { vehicleUniqueId, driverLinkStatus: "active" },
-    connection,
-  });
-  // if vehicle is reserved by current user driver
-  for (let data of vehicleDriver) {
-    if (
-      data.driverUserUniqueId === driverUserUniqueId &&
-      data.driverLinkStatus === "active"
-    ) {
-      throw new AppError("Vehicle is already reserved by you", AppError.BAD_REQUEST);
-    }
-  }
-  // if vehicle is reserved by another user driver
-  if (vehicleDriver.length) {
-    throw new AppError("Vehicle is already reserved by another user", AppError.BAD_REQUEST);
-  }
+  await assertVehicleIsActive(vehicleUniqueId, executor);
+  await assertDriverIsActive(driverUserUniqueId, executor);
+  await assertCompanyOwnsVehicle(companyUniqueId, vehicleUniqueId, executor);
+  await assertNoOtherActiveLink(vehicleUniqueId, driverUserUniqueId, executor);
 
   const vehicleDriverUniqueId = uuidv4();
   const sql = `
@@ -91,8 +194,7 @@ const createVehicleDriver = async (data) => {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `;
 
-  const queryExecutor = transactionStorage.getStore() || connection || pool;
-  const [result] = await queryExecutor.query(sql, [
+  const [result] = await executor.query(sql, [
     vehicleDriverUniqueId,
     vehicleUniqueId,
     driverUserUniqueId,
@@ -111,6 +213,10 @@ const createVehicleDriver = async (data) => {
     message: "Vehicle driver assigned",
     data: {
       vehicleDriverUniqueId,
+      vehicleUniqueId,
+      driverUserUniqueId,
+      assignmentStartDate,
+      assignmentEndDate,
       driverLinkStatus,
       // Legacy alias kept so existing clients do not break.
       assignmentStatus: driverLinkStatus,
@@ -269,16 +375,26 @@ const updateVehicleDriverByUniqueId = async (
     throw new AppError("Missing ID", AppError.BAD_REQUEST);
   }
 
+  const executor = getExecutor();
+  const [existingRows] = await executor.query(
+    `SELECT *
+       FROM VehicleDriver
+      WHERE vehicleDriverUniqueId = ?
+        AND vehicleDriverDeletedAt IS NULL
+      LIMIT 1`,
+    [vehicleDriverUniqueId],
+  );
+  const existing = existingRows[0];
+  if (!existing) {
+    throw new AppError("Assignment not found", AppError.NOT_FOUND);
+  }
+
   const fields = [];
   const params = [];
 
   if (data.vehicleUniqueId) {
     fields.push("vehicleUniqueId = ?");
     params.push(data.vehicleUniqueId);
-  }
-  if (data.ownerUserUniqueId) {
-    fields.push("ownerUserUniqueId = ?");
-    params.push(data.ownerUserUniqueId);
   }
   if (data.driverUserUniqueId) {
     fields.push("driverUserUniqueId = ?");
@@ -302,6 +418,49 @@ const updateVehicleDriverByUniqueId = async (
     throw new AppError("No fields to update", AppError.BAD_REQUEST);
   }
 
+  const nextVehicleUniqueId = data.vehicleUniqueId || existing.vehicleUniqueId;
+  const nextDriverUserUniqueId =
+    data.driverUserUniqueId || existing.driverUserUniqueId;
+  const nextStartDate = data.assignmentStartDate || existing.assignmentStartDate;
+  const nextEndDate =
+    typeof data.assignmentEndDate !== "undefined"
+      ? data.assignmentEndDate
+      : existing.assignmentEndDate;
+  const nextStatus = statusUpdate.provided
+    ? statusUpdate.value
+    : existing.driverLinkStatus;
+
+  if (
+    nextEndDate &&
+    new Date(nextEndDate).getTime() < new Date(nextStartDate).getTime()
+  ) {
+    throw new AppError(
+      "assignmentEndDate cannot be before assignmentStartDate",
+      AppError.BAD_REQUEST,
+    );
+  }
+
+  // Validate only what actually changes, plus company ownership when supplied.
+  if (data.vehicleUniqueId) {
+    await assertVehicleIsActive(data.vehicleUniqueId, executor);
+  }
+  if (data.driverUserUniqueId) {
+    await assertDriverIsActive(data.driverUserUniqueId, executor);
+  }
+  await assertCompanyOwnsVehicle(
+    data.companyUniqueId,
+    nextVehicleUniqueId,
+    executor,
+  );
+  if (nextStatus === "active") {
+    await assertNoOtherActiveLink(
+      nextVehicleUniqueId,
+      nextDriverUserUniqueId,
+      executor,
+      vehicleDriverUniqueId,
+    );
+  }
+
   const sql = `UPDATE VehicleDriver SET ${fields.join(
     ", ",
   )}, vehicleDriverUpdatedAt = ? WHERE vehicleDriverUniqueId = ?`;
@@ -313,35 +472,57 @@ const updateVehicleDriverByUniqueId = async (
     changeType: "UPDATE",
   });
 
-  const executor = transactionStorage.getStore() || pool;
   const [result] = await executor.query(sql, params);
   if (!result.affectedRows) {
     throw new AppError("Update failed or assignment not found", AppError.NOT_FOUND);
   }
 
-  // Fetch driverUserUniqueId so controller can refresh status post-commit.
-  // Single PK lookup — negligible cost even inside transaction.
+  // Fetch the final row so the controller can refresh status and the client can
+  // refresh its cached fleet without another request.
   const [[record]] = await executor.query(
-    "SELECT driverUserUniqueId FROM VehicleDriver WHERE vehicleDriverUniqueId = ? LIMIT 1",
+    `SELECT vehicleDriverUniqueId, vehicleUniqueId, driverUserUniqueId,
+            driverLinkStatus, assignmentStartDate, assignmentEndDate
+       FROM VehicleDriver
+      WHERE vehicleDriverUniqueId = ?
+      LIMIT 1`,
     [vehicleDriverUniqueId],
   );
 
   return {
     message: "Vehicle driver assigned",
-    data: { updated: true, driverUserUniqueId: record?.driverUserUniqueId },
+    data: {
+      updated: true,
+      vehicleDriverUniqueId: record?.vehicleDriverUniqueId,
+      vehicleUniqueId: record?.vehicleUniqueId,
+      driverUserUniqueId: record?.driverUserUniqueId,
+      // The controller refreshes both drivers' pool status after commit.
+      previousDriverUserUniqueId: existing.driverUserUniqueId,
+      driverLinkStatus: record?.driverLinkStatus,
+      assignmentStartDate: record?.assignmentStartDate,
+      assignmentEndDate: record?.assignmentEndDate,
+      // Legacy alias kept so existing clients do not break.
+      assignmentStatus: record?.driverLinkStatus,
+    },
   };
 };
 
 // Delete assignment
-const deleteVehicleDriverByUniqueId = async (vehicleDriverUniqueId) => {
+const deleteVehicleDriverByUniqueId = async (
+  vehicleDriverUniqueId,
+  data = {},
+) => {
   if (!vehicleDriverUniqueId) {
     throw new AppError("Missing ID", AppError.BAD_REQUEST);
   }
 
-  // Get the record before deletion to get driverUserUniqueId
-  const executor = transactionStorage.getStore() || pool;
+  const executor = getExecutor();
+  // Get the record before deletion to get driverUserUniqueId and vehicle.
   const [existingRecord] = await executor.query(
-    "SELECT driverUserUniqueId FROM VehicleDriver WHERE vehicleDriverUniqueId = ?",
+    `SELECT vehicleUniqueId, driverUserUniqueId
+       FROM VehicleDriver
+      WHERE vehicleDriverUniqueId = ?
+        AND vehicleDriverDeletedAt IS NULL
+      LIMIT 1`,
     [vehicleDriverUniqueId],
   );
 
@@ -349,7 +530,8 @@ const deleteVehicleDriverByUniqueId = async (vehicleDriverUniqueId) => {
     throw new AppError("Assignment not found", AppError.NOT_FOUND);
   }
 
-  const driverUserUniqueId = existingRecord[0].driverUserUniqueId;
+  const { vehicleUniqueId, driverUserUniqueId } = existingRecord[0];
+  await assertCompanyOwnsVehicle(data.companyUniqueId, vehicleUniqueId, executor);
 
   await insertHistoryRecord({
     sourceTable: "VehicleDriver",
@@ -365,7 +547,10 @@ const deleteVehicleDriverByUniqueId = async (vehicleDriverUniqueId) => {
     throw new AppError("Delete failed or assignment not found", AppError.NOT_FOUND);
   }
 
-  return { message: "Vehicle driver assigned", data: { deleted: true, driverUserUniqueId } };
+  return {
+    message: "Vehicle driver unassigned",
+    data: { deleted: true, vehicleDriverUniqueId, vehicleUniqueId, driverUserUniqueId },
+  };
 };
 
 module.exports = {

@@ -7,6 +7,7 @@ const { validator } = require("../Middleware/Validator");
 const {
   createVehicleDriver,
   updateVehicleDriver,
+  deleteVehicleDriver,
   vehicleDriverQuery,
   vehicleDriverParams,
 } = require("../Validations/VehicleDriver.schema");
@@ -42,6 +43,7 @@ router.delete(
   VEHICLE_DRIVER_ENDPOINTS.DELETE_VEHICLE_DRIVER,
   verifyTokenOfAxios,
   validator(vehicleDriverParams, "params"),
+  validator(deleteVehicleDriver),
   ctrl.deleteVehicleDriverController,
 );
 

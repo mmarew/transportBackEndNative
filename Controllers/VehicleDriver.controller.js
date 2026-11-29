@@ -80,8 +80,16 @@ const updateVehicleDriverController = async (req, res, next) => {
       return await updateVehicleDriverByUniqueId(vehicleDriverUniqueId, body);
     });
 
-    // ── 2. Status recalc after commit using driverUserUniqueId returned by service
-    await refreshDriverStatus(result?.data?.driverUserUniqueId);
+    // ── 2. Status recalc after commit. When the driver changed, both the
+    // previous and the new driver need their pool status refreshed.
+    const { driverUserUniqueId, previousDriverUserUniqueId } = result?.data || {};
+    if (
+      previousDriverUserUniqueId &&
+      previousDriverUserUniqueId !== driverUserUniqueId
+    ) {
+      await refreshDriverStatus(previousDriverUserUniqueId);
+    }
+    await refreshDriverStatus(driverUserUniqueId);
 
     ServerResponder(res, result, HTTP_STATUS.OK);
   } catch (error) {
@@ -96,7 +104,9 @@ const deleteVehicleDriverController = async (req, res, next) => {
 
     // ── 1. Write only transaction
     const result = await executeInTransaction(async () => {
-      return await deleteVehicleDriverByUniqueId(vehicleDriverUniqueId);
+      return await deleteVehicleDriverByUniqueId(vehicleDriverUniqueId, {
+        companyUniqueId: req.body?.companyUniqueId,
+      });
     });
 
     // ── 2. Status recalc after commit
