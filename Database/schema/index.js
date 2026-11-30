@@ -34,4 +34,5 @@ module.exports = [
   require("./20_queue"),
   require("./21_delivery"),
   require("./22_sessions"),
+  require("./23_otp_issuance_throttle"),
 ];

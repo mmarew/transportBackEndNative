@@ -6,7 +6,7 @@
  * Keeps prod strict and lets the dev sandbox (dev.dynamicsroute.tech) accept
  * localhost + local tooling without ever leaking those into production:
  *
- *   ENABLE_LOCAL_DEV_ORIGINS=true   → allow localhost:5173/:3000 + dev.*
+ *   ENABLE_LOCAL_DEV_ORIGINS=true   → allow localhost:5173/5174/5175/3000 + dev.*
  *   EXTRA_ALLOWED_ORIGINS=...       → additional comma-separated origins
  *
  * Production deploys simply leave these unset, so only *.dynamicsroute.tech
@@ -26,6 +26,7 @@ const BASE_ORIGINS = [
 const DEV_ORIGINS = [
   "http://localhost:5173",
   "http://localhost:5174",
+  "http://localhost:5175",
   "http://localhost:3000",
   "https://dev.dynamicsroute.tech",
 ];

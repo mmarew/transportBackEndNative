@@ -19,8 +19,10 @@ register ──> verify email/phone ──> login (password) ──> OTP verific
 2. **Identity verification** — `verify-email` / `verify-phone` (also
    `report-wrong-email`) confirm contact details via OTP codes delivered by
    e-mail (nodemailer) or SMS (`SMSSender` routes).
-3. **Login** — `POST /api/user/loginUser` verifies the bcrypt/argon password
-   hash and dispatches an OTP (test mode returns `101010`).
+3. **Login** — `POST /api/user/loginUser` accepts a phone number or email and
+   dispatches an OTP when a usable account exists (test mode returns `101010`).
+   It returns the same generic `200` response for every identity so the endpoint
+   cannot be used for account enumeration.
 4. **OTP verification** — `POST /api/user/verifyUserByOTP` validates the OTP,
    inserts one `UserSessions` row for the device (platform, app version, locale,
    IP, first/last-seen timestamps) and issues a JWT whose `sid` claim is that
@@ -102,7 +104,8 @@ commented out in source and must be network-restricted, `POST /api/admin/userRol
 2. `cors(corsOptions)` — explicit origin allow-list (`Config/AllowedOrigins.js`).
 3. `cookieParser` → `csrfOriginCheck` — Origin/Referer allow-list **only for
    cookie-authenticated** state-changing requests; Bearer clients pass through.
-4. `limiter` — global rate limit; stricter `authLimiter` on `/api/user`.
+4. `limiter` — global rate limit; stricter `authLimiter` on `/api/user`,
+   plus a `loginAttemptLimiter` on `/api/user/loginUser` specifically.
 5. request id + request logger.
 6. `express.json` / `urlencoded` (1 MB limit).
 7. `scannerBlock` — blocks known bot/scanner user agents.
@@ -122,7 +125,24 @@ commented out in source and must be network-restricted, `POST /api/admin/userRol
 
 ## 7. Platform hardening
 
-- **Rate limiting** — global + auth-specific; `429` responses.
+- **Rate limiting** — global + auth-specific + per-IP login throttle; `429` responses.
+- **Non-enumerable OTP login** — `POST /api/user/loginUser` always returns `200`
+  with the same generic message for registered, unregistered, deleted and
+  wrong-role identities. Profile/OTP delivery fields are internal to the
+  controller, and the negative path performs equivalent bcrypt work to reduce
+  timing differences (CWE-204).
+- **No pre-OTP profile disclosure** — no user ID, UUID, name, phone, email,
+  verification flags or creation timestamp is returned by the OTP-request
+  endpoint. Those fields are only released by `verifyUserByOTP` after the OTP
+  proves ownership of the identity (CWE-200).
+- **OTP issuance throttle** — in addition to the per-IP login limiter,
+  `Middleware/OtpIssuanceLimiter.js` enforces a 60-second cooldown and a
+  3-request/10-minute cap per normalized phone/email, followed by a 15-minute
+  temporary block. Counters are keyed by SHA-256 hash in the shared
+  `OtpIssuanceThrottle` table so all PM2 instances share the same bucket, and
+  they apply to unregistered identities too so the 429 pattern cannot be used
+  for account enumeration. Excess requests receive a generic `429` with
+  `Retry-After` and no SMS/email is dispatched (CWE-799).
 - **CORS allow-list** — no wildcard in production.
 - **CSRF (defense in depth)** — cookie sessions additionally require a known
   Origin; state-changing cross-site requests with cookies are rejected `403`.

@@ -23,7 +23,7 @@ const { currentDate } = require("./Utils/CurrentDate.js");
  *
  *   PRODUCTION  -> app.dynamicsroute.tech  (real users, real data)
  *   DEV/STAGING -> dev.dynamicsroute.tech  (test database, test OTP 101010,
- *                  SMS disabled, localhost:5173 allowed)
+ *                  SMS disabled, localhost:5173/5174/5175/3000 allowed)
  *
  * The mode is chosen by NODE_ENV=production / anything else. But a few
  * variables are DESIGNED to work even on production and can turn the live
@@ -53,7 +53,7 @@ const assertProductionSafety = () => {
 
   if (process.env.ENABLE_LOCAL_DEV_ORIGINS === "true") {
     violations.push(
-      "ENABLE_LOCAL_DEV_ORIGINS=true (localhost:5173/:3000 + dev.* origins allowed)",
+      "ENABLE_LOCAL_DEV_ORIGINS=true (localhost:5173/5174/5175/3000 + dev.* origins allowed)",
     );
   }
 

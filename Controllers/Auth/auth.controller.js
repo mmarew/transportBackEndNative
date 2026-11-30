@@ -284,15 +284,19 @@ const loginUser = async (req, res, next) => {
       payload?.email,
     );
 
-    if (response?.deferredOTP) {
+    // CWE-204: the service returns the same public response for every identity.
+    // OTP delivery data is internal and must never reach the client.
+    const { deferredOTP, deliveryData, ...publicResponse } = response || {};
+
+    if (deferredOTP) {
       const { sendSms } = require("../../Utils/smsSender");
       const { sendEmail } = require("../../Utils/emailSender");
-      const { phoneNumber, email, isEmailVerified } = response.data || {};
+      const { phoneNumber, email, isEmailVerified } = deliveryData || {};
       const {
         phoneVerificationOTP,
         emailVerificationOTP,
         emailVerificationToken,
-      } = response.deferredOTP;
+      } = deferredOTP;
 
       if (phoneNumber && phoneVerificationOTP) {
         const phoneMsg = getOtpMessage(phoneVerificationOTP, "login");
@@ -343,10 +347,8 @@ const loginUser = async (req, res, next) => {
           });
         }
       }
-
-      delete response.deferredOTP;
     }
-    ServerResponder(res, response);
+    ServerResponder(res, publicResponse);
   } catch (error) {
     next(error);
   }

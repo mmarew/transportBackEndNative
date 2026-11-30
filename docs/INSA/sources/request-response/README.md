@@ -28,8 +28,10 @@ examples use a seeded test account; the list example is a real first page of dat
   checks, payment webhook, maintenance) accept requests without a token.
 - All other endpoints require `Authorization: Bearer <JWT>` and answer
   `401 { "status": "fail", "message": "Invalid token" }` otherwise.
-- The JWT is returned by `POST /api/user/loginUser` (first factor) and completed by
-  `POST /api/user/verifyUserByOTP` (OTP). Lifetime: 24 hours.
+- `POST /api/user/loginUser` only requests a one-time code and always returns the
+  same generic response so it cannot be used to enumerate accounts. The JWT is
+  issued by `POST /api/user/verifyUserByOTP` after the OTP is verified. Lifetime:
+  24 hours.
 
 ## Response conventions (summary)
 

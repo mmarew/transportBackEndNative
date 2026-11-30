@@ -1,5 +1,5 @@
 {
-  "note": "Step 1 — request an OTP. Real capture from the running API.",
+  "note": "Step 1 — request an OTP. The body is intentionally generic and identical whether or not the identity exists (CWE-204).",
   "request": {
     "method": "POST",
     "path": "/api/user/loginUser",
@@ -11,18 +11,8 @@
   "response": {
     "statusCode": 200,
     "body": {
-      "message": "OTP sent successfully",
-      "data": {
-        "userId": 3,
-        "userUniqueId": "80343de9-8719-4904-a7f3-32985178b225",
-        "fullName": "system",
-        "phoneNumber": "+251922XXXXXX",
-        "email": "sys***@example.com",
-        "isPhoneVerified": true,
-        "isEmailVerified": false,
-        "userCreatedAt": "2026-10-01T07:58:22.000Z"
-      },
-      "messageDetail": "Verification data generated (Deferred)"
+      "message": "If an account exists for the supplied identity, a verification code has been sent.",
+      "messageDetail": "Verification code request received."
     }
   }
 }

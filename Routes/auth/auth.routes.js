@@ -13,6 +13,7 @@ const {
 } = require("../../Middleware/VerifyToken");
 
 const { validator } = require("../../Middleware/Validator");
+const { otpIssuanceLimiter } = require("../../Middleware/OtpIssuanceLimiter");
 
 const {
   createUser,
@@ -31,6 +32,20 @@ const { TIME } = require("../../Utils/Constants");
 const { phoneNumberVariants } = require("../../Utils/PhoneNumber");
 
 const router = express.Router();
+
+// CWE-204 defence-in-depth: cap repeated OTP requests from one IP so an
+// attacker cannot cheaply probe identities even though every response is now
+// generic. This rides on top of the shared /api/user auth limiter.
+const loginAttemptLimiter = rateLimit({
+  windowMs: TIME.FIFTEEN_MINUTES_MS,
+  max: Config.AUTH.LOGIN_RATE_MAX_ATTEMPTS,
+  message: {
+    status: "error",
+    error: "Too many login attempts, please try again later",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 // CWE-307 defence-in-depth: cap OTP verification by IP + normalized identity
 // and separately by IP across identities. The hashed identity keeps phone
@@ -118,10 +133,17 @@ router.post(
   controller.createUserByQueueAdmin,
 );
 
-// Login
+// Login. Three independent layers:
+//  1. loginAttemptLimiter – per-IP abuse control (circuit breaker).
+//  2. validator          – shape only; never used as an account oracle.
+//  3. otpIssuanceLimiter – per-identity cooldown + rolling cap in a shared
+//     DB table, independent of IP and process (CWE-799). It runs after
+//     validation so malformed requests cannot consume an identity's quota.
 router.post(
   AUTH_ENDPOINTS.LOGIN_USER,
+  loginAttemptLimiter,
   validator(loginUser),
+  otpIssuanceLimiter,
   controller.loginUser,
 );
 

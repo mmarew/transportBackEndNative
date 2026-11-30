@@ -8,6 +8,15 @@ require("dotenv").config();
  * set consistent defaults, and update them in one place.
  */
 
+// Rate-limit knobs must accept an explicit 0 in non-production (E2E), so a
+// plain `Number(env) || fallback` would be wrong for the cooldown.
+const positiveNumber = (value, fallback, allowZero = false) => {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  if (allowZero ? parsed < 0 : parsed <= 0) return fallback;
+  return parsed;
+};
+
 const Config = {
   // Server & Environment
   PORT: process.env.PORT || 3000,
@@ -187,6 +196,28 @@ const Config = {
     OTP_VERIFY_IP_RATE_MAX_ATTEMPTS:
       Number(process.env.OTP_VERIFY_IP_RATE_MAX_ATTEMPTS) ||
       (process.env.NODE_ENV === "production" ? 100 : 1000),
+    // CWE-799: per-identity OTP ISSUANCE throttle. This is independent of the
+    // per-IP cap above and is stored in a shared DB table so every PM2 instance
+    // counts the same bucket. Production defaults deliberately stop the
+    // reported 30-request/31-SMS flood after 3 requests; non-production keeps
+    // the cooldown at 0 so existing E2E login helpers are not broken.
+    OTP_ISSUE_COOLDOWN_SECONDS: positiveNumber(
+      process.env.OTP_ISSUE_COOLDOWN_SECONDS,
+      process.env.NODE_ENV === "production" ? 60 : 0,
+      true,
+    ),
+    OTP_ISSUE_WINDOW_MINUTES: positiveNumber(
+      process.env.OTP_ISSUE_WINDOW_MINUTES,
+      10,
+    ),
+    OTP_ISSUE_MAX_PER_IDENTITY: positiveNumber(
+      process.env.OTP_ISSUE_MAX_PER_IDENTITY,
+      process.env.NODE_ENV === "production" ? 3 : 1000,
+    ),
+    OTP_ISSUE_BLOCK_PENALTY_MINUTES: positiveNumber(
+      process.env.OTP_ISSUE_BLOCK_PENALTY_MINUTES,
+      15,
+    ),
   },
 };
 

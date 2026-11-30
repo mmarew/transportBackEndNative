@@ -73,7 +73,38 @@ UPSTASH_REDIS_URL=redis://localhost:6379
 ```bash
 NODE_ENV=development    # Environment: development | staging | production
 PORT=3000              # Server port
+
+# Dev-only: allow local frontend origins through CORS and the CSRF Origin check.
+# Never set this in production; startup fails closed if you do.
+ENABLE_LOCAL_DEV_ORIGINS=true
+
+# Optional extra origins (comma-separated). localhost/127.0.0.1/dev.* values
+# are rejected in production.
+EXTRA_ALLOWED_ORIGINS=http://localhost:5175
+
+# Per-IP cap for POST /api/user/loginUser in a 15-minute window.
+# Defaults: 20 in production, 200 otherwise. Raise only for explicit load tests.
+LOGIN_RATE_MAX_ATTEMPTS=20
+
+# CWE-799: per-identity OTP issuance throttle. Independent of the per-IP cap;
+# counters live in the shared OtpIssuanceThrottle table (run `npm run db:migrate`).
+# Production defaults: 60s cooldown, 3 requests per 10 minutes, then a 15-minute
+# temporary block. Non-production: no cooldown, 1000 per 10 minutes.
+OTP_ISSUE_COOLDOWN_SECONDS=60
+OTP_ISSUE_WINDOW_MINUTES=10
+OTP_ISSUE_MAX_PER_IDENTITY=3
+OTP_ISSUE_BLOCK_PENALTY_MINUTES=15
 ```
+
+With `ENABLE_LOCAL_DEV_ORIGINS=true`, these frontend origins are allowed:
+
+- `http://localhost:5173`
+- `http://localhost:5174`
+- `http://localhost:5175`
+- `http://localhost:3000`
+- `https://dev.dynamicsroute.tech`
+
+Production always allows only the `*.dynamicsroute.tech` frontends in `Config/AllowedOrigins.js`.
 
 ## Development vs Production
 

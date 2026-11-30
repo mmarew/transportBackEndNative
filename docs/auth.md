@@ -123,21 +123,29 @@ JWT tokens contain three parts: header, payload, and signature.
 
 ### Rate Limiting
 
-The API implements rate limiting to prevent abuse and ensure fair usage:
+Authentication endpoints use layered throttles. Production defaults:
 
-| User Type           | Requests per Hour | Requests per Minute |
-| ------------------- | ----------------- | ------------------- |
-| Anonymous           | 100               | 10                  |
-| Authenticated Users | 1,000             | 100                 |
-| Admin Users         | 5,000             | 500                 |
+| Control | Scope | Limit | Purpose |
+| ------- | ----- | ----- | ------- |
+| Global API limiter | per IP | 20,000 / hour | generic circuit breaker |
+| `/api/user` limiter | per IP | 2,000 / 15 min | generic auth circuit breaker |
+| `POST /api/user/loginUser` | per IP | 20 / 15 min | cheap abuse control |
+| OTP issuance throttle | per normalized phone/email | 60s cooldown, 3 / 10 min, then 15-min block | stops SMS/email flooding even when IPs rotate (CWE-799) |
+| OTP verification | per IP + identity / per IP | 10 / 15 min, 100 / 15 min | brute-force defence-in-depth |
+| OTP verification | per account | 5 failures → escalating 15–120 min lockout | authoritative, atomic and shared across instances |
+
+The OTP issuance throttle is stored in `OtpIssuanceThrottle`, keyed by the
+SHA-256 hash of the normalized identity (never the raw phone/email). It applies
+to registered and unregistered identities alike, so a 429 pattern cannot be
+used to enumerate accounts. Run `npm run db:migrate` after upgrading to create
+the table on existing databases.
 
 **Rate Limit Headers:**
 
 ```
-X-RateLimit-Limit: 1000
-X-RateLimit-Remaining: 950
-X-RateLimit-Reset: 1640995200
-X-RateLimit-Retry-After: 3600
+RateLimit-Limit: 3
+RateLimit-Remaining: 0
+Retry-After: 47
 ```
 
 ### Input Validation & Sanitization

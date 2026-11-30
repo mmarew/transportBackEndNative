@@ -65,7 +65,11 @@ Complete guide to user registration, verification, and profile management.
 ### 3. User Login
 
 **Endpoint**: `POST /api/user/loginUser`
-**Description**: Authenticate user with phone number and role
+**Description**: Request an OTP for a phone number or email address. The response is
+intentionally generic (same status, body and shape for registered, unregistered,
+deleted and wrong-role identities) to prevent account enumeration (CWE-204).
+No token or account profile is returned here; the JWT is issued by
+`POST /api/user/verifyUserByOTP`.
 **Authentication**: None required
 
 **Request Body**:
@@ -73,8 +77,7 @@ Complete guide to user registration, verification, and profile management.
 ```json
 {
   "phoneNumber": "+251983222221",
-  "roleId": 6,
-  "statusId": 1
+  "roleId": 6
 }
 ```
 
@@ -82,15 +85,8 @@ Complete guide to user registration, verification, and profile management.
 
 ```json
 {
-  "token": "jwt-token-here",
-  "message": "success",
-  "data": {
-    "userUniqueId": "user-uuid-here",
-    "fullName": "User Name",
-    "phoneNumber": "+251983222221",
-    "roleId": 6,
-    "statusId": 1
-  }
+  "message": "If an account exists for the supplied identity, a verification code has been sent.",
+  "messageDetail": "Verification code request received."
 }
 ```
 

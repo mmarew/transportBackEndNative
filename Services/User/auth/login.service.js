@@ -14,8 +14,22 @@ const { insertData } = require("../../../CRUD/Create/CreateData");
 const { v4: uuidv4 } = require("uuid");
 const { phoneNumberVariants } = require("../../../Utils/PhoneNumber");
 
-let manageService;
 let registryService;
+
+// CWE-204: the login response must be identical whether or not the supplied
+// identity exists, is deleted, or holds the requested role. The only success
+// signal is this generic message; account data is passed internally to the
+// controller for OTP delivery and is never serialized to the client.
+const GENERIC_LOGIN_MESSAGE =
+  "If an account exists for the supplied identity, a verification code has been sent.";
+// Constant toast/detail text consumed by existing web clients. It carries no
+// account state, so it is safe to return for every identity.
+const GENERIC_LOGIN_MESSAGE_DETAIL = "Verification code request received.";
+
+// Equalize the CPU cost of the "no usable account" path with the bcrypt work
+// performed for a real login so response timing does not reveal account state.
+const performNonDisclosingLoginWork = () =>
+  bcrypt.hash(String(generateOTP()), DOMAIN.BCRYPT_SALT_ROUNDS);
 
 const handleExistingUser = async ({
   requestedFrom,
@@ -184,20 +198,26 @@ const handleExistingUser = async ({
 };
 
 const loginUser = async (phoneNumber, roleId, email = null) => {
-  if (!manageService) {
-    manageService = require("../manage");
-  }
-  // roleId is OPTIONAL. When a client states it we honour it (all existing
-  // frontends do). When it is omitted we resolve the user's own role from
-  // UserRole, so a console never has to assert a role client-side — a queue
-  // dispatcher (role 12) could not otherwise sign in through a console that
-  // hardcoded 11. The role is never taken on trust: the JWT is only minted for
-  // a role the user actually holds (see otp.service.js verifyUserByOTP).
+  // roleId is OPTIONAL. When a client states it we only use it to select which
+  // of the account's roles to prepare a code for; it is never used as a query
+  // filter because "user exists but not in this role" would disclose account
+  // existence (CWE-204). The JWT is still minted only for a role the user
+  // actually holds — see otp.service.js verifyUserByOTP.
 
-  // Check if at least one identity is provided
+  // Check if at least one identity is provided. Shape validation is handled by
+  // Joi at the route; this guard only protects direct service callers and is
+  // independent of whether the identity is registered.
   if (!phoneNumber?.trim() && !email?.trim()) {
     throw new AppError("Phone number or email address is required.", AppError.BAD_REQUEST);
   }
+
+  const requestedRoleId =
+    roleId === undefined ||
+    roleId === null ||
+    roleId === "" ||
+    Number.isNaN(Number(roleId))
+      ? null
+      : Number(roleId);
 
   // PERFORMANCE FIX: Use exact match on indexed columns instead of wildcard search
   const identityConditions = phoneNumber
@@ -212,9 +232,6 @@ const loginUser = async (phoneNumber, roleId, email = null) => {
     : {
         "Users.email": email,
       };
-  if (roleId) {
-    identityConditions["UserRole.roleId"] = roleId;
-  }
 
   const userDataResult = await performJoinSelect({
     baseTable: "Users",
@@ -230,55 +247,40 @@ const loginUser = async (phoneNumber, roleId, email = null) => {
     ],
     conditions: identityConditions,
   });
-  if (!userDataResult || userDataResult.length === 0) {
-    throw new AppError(
-      phoneNumber
-        ? "User not found with this phone number. Please register first."
-        : email
-          ? "User not found with this email address. Please register first."
-          : "Invalid credentials",
-      AppError.NOT_FOUND,
-    );
+
+  const userRows = userDataResult || [];
+  const userData = userRows[0];
+  const roleEntry = requestedRoleId
+    ? userRows.find((row) => Number(row.roleId) === requestedRoleId)
+    : userRows.find((row) => row?.roleId !== null && row?.roleId !== undefined);
+
+  // Deleted accounts, unknown identities and role mismatches all take the same
+  // path: burn equivalent CPU, send nothing, and return the generic message.
+  if (!userData || userData.isDeleted || userData.userDeletedAt || !roleEntry) {
+    await performNonDisclosingLoginWork();
+    return {
+      message: GENERIC_LOGIN_MESSAGE,
+      messageDetail: GENERIC_LOGIN_MESSAGE_DETAIL,
+    };
   }
 
-  // Group roles for the found user
-  const userData = userDataResult[0]; // Core user info is same for all rows
-  if (userData?.isDeleted || userData?.userDeletedAt) {
-    throw new AppError("Account has been deleted", AppError.FORBIDDEN);
-  }
-
-  // Resolve which role this login is for. An explicit roleId was already used
-  // as a query filter above, so this only has to infer when it was omitted.
-  if (!roleId) {
-    const roleIds = [...new Set(userDataResult.map((row) => row.roleId))];
-    if (roleIds.length === 0) {
-      throw new AppError("No active role assigned to this account.", AppError.FORBIDDEN);
-    }
-    if (roleIds.length > 1) {
-      throw new AppError(
-        "This account holds multiple roles. Sign in from the application for the role you need.",
-        AppError.BAD_REQUEST,
-      );
-    }
-    roleId = roleIds[0];
-  }
-
-  // Find the specific role the user is trying to log into
-  const roleEntry = userDataResult.find((row) => row.roleId === roleId);
-  if (!roleEntry) {
-    throw new AppError(
-      `User exists but not registered as the requested role. Please register first.`,
-      AppError.NOT_FOUND,
-    );
-  }
-  return await handleExistingUser({
+  const result = await handleExistingUser({
     requestedFrom: "user",
     user: userData,
     email: email || userData.email,
     // Use provided email to potentially upgrade placeholder
-    roleId,
+    roleId: Number(roleEntry.roleId),
     statusId: roleEntry.statusId,
   });
+
+  return {
+    message: GENERIC_LOGIN_MESSAGE,
+    messageDetail: GENERIC_LOGIN_MESSAGE_DETAIL,
+    // Internal-only payload consumed by the controller to dispatch the OTP.
+    // The controller removes it before the HTTP response is serialized.
+    deliveryData: result.data,
+    deferredOTP: result.deferredOTP,
+  };
 };
 
 /**

@@ -1518,6 +1518,16 @@ The following items were identified during the initial audit and have been remed
 | 39  | Hardcoded example emails in API docs      | `support@transportapp.com` / `admin@example.com` replaced with placeholders in `api-docs.json`    | ✅ Fixed                                                                          |
 | 40  | Vulnerable npm dependencies               | `npm audit` remediated across all 5 JS repos — 0 vulnerabilities (backend uuid upgraded, js-yaml overridden; shipper/driver image-size etc. pinned) | ✅ Fixed |
 | 41  | Web app JWT in long-lived `localStorage`  | Web apps (Company, Admin, Queue Admin) migrated to httpOnly session cookie: JWT set as a SameSite=Lax, 24h, `httpOnly` cookie (Secure in prod); JWT no longer reachable from JS storage — only a non-secret user profile is cached locally; server supports dual-mode (cookie for web, `Authorization: Bearer` for mobile); CSRF mitigated via SameSite=Lax + Origin/Referer allowlist; logout clears the cookie server-side | ✅ Fixed |
+| 42  | Sensitive cookie with improper SameSite attribute | `token` cookie is now `SameSite=Lax` on both HTTPS and local HTTP; `SameSite=None` and `Partitioned` were removed. `Secure` is retained on HTTPS and the CSRF Origin/Referer allow-list remains as defence-in-depth. No production feature requires cross-site cookie transmission. | ✅ Fixed |
+| 43  | Observable response discrepancy on login | `/api/user/loginUser` now returns the same `200` status and generic message for registered, unregistered, deleted and wrong-role identities. Account profile data and OTP delivery details are stripped before serialization; non-existent identities perform equivalent bcrypt work so timing does not disclose account state. A per-IP login limiter adds abuse control. | ✅ Fixed |
+| 44  | Exposure of sensitive information before OTP | The login response no longer contains `userId`, `userUniqueId`, `fullName`, `phoneNumber`, `email`, verification flags or creation timestamp. Those fields are only returned by `/api/user/verifyUserByOTP` after successful OTP verification. OTP delivery details remain internal to the controller. | ✅ Fixed |
+| 45  | Improper control of interaction frequency (OTP flooding) | OTP issuance is now limited per normalized phone/email identity as well as per IP. `Middleware/OtpIssuanceLimiter.js` enforces a 60-second cooldown and a 3-request/10-minute cap per identity, then a 15-minute temporary block, using a shared `OtpIssuanceThrottle` table keyed by SHA-256 hash so all PM2 instances share the counter. Unregistered identities are throttled identically. Excess requests receive `429` with `Retry-After` and dispatch no SMS/email. | ✅ Fixed |
+
+> **Deployment note for rows #42–#45:** these are code-complete fixes. They are
+> only described as live-fixed after the backend is redeployed/restarted and
+> verified with fresh `curl` evidence. Row #45 additionally requires
+> `npm run db:migrate` (or a fresh database) to create the shared
+> `OtpIssuanceThrottle` table; the limiter fails closed until that table exists.
 
 **Further Hardening (Optional — No Known Vulnerabilities Remain):**
 
@@ -1597,7 +1607,7 @@ The following assets are in scope for this audit, using the format specified by 
 
 A comprehensive security audit was conducted across all 6 codebases (5 release applications + the Queue Admin console). All identified issues have been systematically remediated through code changes and configuration hardening — with the exception of the documented non-blocking items listed under Table 1 (items #6 and #12, plus the cloud-console items in Table 2). The platform now meets OWASP Mobile Top 10, OWASP Web Top 10, and industry best-practice security standards for all code-level and configuration-level controls.
 
-**Remediation summary:** 144 findings identified → 140 fully resolved (97%) — remaining items are non-blocking: git-history scrub of historical `.env` commits (#6), and shipper's AsyncStorage fallback on legacy devices without Keychain (#12).
+**Remediation summary:** 148 findings identified → 144 fully resolved (97%) — remaining items are non-blocking: git-history scrub of historical `.env` commits (#6), and shipper's AsyncStorage fallback on legacy devices without Keychain (#12). The four additional approved INSA findings (`SameSite` cookie, observable login response discrepancy, pre-OTP information exposure and OTP flooding) are tracked as #42–#45 above.
 
 ### 7.2 Remediation Actions Completed
 
@@ -1618,13 +1628,13 @@ All code-level and configuration-level security fixes applied:
 
 | Project                    | Type                                  | Findings Resolved | Security Status                                                                                                                                                                                                                                              |
 | -------------------------- | ------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **transportBackEndNative** | Backend API (Express/MySQL/Redis/WS)  | 32/32 (100%)      | ✅ SECURE — JWT with expiry, rate-limited auth, CSP/HSTS/Helmet headers, validated file uploads, parameterized SQL, Redis auth, sanitized error handling & logging, OTP bcrypt-only; env-backed system credentials, structured logging, no hardcoded secrets |
+| **transportBackEndNative** | Backend API (Express/MySQL/Redis/WS)  | 36/36 (100%)      | ✅ SECURE — JWT with expiry, layered per-IP and per-identity rate limits, non-enumerable generic login responses with no pre-OTP profile data, `SameSite=Lax` session cookies, CSP/HSTS/Helmet headers, validated file uploads, parameterized SQL, Redis auth, sanitized error handling & logging, OTP bcrypt-only; env-backed system credentials, structured logging, no hardcoded secrets |
 | **DriverLoadNow**          | Mobile App (React Native/Android/iOS) | 31/31 (100%)      | ✅ SECURE — WebSocket TLS + auth handshake, console stripped, env-backed secrets, cleartext disabled, network config pinned, ProGuard + Hermes, SecureStorage-only, debug keystore env-backed                                                                |
 | **shipperLoadNow**         | Mobile App (React Native/Android/iOS) | 33/34 (97%)       | ✅ SECURE — WebSocket TLS + auth handshake, OAuth secret env-backed, Hermes + ProGuard, cleartext disabled, network security config, console stripped, debug keystore env-backed; one legacy-device AsyncStorage fallback item (#12)                              |
 | **transportCompany**       | Web App (React 19/Vite/TypeScript)    | 25/28 (89%)       | ✅ SECURE — httpOnly SameSite=Lax session cookie (JWT removed from storage), dual-mode Bearer kept off-web, CSP meta tag, Redux DevTools disabled, console stripped, error messages sanitized, file uploads validated, example data sanitized in docs                                                                                                        |
 | **transportAdmin**         | Web App (React 18/Vite/MUI)           | 19/19 (100%)      | ✅ SECURE — httpOnly SameSite=Lax session cookie (JWT removed from storage), WebSocket auth handshake w/ cookie, CSP added, Redux DevTools disabled, console stripped, E2E config sanitized, HTTPS/WSS URLs, no hardcoded fallback contacts                                                                                             |
 | **queadmin-frontend**      | Web App (React 18/Vite/TypeScript)    | —                 | ✅ SECURE — httpOnly SameSite=Lax session cookie (JWT removed from storage; legacy token entry purged, only non-secret profile cached), Socket.IO auth handshake w/ cookie `withCredentials`, `.env` untracked, CSP + secure build defaults                                                                                              |
-| **Total**                  | **6 Codebases**                       | **140/144 (97%)** | ✅ All critical and high-severity items resolved; remaining 4 are non-blocking (git-history scrub #6, shipper legacy fallback #12, cloud-console API-key restrictions, dep-scan automation)                                                                                  |
+| **Total**                  | **6 Codebases**                       | **144/148 (97%)** | ✅ All critical and high-severity items resolved; remaining 4 are non-blocking (git-history scrub #6, shipper legacy fallback #12, cloud-console API-key restrictions, dep-scan automation)                                                                                  |
 
 ### 7.4 Compliance Coverage
 
@@ -1662,7 +1672,7 @@ The Dynamics Route platform has undergone a comprehensive security hardening ini
 
 **Security posture highlights:**
 
-- ✅ **140 of 144 findings resolved (97%)** — all critical and high-severity items closed
+- ✅ **144 of 148 findings resolved (97%)** — all critical and high-severity items closed, including the four additional approved INSA findings (`SameSite` cookie, observable login response discrepancy, pre-OTP information exposure and OTP flooding)
 - ~ **Code-level security fully hardened** — authentication, cryptography, network communication, information leakage, and platform configuration all addressed in source code; zero hardcoded credentials, secrets, or internal IPs remain in the working tree
 - ~ **All secrets env-var driven** — system credentials, API keys, OAuth secrets, database passwords, debug keystore, release keystore, and test data all loaded from environment variables or git-ignored configuration files with no insecure fallbacks in code
 - ~ **Working tree free of tracked secrets** — `.env` files git-ignored and untracked across all repos; release keystore passwords moved to git-ignored `keystore.properties`; debug keystore creds env-backed only

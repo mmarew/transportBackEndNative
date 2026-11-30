@@ -7,14 +7,13 @@ const { allowedHosts } = require("../Config/AllowedOrigins");
 /**
  * CSRF defense-in-depth for cookie-authenticated sessions.
  *
- * The session cookie is SameSite=None in production so every frontend can
- * reach the shared hub (app.dynamicsroute.tech), including cross-site dev
- * from localhost:5173. With None we cannot rely on SameSite, so THIS
- * Origin/Referer allow-list is the primary CSRF defense: for any
- * state-changing request that arrives WITH the session cookie, the Origin
- * (or Referer) host must match one of our own frontend origins. Requests
- * with no session cookie (e.g. the mobile apps, which use a Bearer header
- * instead) are passed through.
+ * The session cookie is SameSite=Lax in every deployment, which already
+ * blocks cross-site state-changing requests. THIS Origin/Referer allow-list
+ * is defence-in-depth: for any state-changing request that arrives WITH the
+ * session cookie, the Origin (or Referer) host must match one of our own
+ * frontend origins. Requests with no session cookie (e.g. mobile apps using
+ * a Bearer header) are passed through. No production feature requires
+ * SameSite=None.
  */
 const csrfOriginCheck = (req, res, next) => {
   if (["GET", "HEAD", "OPTIONS"].includes(req.method)) {
@@ -33,7 +32,7 @@ const csrfOriginCheck = (req, res, next) => {
   let host;
   try {
     host = new URL(origin).host;
-  } catch (error) {
+  } catch {
     return next(new AppError("Invalid request origin", AppError.FORBIDDEN));
   }
 

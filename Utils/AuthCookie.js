@@ -16,14 +16,20 @@ const COOKIE_NAME = "token";
  * TTL — so the cookie expiry always matches the JWT expiry it carries.
  *
  * Attributes follow the TRANSPORT, not NODE_ENV:
+ *  - SameSite=Lax on every deployment. All production web apps are
+ *    `*.dynamicsroute.tech` subdomains, i.e. the same site, so Lax allows the
+ *    session cookie on their same-site API calls while blocking cross-site
+ *    requests. `None` and `Partitioned` are deliberately NOT used: they make
+ *    the cookie a third-party cookie and are unnecessary here.
  *  - HTTPS (the shared hub, app.dynamicsroute.tech, or any https deployment):
- *    SameSite=None + Secure + Partitioned so every frontend can reach it,
- *    including cross-site development from localhost:5173. Partitioned
- *    (CHIPS) keeps it working under Chromium's third-party cookie blocking.
- *    CSRF defense is enforced by the Origin/Referer allow-list
- *    (Middleware/CsrfOriginCheck.js).
- *  - HTTP (local backend, http://localhost:3000): SameSite=Lax, no Secure —
- *    SameSite=None would be rejected without Secure over http.
+ *    `Secure` is set. A reverse proxy must set X-Forwarded-Proto so Express
+ *    reports `req.secure = true` behind TLS termination.
+ *  - HTTP (local backend, http://localhost:3000): no `Secure` flag so local
+ *    development still works.
+ *
+ * CSRF defense-in-depth is enforced by the Origin/Referer allow-list in
+ * Middleware/CsrfOriginCheck.js. No documented production feature requires
+ * cross-site cookie transmission.
  */
 const setAuthCookie = (res, token) => {
   if (!res || !token) return;
@@ -43,8 +49,7 @@ const setAuthCookie = (res, token) => {
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
     secure,
-    sameSite: secure ? "none" : "lax",
-    partitioned: secure,
+    sameSite: "lax",
     maxAge,
     path: "/",
   });
@@ -57,8 +62,7 @@ const clearAuthCookie = (res) => {
   res.clearCookie(COOKIE_NAME, {
     httpOnly: true,
     secure,
-    sameSite: secure ? "none" : "lax",
-    partitioned: secure,
+    sameSite: "lax",
     path: "/",
   });
 };

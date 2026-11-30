@@ -16,13 +16,13 @@ All critical and high-severity findings from the initial audit have been address
 | 2 | Critical | **JWT tokens have no expiration** | `expiresIn: '24h'` added to `jwt.sign()` in `Utils/CreateJWT.js:18` |
 | 3 | Critical | **`rejectUnauthorized: false` in WebSocket** | Removed from all socket.io clients; TLS validation fully enforced |
 | 4 | Critical | **OTP generation uses `Math.random()`** | Replaced with `crypto.randomInt(100000, 999999)` in `Utils/GenerateOTP.js:4` |
-| 5 | Critical | **No rate limiting on auth endpoints** | Layered limits: global/`/api/user` IP limits, per-IP + per-identity OTP verification limits, and atomic per-account lockout in `Services/User/auth/otp.service.js` |
+| 5 | Critical | **No rate limiting on auth endpoints** | Layered limits: global/`/api/user` IP limits, per-IP login limit, shared per-phone/email OTP issuance throttle (`Middleware/OtpIssuanceLimiter.js`), per-IP + per-identity OTP verification limits, and atomic per-account lockout in `Services/User/auth/otp.service.js` |
 | 6 | High | **File uploads lack size/type enforcement** | MIME validation (JPEG/PNG/PDF, max 10MB) added in `Config/MulterConfig.js` |
 | 7 | High | **Generic error messages on login** | Sanitized error responses; production returns generic messages per `GlobalErrorHandler.js:94` |
 | 8 | High | **No request body size limit** | `limit: '10kb'` added in `Config/Express.config.js:73-74` |
 | 9 | Medium | **CORS over-permissive** | REST API CORS restricted to 3 specific domains; Socket.IO CORS also restricted (fixed) |
 | 10 | Medium | **Redis exposed without auth** | `REDIS_PASSWORD` configured in `Config/redis.config.js:23-25` |
-| 11 | Medium | **No CSRF protection** | JWT Bearer auth mitigates CSRF; no cookie-based sessions |
+| 11 | Medium | **No CSRF protection** | Web clients use `SameSite=Lax` httpOnly session cookies plus an Origin/Referer allow-list (`Middleware/CsrfOriginCheck.js`); mobile clients keep Bearer tokens |
 | 12 | Low | **`X-Powered-By: Express` header visible** | `app.disable('x-powered-by')` added in `Config/Express.config.js:21` |
 | 13 | Low | **No `Strict-Transport-Security` header** | HSTS header added (`max-age=31536000; includeSubDomains`) in `Config/Express.config.js:63-65` |
 | 14 | Low | **Verbose error stack traces in production** | Production returns generic `"Internal server error"` per `GlobalErrorHandler.js:94` |

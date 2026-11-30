@@ -3,6 +3,7 @@
 const Config = require("../../Utils/Config");
 const { getPlaceholderEmail } = require("../../Utils/GetPlaceholderEmail");
 const { sqlQuery, driverQueueHistoryDdl } = require("../../Database/Database");
+const otpIssuanceThrottleDdl = require("../../Database/schema/23_otp_issuance_throttle");
 const { historyTablesDdl } = require("../../Database/HistoryTables");
 const { pool, config: dbConfig } = require("../../Middleware/Database.config");
 const { currentDate } = require("../../Utils/CurrentDate");
@@ -942,6 +943,26 @@ const ensureDriverQueueHistorySnapshotShape = async (connection) => {
 };
 
 /**
+ * CWE-799: create the shared per-identity OTP issuance throttle table on
+ * existing deployments. Fresh databases already get it from the ordered schema
+ * slices, but CREATE TABLE IF NOT EXISTS is a no-op for an existing database,
+ * so the migration runner must install it explicitly.
+ */
+const ensureOtpIssuanceThrottleTable = async (connection) => {
+  const dbName = dbConfig.database;
+  const [rows] = await connection.query(
+    `SELECT COUNT(*) AS tableExists FROM information_schema.tables
+     WHERE table_schema = ? AND table_name = 'OtpIssuanceThrottle'`,
+    [dbName],
+  );
+
+  if (Number(rows?.[0]?.tableExists) > 0) return;
+
+  await connection.query(otpIssuanceThrottleDdl);
+  logger.info("Migration: added OtpIssuanceThrottle table");
+};
+
+/**
  * Apply all idempotent schema migrations for existing deployments.
  *
  * Kept separate from createTable() so startup only creates missing tables and
@@ -977,6 +998,7 @@ const runSchemaMigrations = async () => {
     await ensureNoLegacyShipperRequestBatchId(adminConnection);
     await ensureSchemaEnums(adminConnection);
     await ensureDriverQueueStatusJourneyMapInt(adminConnection);
+    await ensureOtpIssuanceThrottleTable(adminConnection);
 
     logger.info("Schema migrations completed");
     return { message: "Schema migrations completed", data: null };
@@ -1184,6 +1206,8 @@ const dropAllTables = async () => {
     message: "success",
     data: "All tables dropped successfully",
   };
+  // Intentional safety guard above makes the destructive body unreachable.
+  // eslint-disable-next-line no-unreachable
   const disableForeignKeyChecks = `SET FOREIGN_KEY_CHECKS = 0;`;
   const enableForeignKeyChecks = `SET FOREIGN_KEY_CHECKS = 1;`;
   const maxRetries = 3;
@@ -1287,6 +1311,7 @@ module.exports = {
   ensureDeliveryConfirmationDriverSignatureColumn,
   ensureSchemaColumnCompleteness,
   ensureNoLegacyShipperRequestBatchId,
+  ensureOtpIssuanceThrottleTable,
   ensureSchemaEnums,
   ensureDriverQueueStatusJourneyMapInt,
   ensureDriverQueueHistorySnapshotShape,
