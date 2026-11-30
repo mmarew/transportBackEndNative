@@ -7,8 +7,9 @@
  *  - Admin (3) / SuperAdmin (6)  → full access to everything
  *  - User (any role)             → only their own user documents (ownerType='user')
  *  - CompanyAdmin (7) / Dispatcher (10)
- *                                → their own user docs AND company docs for
- *                                  companies they are an active member of
+ *                                → their own user docs, company docs for
+ *                                  companies they are an active member of,
+ *                                  and personal docs of drivers they manage
  *  - Driver (2)                  → their own user docs AND vehicle docs for
  *                                  vehicles they are actively assigned to
  *                                  CANNOT access company docs
@@ -66,7 +67,50 @@ const authorizeDocumentAccess = () => {
         if (targetUniqueId === currentUser.userUniqueId) {
           return next();
         }
-        // If target differs, only admins (handled above) are allowed.
+
+        // Company admins/dispatchers may manage the personal documents of
+        // drivers who are active members of one of their companies. This is
+        // what lets the company dashboard upload a driver's license/photo via
+        // POST /api/user/attachDocuments/:driverUserUniqueId.
+        const canManageCompanyDrivers =
+          roleId === usersRolesList.companyAdmin.roleId ||
+          roleId === usersRolesList.dispatcher.roleId;
+
+        if (canManageCompanyDrivers) {
+          const allowedManagerRoles = [
+            companyRoles.ownerUniqueId,
+            companyRoles.managerUniqueId,
+            companyRoles.dispatcherUniqueId,
+          ];
+          const [driverMembershipRows] = await pool.query(
+            `SELECT driverCm.companyUniqueId
+               FROM CompanyMembership driverCm
+              INNER JOIN CompanyMembership managerCm
+                 ON managerCm.companyUniqueId = driverCm.companyUniqueId
+              WHERE driverCm.userUniqueId = ?
+                AND driverCm.isActive = 1
+                AND driverCm.membershipDeletedAt IS NULL
+                AND driverCm.companyRoleUniqueId = ?
+                AND managerCm.userUniqueId = ?
+                AND managerCm.isActive = 1
+                AND managerCm.membershipDeletedAt IS NULL
+                AND managerCm.companyRoleUniqueId IN (?, ?, ?)
+              LIMIT 1`,
+            [
+              targetUniqueId,
+              companyRoles.driverUniqueId,
+              currentUser.userUniqueId,
+              ...allowedManagerRoles,
+            ],
+          );
+
+          if (driverMembershipRows.length > 0) {
+            return next();
+          }
+        }
+
+        // If target differs and the caller is not a permitted company manager,
+        // only admins (handled above) are allowed.
         throw new AppError(
           "Forbidden: you can only access your own documents.",
           AppError.FORBIDDEN,
