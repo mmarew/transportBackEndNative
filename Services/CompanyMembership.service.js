@@ -127,10 +127,19 @@ exports.getMembers = async (filters = {}, user = {}) => {
   return paginatedQuery(
     `SELECT cm.*, 
             cr.companyRoleName, cr.companyRoleDescription,
-            u.fullName, u.phoneNumber, u.email
+            u.fullName, u.phoneNumber, u.email,
+            ursc.statusId AS statusId,
+            st.statusName AS statusName,
+            st.statusDescription AS statusDescription
      FROM CompanyMembership cm
      JOIN CompanyRoles cr ON cm.companyRoleUniqueId = cr.companyRoleUniqueId
      JOIN Users u ON cm.userUniqueId = u.userUniqueId
+     LEFT JOIN UserRole ur
+            ON ur.userUniqueId = u.userUniqueId
+           AND ur.roleId = ${usersRoles.driverRoleId}
+           AND ur.userRoleDeletedAt IS NULL
+     LEFT JOIN UserRoleStatusCurrent ursc ON ursc.userRoleId = ur.userRoleId
+     LEFT JOIN Statuses st ON st.statusId = ursc.statusId
      ${where} 
      ORDER BY cm.membershipCreatedAt DESC`,
     `SELECT COUNT(*) AS total FROM CompanyMembership cm ${where}`,

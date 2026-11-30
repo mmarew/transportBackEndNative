@@ -382,6 +382,7 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
             u.email AS driverEmail,
             ursc.statusId AS driverStatusId,
             s.statusName AS driverStatusName,
+            s.statusDescription AS driverStatusDescription,
             vs.VehicleStatusTypeId,
             vs.statusDescription,
             vst.VehicleStatusTypeUniqueId,
