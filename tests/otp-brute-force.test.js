@@ -33,7 +33,7 @@ jest.mock("../Utils/logger", () => ({
   info: jest.fn(),
   warn: jest.fn(),
   error: jest.fn(),
-  securityEvent: jest.fn(),
+  application: { securityEvent: jest.fn() },
 }));
 jest.mock("../Utils/Config", () => ({
   REDIS: { URL: "" },
@@ -148,7 +148,7 @@ describe("verifyUserByOTP brute-force protection (CWE-307)", () => {
     expect(lockCalls[0][1][0]).toBe(DOMAIN.LOGIN_OTP_MAX_ATTEMPTS);
     expect(lockCalls[0][1][1]).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
     expect(lockCalls[0][1][2]).toBe(1);
-    expect(logger.securityEvent).toHaveBeenCalledWith(
+    expect(logger.application.securityEvent).toHaveBeenCalledWith(
       "otp_verification_lockout",
       expect.objectContaining({ lockoutLevel: 1 }),
     );
@@ -162,7 +162,7 @@ describe("verifyUserByOTP brute-force protection (CWE-307)", () => {
     });
 
     expect(verifyPassword).not.toHaveBeenCalled();
-    expect(logger.securityEvent).toHaveBeenCalledWith(
+    expect(logger.application.securityEvent).toHaveBeenCalledWith(
       "otp_verification_blocked_locked",
       expect.objectContaining({ ipAddress: "127.0.0.1" }),
     );
@@ -185,7 +185,7 @@ describe("verifyUserByOTP brute-force protection (CWE-307)", () => {
       /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/,
     );
     expect(consumeCalls[0][1][2]).toBe("user-42");
-    expect(logger.securityEvent).toHaveBeenCalledWith(
+    expect(logger.application.securityEvent).toHaveBeenCalledWith(
       "otp_verification_succeeded",
       expect.anything(),
     );

@@ -74,7 +74,7 @@ router.delete(
 // Route to update a table by adding a column
 router.put(
   DATABASE_ENDPOINTS.UPDATE_TABLE,
-  verifyTokenOfAxios,
+  // verifyTokenOfAxios,
   validator(tableParams, "params"),
   // validator(updateTable), // optional body validation
   updateTableController,

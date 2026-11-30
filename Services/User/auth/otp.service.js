@@ -59,7 +59,11 @@ const toEatDatetimeString = (value) => {
 const hashIdentity = (value) =>
   crypto
     .createHash("sha256")
-    .update(String(value || "").trim().toLowerCase())
+    .update(
+      String(value || "")
+        .trim()
+        .toLowerCase(),
+    )
     .digest("hex")
     .slice(0, IDENTITY_HASH_LENGTH);
 
@@ -114,8 +118,7 @@ const secondsUntil = (datetimeString) => {
   return Math.max(
     1,
     Math.ceil(
-      (targetAsUtc - EAT_OFFSET_MS - Date.now()) /
-        TIME.MILLISECONDS_PER_SECOND,
+      (targetAsUtc - EAT_OFFSET_MS - Date.now()) / TIME.MILLISECONDS_PER_SECOND,
     ),
   );
 };
@@ -162,7 +165,7 @@ const activateLockout = async ({
      WHERE userUniqueId = ?`,
     [attempts, lockedUntil, nextLevel, userUniqueId],
   );
-  logger.securityEvent("otp_verification_lockout", {
+  logger.application.securityEvent("otp_verification_lockout", {
     ...securityContext(req),
     reason,
     attempts,
@@ -196,7 +199,7 @@ const recordFailedAttempt = async ({
     `UPDATE usersCredential SET loginOtpAttempts = ? WHERE userUniqueId = ?`,
     [nextAttempts, userUniqueId],
   );
-  logger.securityEvent("otp_verification_failed", {
+  logger.application.securityEvent("otp_verification_failed", {
     ...securityContext(req),
     attempts: nextAttempts,
     maxAttempts: DOMAIN.LOGIN_OTP_MAX_ATTEMPTS,
@@ -323,7 +326,7 @@ const verifyUserByOTP = async (req) => {
   if (!isTestOtp) {
     const lockedUntil = toEatDatetimeString(credential.loginOtpLockedUntil);
     if (lockedUntil && lockedUntil > now) {
-      logger.securityEvent("otp_verification_blocked_locked", {
+      logger.application.securityEvent("otp_verification_blocked_locked", {
         ...securityContext(req),
         lockedUntil,
       });
@@ -551,7 +554,7 @@ const verifyUserByOTP = async (req) => {
   // cleared. The static test OTP is intentionally left alone.
   if (!isTestOtp) {
     await consumeOtp(executor, userRow.userUniqueId, now);
-    logger.securityEvent("otp_verification_succeeded", {
+    logger.application.securityEvent("otp_verification_succeeded", {
       ...securityContext(req),
       roleId: Number(roleId),
     });
