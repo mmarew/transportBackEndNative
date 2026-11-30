@@ -10,6 +10,17 @@ const { insertHistoryRecord } = require("./History/History.service");
 
 const DRIVER_LINK_STATUSES = ["active", "inactive"];
 
+/**
+ * A driver can be linked to their first vehicle while still inactive for the
+ * normal onboarding reasons (no vehicle yet, missing/pending/rejected docs, or
+ * no subscription). Only terminal/administrative blocks prevent a link.
+ */
+const BLOCKED_DRIVER_STATUSES = new Set([
+  USER_STATUS.INACTIVE_USER_IS_BANNED_BY_ADMIN,
+  USER_STATUS.ACCOUNT_DELETED,
+  USER_STATUS.GRACE_PERIOD_EXPIRED,
+]);
+
 /** Use the active transaction when present, otherwise an explicit connection or the pool. */
 const getExecutor = (connection = null) =>
   transactionStorage.getStore() || connection || pool;
@@ -62,13 +73,13 @@ const assertVehicleIsActive = async (vehicleUniqueId, executor) => {
   }
 };
 
-/** Ensure the target user is an active driver account. */
-const assertDriverIsActive = async (driverUserUniqueId, executor) => {
+/** Ensure the target user is a driver who is allowed to hold a vehicle link. */
+const assertDriverIsAssignable = async (driverUserUniqueId, executor) => {
   if (!driverUserUniqueId) {
     throw new AppError("Missing driverUserUniqueId", AppError.BAD_REQUEST);
   }
   const [rows] = await executor.query(
-    `SELECT u.userUniqueId
+    `SELECT u.userUniqueId, ursc.statusId
        FROM Users u
        INNER JOIN UserRole ur
          ON ur.userUniqueId = u.userUniqueId
@@ -79,12 +90,16 @@ const assertDriverIsActive = async (driverUserUniqueId, executor) => {
         AND u.userDeletedAt IS NULL
         AND COALESCE(u.isDeleted, 0) = 0
         AND ur.roleId = ?
-        AND ursc.statusId = ?
       LIMIT 1`,
-    [driverUserUniqueId, usersRoles.driverRoleId, USER_STATUS.ACTIVE],
+    [driverUserUniqueId, usersRoles.driverRoleId],
   );
-  if (!rows.length) {
-    throw new AppError("Driver not found or not active", AppError.BAD_REQUEST);
+
+  const driver = rows[0];
+  if (!driver || BLOCKED_DRIVER_STATUSES.has(Number(driver.statusId))) {
+    throw new AppError(
+      "Driver not found or not assignable",
+      AppError.BAD_REQUEST,
+    );
   }
 };
 
@@ -176,7 +191,7 @@ const createVehicleDriver = async (data) => {
   }
 
   await assertVehicleIsActive(vehicleUniqueId, executor);
-  await assertDriverIsActive(driverUserUniqueId, executor);
+  await assertDriverIsAssignable(driverUserUniqueId, executor);
   await assertCompanyOwnsVehicle(companyUniqueId, vehicleUniqueId, executor);
   await assertNoOtherActiveLink(vehicleUniqueId, driverUserUniqueId, executor);
 
@@ -445,7 +460,7 @@ const updateVehicleDriverByUniqueId = async (
     await assertVehicleIsActive(data.vehicleUniqueId, executor);
   }
   if (data.driverUserUniqueId) {
-    await assertDriverIsActive(data.driverUserUniqueId, executor);
+    await assertDriverIsAssignable(data.driverUserUniqueId, executor);
   }
   await assertCompanyOwnsVehicle(
     data.companyUniqueId,
