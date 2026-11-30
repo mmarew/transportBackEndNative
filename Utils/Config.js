@@ -170,6 +170,24 @@ const Config = {
     URL: process.env.UPSTASH_REDIS_URL,
     PASSWORD: process.env.REDIS_PASSWORD,
   },
+
+  // Per-IP throttle for the OTP-request endpoint. Generic responses alone
+  // stop account enumeration via content, but enumeration still needs a cheap
+  // abuse control. Load tests may override the cap explicitly.
+  AUTH: {
+    LOGIN_RATE_MAX_ATTEMPTS:
+      Number(process.env.LOGIN_RATE_MAX_ATTEMPTS) ||
+      (process.env.NODE_ENV === "production" ? 20 : 200),
+    // Verification gets a tighter two-layer throttle: one bucket per
+    // IP + identity, and one per IP across identities. Account-level lockout
+    // in otp.service.js remains authoritative across processes/IP rotation.
+    OTP_VERIFY_RATE_MAX_ATTEMPTS:
+      Number(process.env.OTP_VERIFY_RATE_MAX_ATTEMPTS) ||
+      (process.env.NODE_ENV === "production" ? 10 : 200),
+    OTP_VERIFY_IP_RATE_MAX_ATTEMPTS:
+      Number(process.env.OTP_VERIFY_IP_RATE_MAX_ATTEMPTS) ||
+      (process.env.NODE_ENV === "production" ? 100 : 1000),
+  },
 };
 
 module.exports = Config;

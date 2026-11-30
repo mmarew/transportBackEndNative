@@ -7,12 +7,14 @@ const phoneNumberSchema = Joi.string()
   .pattern(/^\+?[0-9\s-]{10,20}$/)
   .messages({ "string.pattern.base": "Invalid phone number format" });
 const emailSchema = Joi.string().email().allow("", null).optional();
+const numericOtpMin = Number(`1${"0".repeat(DOMAIN.OTP_LENGTH - 1)}`);
+const numericOtpMax = Number("9".repeat(DOMAIN.OTP_LENGTH));
 const OTPSchema = Joi.alternatives()
   .try(
     Joi.string()
       .length(DOMAIN.OTP_LENGTH)
       .pattern(/^[0-9]+$/),
-    Joi.number().integer(),
+    Joi.number().integer().min(numericOtpMin).max(numericOtpMax),
   )
   .required();
 

@@ -41,10 +41,13 @@ const VEHICLE_REGISTRATION = {
 // Domain rules
 const DOMAIN = {
   OTP_LENGTH: 6,
-  // Login/verification OTPs expire after five hours and allow at most this
-  // many failed verify attempts.
-  LOGIN_OTP_TTL_MINUTES: 5 * 60,
+  // Login/verification OTPs are short-lived and allow at most this many failed
+  // verify attempts before an escalating account lockout is applied.
+  LOGIN_OTP_TTL_MINUTES: 10,
   LOGIN_OTP_MAX_ATTEMPTS: 5,
+  LOGIN_OTP_LOCKOUT_BASE_MINUTES: 15,
+  LOGIN_OTP_LOCKOUT_MAX_MINUTES: 120,
+  LOGIN_OTP_LOCKOUT_MAX_LEVEL: 4,
   /**
    * QueueOrganization.queueOrganizationType. Keep in sync with the MySQL ENUM
    * in Database/Database.js and scripts/migrate-queue-org-types.js.

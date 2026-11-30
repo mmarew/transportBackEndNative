@@ -1,5 +1,8 @@
 // Routes/auth/auth.routes.js
+const crypto = require("crypto");
 const express = require("express");
+const rateLimit = require("express-rate-limit");
+const { ipKeyGenerator } = rateLimit;
 const controller = require("../../Controllers/Auth");
 const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
 const {
@@ -23,8 +26,55 @@ const {
   revokeAllSessionsQuery,
 } = require("../../Validations/Session.schema");
 const { AUTH_ENDPOINTS } = require("../EndPoints/auth.endpoints");
+const Config = require("../../Utils/Config");
+const { TIME } = require("../../Utils/Constants");
+const { phoneNumberVariants } = require("../../Utils/PhoneNumber");
 
 const router = express.Router();
+
+// CWE-307 defence-in-depth: cap OTP verification by IP + normalized identity
+// and separately by IP across identities. The hashed identity keeps phone
+// numbers and email addresses out of limiter keys/logs. The authoritative
+// protection is the atomic per-account lockout in otp.service.js.
+const IDENTITY_HASH_LENGTH = 32;
+const hashIdentity = (value) =>
+  crypto
+    .createHash("sha256")
+    .update(String(value || "").trim().toLowerCase())
+    .digest("hex")
+    .slice(0, IDENTITY_HASH_LENGTH);
+
+const verificationIdentityKey = (req) => {
+  const body = req.body || {};
+  const identity = body.phoneNumber
+    ? phoneNumberVariants(body.phoneNumber)[0] || body.phoneNumber
+    : body.email || "unknown";
+  return hashIdentity(identity);
+};
+
+const verifyOtpAttemptLimiter = rateLimit({
+  windowMs: TIME.FIFTEEN_MINUTES_MS,
+  max: Config.AUTH.OTP_VERIFY_RATE_MAX_ATTEMPTS,
+  keyGenerator: (req) =>
+    `${ipKeyGenerator(req.ip || "unknown")}:${verificationIdentityKey(req)}`,
+  message: {
+    status: "error",
+    error: "Too many OTP verification attempts, please try again later",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const verifyOtpIpLimiter = rateLimit({
+  windowMs: TIME.FIFTEEN_MINUTES_MS,
+  max: Config.AUTH.OTP_VERIFY_IP_RATE_MAX_ATTEMPTS,
+  message: {
+    status: "error",
+    error: "Too many OTP verification attempts from this IP, please try again later",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 /**
  * @file Identity Verification & Authentication Rules:
@@ -79,6 +129,8 @@ router.post(
 router.post(
   AUTH_ENDPOINTS.VERIFY_USER_BY_OTP,
   validator(verifyUserByOTP),
+  verifyOtpIpLimiter,
+  verifyOtpAttemptLimiter,
   controller.verifyUserByOTP,
 );
 

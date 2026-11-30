@@ -16,7 +16,7 @@ All critical and high-severity findings from the initial audit have been address
 | 2 | Critical | **JWT tokens have no expiration** | `expiresIn: '24h'` added to `jwt.sign()` in `Utils/CreateJWT.js:18` |
 | 3 | Critical | **`rejectUnauthorized: false` in WebSocket** | Removed from all socket.io clients; TLS validation fully enforced |
 | 4 | Critical | **OTP generation uses `Math.random()`** | Replaced with `crypto.randomInt(100000, 999999)` in `Utils/GenerateOTP.js:4` |
-| 5 | Critical | **No rate limiting on auth endpoints** | Rate limiting added (5 req/15min) in `Config/Express.config.js:53-59` + `Middleware/LoginRateLimiter.js` |
+| 5 | Critical | **No rate limiting on auth endpoints** | Layered limits: global/`/api/user` IP limits, per-IP + per-identity OTP verification limits, and atomic per-account lockout in `Services/User/auth/otp.service.js` |
 | 6 | High | **File uploads lack size/type enforcement** | MIME validation (JPEG/PNG/PDF, max 10MB) added in `Config/MulterConfig.js` |
 | 7 | High | **Generic error messages on login** | Sanitized error responses; production returns generic messages per `GlobalErrorHandler.js:94` |
 | 8 | High | **No request body size limit** | `limit: '10kb'` added in `Config/Express.config.js:73-74` |
@@ -40,7 +40,7 @@ All critical and high-severity findings from the initial audit have been address
 ## Authentication & Session Management
 
 - JWT-based stateless auth with 24h expiry (`expiresIn: '24h'`)
-- Rate-limited OTP verification (5 req/15min per phone number)
+- Rate-limited OTP verification by IP + hashed identity and by IP across identities; 10-minute OTP TTL, 5-attempt cap, atomic row-locked failure counting, escalating temporary lockouts, and one-time OTP consumption
 - OTP generated using `crypto.randomInt()` (cryptographically secure)
 - bcryptjs for password/OTP hashing
 - Parameterized SQL queries (mysql2) — safe against injection

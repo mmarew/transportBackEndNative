@@ -357,6 +357,13 @@ const verifyUserByOTP = async (req, res, next) => {
     const result = await executeInTransaction(async () => {
       return await services.verifyUserByOTP(req);
     });
+    // OTP failure counters/lockouts are committed inside the transaction, then
+    // surfaced as an error here so a thrown error cannot roll them back.
+    if (result?.__otpFailure) {
+      const error = new AppError(result.message, result.statusCode);
+      error.retryAfterSeconds = result.retryAfterSeconds;
+      throw error;
+    }
     // Dual-mode auth: also set the session cookie (web apps) so the token is
     // never stored in JS-accessible storage. Mobile apps keep using the body token.
     if (result?.token) {
@@ -364,6 +371,9 @@ const verifyUserByOTP = async (req, res, next) => {
     }
     ServerResponder(res, result);
   } catch (error) {
+    if (error?.retryAfterSeconds) {
+      res.setHeader("Retry-After", String(error.retryAfterSeconds));
+    }
     logger.error("Error in verifyUserByOTP", error);
     next(error);
   }

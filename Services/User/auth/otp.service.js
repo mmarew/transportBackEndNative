@@ -1,5 +1,8 @@
 "use strict";
 
+const crypto = require("crypto");
+const bcrypt = require("bcryptjs");
+
 const createJWT = require("../../../Utils/CreateJWT");
 const {
   createSession,
@@ -9,8 +12,12 @@ const {
 const verifyPassword = require("../../../Utils/VerifyPassword");
 const logger = require("../../../Utils/logger");
 const Config = require("../../../Utils/Config");
-const { DOMAIN } = require("../../../Utils/Constants");
-const { currentDate, formatDateTime } = require("../../../Utils/CurrentDate");
+const { DOMAIN, TIME } = require("../../../Utils/Constants");
+const {
+  addMinutes,
+  currentDate,
+  formatDateTime,
+} = require("../../../Utils/CurrentDate");
 const { EAT_OFFSET_MS } = require("../../../Utils/Timezone");
 const { usersRoles } = require("../../../Utils/ListOfSeedData");
 const AppError = require("../../../Utils/AppError");
@@ -19,6 +26,8 @@ const {
 } = require("../../../Utils/Notifications");
 const { getData, performJoinSelect } = require("../../../CRUD/Read/ReadData");
 const { updateData } = require("../../../CRUD/Update/Data.update");
+const { pool } = require("../../../Middleware/Database.config");
+const { transactionStorage } = require("../../../Utils/TransactionContext");
 const {
   phoneNumberVariants,
   areSamePhone,
@@ -29,6 +38,8 @@ const {
 } = require("../../RoleDocumentRequirements");
 
 const MYSQL_DATETIME_LENGTH = 19; // 'YYYY-MM-DD HH:mm:ss'
+const IDENTITY_HASH_LENGTH = 16;
+const LOCKOUT_ESCALATION_FACTOR = 2;
 
 /**
  * Normalizes a usersCredential DATETIME into the EAT wall-clock string domain
@@ -42,6 +53,180 @@ const toEatDatetimeString = (value) => {
     return formatDateTime(new Date(value.getTime() + EAT_OFFSET_MS));
   }
   return String(value).slice(0, MYSQL_DATETIME_LENGTH);
+};
+
+/** Hash PII before putting it in security logs or limiter keys. */
+const hashIdentity = (value) =>
+  crypto
+    .createHash("sha256")
+    .update(String(value || "").trim().toLowerCase())
+    .digest("hex")
+    .slice(0, IDENTITY_HASH_LENGTH);
+
+const getExecutor = () => transactionStorage.getStore() || pool;
+
+const securityContext = (req) => {
+  const meta = clientMetaFromRequest(req);
+  const body = req?.body || {};
+  return {
+    ipAddress: meta.ipAddress,
+    userAgentHash: hashIdentity(meta.userAgent || ""),
+    identityHash: hashIdentity(
+      body.phoneNumber
+        ? phoneNumberVariants(body.phoneNumber)[0] || body.phoneNumber
+        : body.email || "",
+    ),
+  };
+};
+
+/**
+ * Lock the credential row for the whole verification attempt. Concurrent
+ * guesses must serialize here; otherwise stale read-modify-write increments
+ * lose counts and the attempt cap becomes trivially bypassable.
+ */
+const lockCredentialForUpdate = async (executor, userUniqueId) => {
+  const [rows] = await executor.query(
+    `SELECT sharedOTP, phoneVerificationOTP, emailVerificationOTP,
+            loginOtpExpiresAt, loginOtpAttempts, loginOtpLockedUntil,
+            loginOtpLockoutLevel
+     FROM usersCredential
+     WHERE userUniqueId = ?
+     FOR UPDATE`,
+    [userUniqueId],
+  );
+  return rows[0];
+};
+
+const lockoutDurationMinutes = (level) =>
+  Math.min(
+    DOMAIN.LOGIN_OTP_LOCKOUT_BASE_MINUTES *
+      LOCKOUT_ESCALATION_FACTOR ** Math.max(0, Number(level) - 1),
+    DOMAIN.LOGIN_OTP_LOCKOUT_MAX_MINUTES,
+  );
+
+const secondsUntil = (datetimeString) => {
+  // Stored values are EAT wall-clock strings. Parsing them as UTC therefore
+  // overshoots by the EAT offset unless it is removed before comparing to
+  // Date.now().
+  const targetAsUtc = new Date(
+    String(datetimeString).replace(" ", "T") + "Z",
+  ).getTime();
+  return Math.max(
+    1,
+    Math.ceil(
+      (targetAsUtc - EAT_OFFSET_MS - Date.now()) /
+        TIME.MILLISECONDS_PER_SECOND,
+    ),
+  );
+};
+
+const lockedError = (lockedUntil) => {
+  const retryAfterSeconds = secondsUntil(lockedUntil);
+  const error = new AppError(
+    `Too many invalid OTP attempts. Please try again in ${retryAfterSeconds} seconds.`,
+    AppError.TOO_MANY_REQUESTS,
+  );
+  error.retryAfterSeconds = retryAfterSeconds;
+  return error;
+};
+
+/**
+ * The controller wraps this service in a transaction. Throwing after writing
+ * the failure counter would roll it back, so OTP failures are returned as a
+ * descriptor and converted to an error only after the transaction commits.
+ */
+const otpFailure = (error) => ({
+  __otpFailure: true,
+  statusCode: error.statusCode,
+  message: error.message,
+  retryAfterSeconds: error.retryAfterSeconds,
+});
+
+const activateLockout = async ({
+  executor,
+  userUniqueId,
+  attempts,
+  level,
+  now,
+  req,
+  reason,
+}) => {
+  const nextLevel = Math.min(
+    Number(level || 0) + 1,
+    DOMAIN.LOGIN_OTP_LOCKOUT_MAX_LEVEL,
+  );
+  const lockedUntil = addMinutes(now, lockoutDurationMinutes(nextLevel));
+  await executor.query(
+    `UPDATE usersCredential
+     SET loginOtpAttempts = ?, loginOtpLockedUntil = ?, loginOtpLockoutLevel = ?
+     WHERE userUniqueId = ?`,
+    [attempts, lockedUntil, nextLevel, userUniqueId],
+  );
+  logger.securityEvent("otp_verification_lockout", {
+    ...securityContext(req),
+    reason,
+    attempts,
+    lockoutLevel: nextLevel,
+    lockedUntil,
+  });
+  return otpFailure(lockedError(lockedUntil));
+};
+
+const recordFailedAttempt = async ({
+  executor,
+  userUniqueId,
+  attempts,
+  level,
+  now,
+  req,
+}) => {
+  const nextAttempts = Number(attempts || 0) + 1;
+  if (nextAttempts >= DOMAIN.LOGIN_OTP_MAX_ATTEMPTS) {
+    return activateLockout({
+      executor,
+      userUniqueId,
+      attempts: nextAttempts,
+      level,
+      now,
+      req,
+      reason: "attempt-cap-reached",
+    });
+  }
+  await executor.query(
+    `UPDATE usersCredential SET loginOtpAttempts = ? WHERE userUniqueId = ?`,
+    [nextAttempts, userUniqueId],
+  );
+  logger.securityEvent("otp_verification_failed", {
+    ...securityContext(req),
+    attempts: nextAttempts,
+    maxAttempts: DOMAIN.LOGIN_OTP_MAX_ATTEMPTS,
+  });
+  return otpFailure(
+    new AppError(
+      "Invalid OTP. Please check the OTP and try again.",
+      AppError.UNAUTHORIZED,
+    ),
+  );
+};
+
+/** Burn the issued code on success so a replay can never match again. */
+const consumeOtp = async (executor, userUniqueId, now) => {
+  const burnedHash = await bcrypt.hash(
+    crypto.randomUUID(),
+    DOMAIN.BCRYPT_SALT_ROUNDS,
+  );
+  await executor.query(
+    `UPDATE usersCredential
+     SET sharedOTP = ?,
+         phoneVerificationOTP = NULL,
+         emailVerificationOTP = NULL,
+         loginOtpExpiresAt = ?,
+         loginOtpAttempts = 0,
+         loginOtpLockedUntil = NULL,
+         loginOtpLockoutLevel = 0
+     WHERE userUniqueId = ?`,
+    [burnedHash, now, userUniqueId],
+  );
 };
 
 /**
@@ -118,35 +303,70 @@ const verifyUserByOTP = async (req) => {
     throw new AppError("Email does not match", AppError.UNAUTHORIZED);
   }
 
-  // LOGIN OTP POLICY (mirrors the Tier-A delivery OTP in
-  // Services/DeliveryConfirmation/otp.service.js): the bcrypt-hashed 6-digit
-  // code carries a short TTL and a hard failed-attempt cap, so it cannot be
-  // brute-forced within its validity window. The dev/test OTP (when explicitly
-  // enabled) bypasses both gates and consumes no attempts.
+  // LOGIN OTP POLICY (CWE-307): lock the credential row for the entire check,
+  // then enforce expiry, an escalating lockout, and a hard failed-attempt cap.
+  // The dev/test OTP is gated by Config.TEST_OTP_ENABLED (never on in prod)
+  // and consumes no attempts.
+  const executor = getExecutor();
+  const now = currentDate();
+  const credential = await lockCredentialForUpdate(
+    executor,
+    userRow.userUniqueId,
+  );
+  if (!credential) {
+    throw new AppError("Invalid OTP", AppError.UNAUTHORIZED);
+  }
+
   const isTestOtp =
     Config.TEST_OTP_ENABLED &&
     String(OTP) === String(Config.TEST.OTP || "101010");
   if (!isTestOtp) {
-    const otpExpiresAt = toEatDatetimeString(userRow?.loginOtpExpiresAt);
-    if (otpExpiresAt && otpExpiresAt <= currentDate()) {
+    const lockedUntil = toEatDatetimeString(credential.loginOtpLockedUntil);
+    if (lockedUntil && lockedUntil > now) {
+      logger.securityEvent("otp_verification_blocked_locked", {
+        ...securityContext(req),
+        lockedUntil,
+      });
+      throw lockedError(lockedUntil);
+    }
+    if (lockedUntil && lockedUntil <= now) {
+      // Give the account a fresh attempt window once the lockout has elapsed,
+      // but keep the escalation level so repeat abuse is punished harder.
+      await executor.query(
+        `UPDATE usersCredential
+         SET loginOtpAttempts = 0, loginOtpLockedUntil = NULL
+         WHERE userUniqueId = ?`,
+        [userRow.userUniqueId],
+      );
+      credential.loginOtpAttempts = 0;
+    }
+
+    const otpExpiresAt = toEatDatetimeString(credential.loginOtpExpiresAt);
+    if (otpExpiresAt && otpExpiresAt <= now) {
       throw new AppError(
         "OTP has expired. Please log in again to receive a new one.",
         AppError.GONE,
       );
     }
-    if ((userRow?.loginOtpAttempts || 0) >= DOMAIN.LOGIN_OTP_MAX_ATTEMPTS) {
-      throw new AppError(
-        "Too many invalid OTP attempts. Please log in again to receive a new one.",
-        AppError.TOO_MANY_REQUESTS,
-      );
+    const attempts = Number(credential.loginOtpAttempts || 0);
+    if (attempts >= DOMAIN.LOGIN_OTP_MAX_ATTEMPTS) {
+      return activateLockout({
+        executor,
+        userUniqueId: userRow.userUniqueId,
+        attempts,
+        level: credential.loginOtpLockoutLevel,
+        now,
+        req,
+        reason: "stale-attempt-cap",
+      });
     }
   }
 
   const isPhoneVerified = userRow?.isPhoneVerified;
   const isEmailVerified = userRow?.isEmailVerified;
-  const savedOTP = userRow?.sharedOTP;
-  const phoneVerificationOTP = userRow?.phoneVerificationOTP;
-  const emailVerificationOTP = userRow?.emailVerificationOTP;
+  const savedOTP = credential.sharedOTP;
+  const phoneVerificationOTP = credential.phoneVerificationOTP;
+  const emailVerificationOTP = credential.emailVerificationOTP;
 
   /**
    * CHANNEL VALIDATION LOGIC:
@@ -204,19 +424,16 @@ const verifyUserByOTP = async (req) => {
       if (email) emailMatched = true;
       logger.info("Test OTP accepted as fallback");
     } else {
-      // Count the failed guess against the hard attempt cap so a 6-digit code
-      // cannot be brute-forced within its validity window.
-      await updateData({
-        tableName: "usersCredential",
-        updateValues: {
-          loginOtpAttempts: (userRow?.loginOtpAttempts || 0) + 1,
-        },
-        conditions: { userUniqueId: userRow.userUniqueId },
+      // Atomic, row-locked failure accounting with an escalating lockout.
+      // Returned (not thrown) so the counter commits before the error is sent.
+      return recordFailedAttempt({
+        executor,
+        userUniqueId: userRow.userUniqueId,
+        attempts: credential.loginOtpAttempts,
+        level: credential.loginOtpLockoutLevel,
+        now,
+        req,
       });
-      throw new AppError(
-        "Invalid OTP. Please check the OTP and try again.",
-        AppError.UNAUTHORIZED,
-      );
     }
   }
 
@@ -329,19 +546,14 @@ const verifyUserByOTP = async (req) => {
     }
     resData.documentAndVehicleOfDriver = docReq;
   }
-  // A successful verification makes the code single-use: expire it so a
-  // replayed code cannot mint a second JWT inside the TTL window. Expiring
-  // (rather than nulling sharedOTP, which is NOT NULL) keeps the legacy
-  // columns intact; the next login call issues a fresh code. The static test
-  // OTP is left alone.
+  // A successful verification burns the issued code: the hashes are replaced
+  // with an unusable hash, the expiry is set to now, and all abuse counters are
+  // cleared. The static test OTP is intentionally left alone.
   if (!isTestOtp) {
-    await updateData({
-      tableName: "usersCredential",
-      updateValues: {
-        loginOtpExpiresAt: currentDate(),
-        loginOtpAttempts: 0,
-      },
-      conditions: { userUniqueId: userRow.userUniqueId },
+    await consumeOtp(executor, userRow.userUniqueId, now);
+    logger.securityEvent("otp_verification_succeeded", {
+      ...securityContext(req),
+      roleId: Number(roleId),
     });
   }
   return resData;

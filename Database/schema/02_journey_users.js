@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS usersCredential (
     emailVerificationExpiresAt DATETIME NULL,      -- Link expiration time (standard 2 hours)
     loginOtpExpiresAt DATETIME NULL,               -- Login/verification OTP TTL (see DOMAIN.LOGIN_OTP_TTL_MINUTES)
     loginOtpAttempts INT NOT NULL DEFAULT 0,       -- Failed verifyUserByOTP attempts (capped at DOMAIN.LOGIN_OTP_MAX_ATTEMPTS)
+    loginOtpLockedUntil DATETIME NULL,             -- Temporary account-level lockout after the attempt cap is reached
+    loginOtpLockoutLevel INT NOT NULL DEFAULT 0,   -- Escalation level for repeated lockouts
     hashedPassword VARCHAR(255) NOT NULL,   -- Storeshashed OTP (used for the initial login/verification)
     usersCredentialCreatedBy VARCHAR(36) NULL,  -- Who created the credential (nullable for initial seeding)
     usersCredentialUpdatedBy VARCHAR(36) NULL,  -- Who updated the credential

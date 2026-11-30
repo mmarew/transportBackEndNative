@@ -859,11 +859,13 @@ const SCHEMA_GAP_COLUMNS = {
     { name: "journeyCompletedByUser", ddl: "VARCHAR(36) NULL" },
     { name: "journeyProofOfLoading", ddl: "TEXT NULL" },
   ],
-  // Login/verification OTP hardening: TTL + failed-attempt counter enforced in
-  // Services/User/auth/otp.service.js (mirrors the delivery OTP columns above).
+  // Login/verification OTP hardening: TTL, failed-attempt counter and an
+  // escalating account lockout enforced in Services/User/auth/otp.service.js.
   usersCredential: [
     { name: "loginOtpExpiresAt", ddl: "DATETIME NULL" },
     { name: "loginOtpAttempts", ddl: "INT NOT NULL DEFAULT 0" },
+    { name: "loginOtpLockedUntil", ddl: "DATETIME NULL" },
+    { name: "loginOtpLockoutLevel", ddl: "INT NOT NULL DEFAULT 0" },
   ],
 };
 
