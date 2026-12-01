@@ -53,11 +53,15 @@ const enqueueRecalc = (key, fn) => {
   const prev = recalcQueues.get(key) || Promise.resolve();
   const next = prev.then(fn, fn);
   recalcQueues.set(key, next);
-  next.finally(() => {
-    if (recalcQueues.get(key) === next) {
-      recalcQueues.delete(key);
-    }
-  });
+  next
+    .finally(() => {
+      if (recalcQueues.get(key) === next) {
+        recalcQueues.delete(key);
+      }
+    })
+    .catch(() => {
+      // The queue entry is cleared above; callers do not await this chain.
+    });
   return next;
 };
 
@@ -471,5 +475,9 @@ const acceptRejectAttachedDocuments = async body => {
 
 module.exports = {
   updateAttachedDocument,
-  acceptRejectAttachedDocuments
+  acceptRejectAttachedDocuments,
+  // Shared with create.service so vehicle document uploads and decisions
+  // resolve the same driver status recalculation targets.
+  enqueueRecalc,
+  resolveRecalcTargets
 };

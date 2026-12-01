@@ -29,6 +29,62 @@ const {
 const {
   transactionStorage
 } = require("../../Utils/TransactionContext");
+const {
+  resolveRecalcTargets,
+  enqueueRecalc
+} = require("./update.service");
+
+// Vehicle documents are part of the driver's required-document evaluation.
+// Uploading one must recalculate the assigned driver(s), not just the vehicle.
+// Resolve and run that work after the upload transaction commits, with a
+// cleared transaction context so accountStatus can use the pool.
+const scheduleDriverStatusRecalc = ({
+  ownerType,
+  ownerUniqueId,
+  roleId,
+  documentTypeId
+}) => {
+  transactionStorage.run(undefined, () => {
+    setImmediate(async () => {
+      let targets;
+      try {
+        targets = await resolveRecalcTargets({
+          ownerType,
+          ownerUniqueId,
+          roleId,
+          documentTypeId
+        });
+      } catch (resolveError) {
+        logger.error("Post-commit: failed to resolve status recalculation targets", {
+          error: resolveError.message,
+          ownerType,
+          ownerUniqueId,
+          roleId
+        });
+        return;
+      }
+
+      for (const target of targets) {
+        await enqueueRecalc(target.ownerUserUniqueId, async () => {
+          try {
+            await accountStatus({
+              ownerUserUniqueId: target.ownerUserUniqueId,
+              body: {
+                roleId: target.roleId
+              }
+            });
+          } catch (statusError) {
+            logger.error("Post-commit: failed to update user status after document upload", {
+              error: statusError.message,
+              ownerUserUniqueId: target.ownerUserUniqueId,
+              roleId: target.roleId
+            });
+          }
+        });
+      }
+    });
+  });
+};
 
 
 const createAttachedDocument = async ({
@@ -106,6 +162,12 @@ const createAttachedDocument = async ({
       }
     });
     if (existingDocument.length > 0) {
+      scheduleDriverStatusRecalc({
+        ownerType,
+        ownerUniqueId,
+        roleId,
+        documentTypeId
+      });
       return {
         message: "Document already exists",
         data: existingDocument[0]
@@ -165,6 +227,19 @@ const createAttachedDocument = async ({
           });
         }
       }
+
+      // Driver documents already trigger accountStatus inline above. Vehicle
+      // documents need the post-commit driver recalculation because they are
+      // mandatory for the assigned driver's status too.
+      if (ownerType === "vehicle") {
+        scheduleDriverStatusRecalc({
+          ownerType,
+          ownerUniqueId,
+          roleId,
+          documentTypeId
+        });
+      }
+
       return {
         message: "Document created successfully",
         data: {
