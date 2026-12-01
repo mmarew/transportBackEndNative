@@ -91,4 +91,7 @@ exports.autoAssign = Joi.object({
 exports.getAvailabilityQuery = Joi.object({
   companyUniqueId: uuidSchema.required(),
   vehicleTypeUniqueId: uuidSchema.optional(),
+  availability: Joi.string()
+    .valid("free", "reserved", "notAssignable")
+    .optional(),
 }).unknown(true);

@@ -766,18 +766,24 @@ const ACTIVE_JOURNEY_STATUSES = [
  * where a poll cycle resets the request to `waiting` while the dispatcher's
  * assignment is still `assigned` (`handleJourneyStatusOne` promotes it back).
  */
-const LIVE_JOURNEY_SQL = `(
-    dr.journeyStatusId IN (${ACTIVE_JOURNEY_STATUSES.join(", ")})
+const liveJourneySql = ({
+  decisionAlias = "jd",
+  driverRequestAlias = "dr",
+  assignmentAlias = "cba",
+} = {}) => `(
+    ${driverRequestAlias}.journeyStatusId IN (${ACTIVE_JOURNEY_STATUSES.join(", ")})
     OR EXISTS (
-      SELECT 1 FROM CompanyBidVehicleAssignment cba
-       WHERE cba.journeyDecisionUniqueId = jd.journeyDecisionUniqueId
-         AND cba.assignmentDeletedAt IS NULL
-         AND cba.assignmentStatus NOT IN (
+      SELECT 1 FROM CompanyBidVehicleAssignment ${assignmentAlias}
+       WHERE ${assignmentAlias}.journeyDecisionUniqueId = ${decisionAlias}.journeyDecisionUniqueId
+         AND ${assignmentAlias}.assignmentDeletedAt IS NULL
+         AND ${assignmentAlias}.assignmentStatus NOT IN (
            'completed','cancelled_by_company','cancelled_by_shipper',
            'cancelled_by_driver','rejected_by_driver'
          )
     )
   )`;
+
+const LIVE_JOURNEY_SQL = liveJourneySql();
 /**
  * Whether the driver currently holds an ACTIVE engagement that blocks a new
  * check-in.
@@ -1209,6 +1215,7 @@ module.exports = {
   HISTORY_EVENT,
   IN_QUEUE_STATUSES,
   ACTIVE_JOURNEY_STATUSES,
+  liveJourneySql,
   LIVE_ENTRY_STATUSES,
   JOB_STATUSES,
   hasActiveJob,
