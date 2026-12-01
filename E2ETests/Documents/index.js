@@ -15,6 +15,9 @@ const {
 } = require("./UserDocuments");
 
 const { testGracePeriodWorkflow } = require("./GracePeriod");
+const {
+  runCompanyDriverDocumentUploadTests,
+} = require("./CompanyDriverDocuments");
 
 module.exports = {
   testDocumentTypesWorkflow,
@@ -31,4 +34,5 @@ module.exports = {
   testGetVehicleDocumentHistory,
   testGetProfileHistory,
   testGracePeriodWorkflow,
+  runCompanyDriverDocumentUploadTests,
 };

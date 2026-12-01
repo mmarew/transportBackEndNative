@@ -9,7 +9,9 @@
  *  - CompanyAdmin (7) / Dispatcher (10)
  *                                → their own user docs, company docs for
  *                                  companies they are an active member of,
- *                                  and personal docs of drivers they manage
+ *                                  and personal docs of drivers linked to one
+ *                                  of those companies (membership, fleet or
+ *                                  assignment)
  *  - Driver (2)                  → their own user docs AND vehicle docs for
  *                                  vehicles they are actively assigned to
  *                                  CANNOT access company docs
@@ -27,6 +29,95 @@
 const { pool } = require("./Database.config");
 const AppError = require("../Utils/AppError");
 const { usersRolesList, companyRoles } = require("../Utils/ListOfSeedData");
+
+const COMPANY_MANAGER_ROLES = [
+  companyRoles.ownerUniqueId,
+  companyRoles.managerUniqueId,
+  companyRoles.dispatcherUniqueId,
+];
+
+/**
+ * A company admin/dispatcher may act on behalf of a driver when both sides are
+ * genuinely connected to the SAME company:
+ *
+ *   Manager: active CompanyMembership with owner/manager/dispatcher role,
+ *            the company creator, or the submitter of one of its bids.
+ *   Driver:  active CompanyMembership with the driver role, a non-deleted
+ *            company-fleet vehicle link, or a non-deleted company bid assignment.
+ *
+ * Membership alone used to be the only accepted relationship, which rejected
+ * real company drivers whose link lives in CompanyVehicle/VehicleDriver or
+ * CompanyBidVehicleAssignment. Fleet/assignment links only need to be
+ * non-deleted: a temporarily inactive vehicle or driver still has documents
+ * the company must manage. Every clause is scoped to one company, so role 7/10
+ * cannot upload documents for unrelated drivers.
+ */
+const companyManagesDriver = async (managerUniqueId, driverUserUniqueId) => {
+  const [rows] = await pool.query(
+    `SELECT tc.companyUniqueId
+       FROM TransportCompany tc
+      WHERE (tc.isDeleted = 0 OR tc.isDeleted IS NULL)
+        AND (
+              EXISTS (
+                SELECT 1 FROM CompanyMembership managerCm
+                 WHERE managerCm.companyUniqueId = tc.companyUniqueId
+                   AND managerCm.userUniqueId = ?
+                   AND managerCm.isActive = 1
+                   AND managerCm.membershipDeletedAt IS NULL
+                   AND managerCm.companyRoleUniqueId IN (?, ?, ?)
+              )
+              OR tc.companyCreatedBy = ?
+              OR EXISTS (
+                SELECT 1 FROM CompanyBidRequest managerBid
+                 WHERE managerBid.companyUniqueId = tc.companyUniqueId
+                   AND managerBid.bidSubmittedByUserUniqueId = ?
+                   AND managerBid.companyBidRequestDeletedAt IS NULL
+              )
+        )
+        AND (
+              EXISTS (
+                SELECT 1 FROM CompanyMembership driverCm
+                 WHERE driverCm.companyUniqueId = tc.companyUniqueId
+                   AND driverCm.userUniqueId = ?
+                   AND driverCm.isActive = 1
+                   AND driverCm.membershipDeletedAt IS NULL
+                   AND driverCm.companyRoleUniqueId = ?
+              )
+              OR EXISTS (
+                SELECT 1
+                  FROM CompanyVehicle cv
+                  INNER JOIN VehicleDriver vd
+                     ON vd.vehicleUniqueId = cv.vehicleUniqueId
+                 WHERE cv.companyUniqueId = tc.companyUniqueId
+                   AND cv.companyVehicleDeletedAt IS NULL
+                   AND vd.driverUserUniqueId = ?
+                   AND vd.vehicleDriverDeletedAt IS NULL
+              )
+              OR EXISTS (
+                SELECT 1
+                  FROM CompanyBidVehicleAssignment cba
+                  INNER JOIN CompanyBidRequest driverBid
+                     ON driverBid.companyBidRequestUniqueId = cba.companyBidRequestUniqueId
+                 WHERE driverBid.companyUniqueId = tc.companyUniqueId
+                   AND driverBid.companyBidRequestDeletedAt IS NULL
+                   AND cba.driverUserUniqueId = ?
+                   AND cba.assignmentDeletedAt IS NULL
+              )
+        )
+      LIMIT 1`,
+    [
+      managerUniqueId,
+      ...COMPANY_MANAGER_ROLES,
+      managerUniqueId,
+      managerUniqueId,
+      driverUserUniqueId,
+      companyRoles.driverUniqueId,
+      driverUserUniqueId,
+      driverUserUniqueId,
+    ],
+  );
+  return rows.length > 0;
+};
 
 /**
  * Returns an Express middleware that checks if the requesting user is allowed
@@ -69,44 +160,19 @@ const authorizeDocumentAccess = () => {
         }
 
         // Company admins/dispatchers may manage the personal documents of
-        // drivers who are active members of one of their companies. This is
-        // what lets the company dashboard upload a driver's license/photo via
+        // drivers they are connected to through the same company (membership,
+        // company fleet link or bid assignment). This is what lets the company
+        // dashboard upload a driver's license/photo via
         // POST /api/user/attachDocuments/:driverUserUniqueId.
         const canManageCompanyDrivers =
           roleId === usersRolesList.companyAdmin.roleId ||
           roleId === usersRolesList.dispatcher.roleId;
 
-        if (canManageCompanyDrivers) {
-          const allowedManagerRoles = [
-            companyRoles.ownerUniqueId,
-            companyRoles.managerUniqueId,
-            companyRoles.dispatcherUniqueId,
-          ];
-          const [driverMembershipRows] = await pool.query(
-            `SELECT driverCm.companyUniqueId
-               FROM CompanyMembership driverCm
-              INNER JOIN CompanyMembership managerCm
-                 ON managerCm.companyUniqueId = driverCm.companyUniqueId
-              WHERE driverCm.userUniqueId = ?
-                AND driverCm.isActive = 1
-                AND driverCm.membershipDeletedAt IS NULL
-                AND driverCm.companyRoleUniqueId = ?
-                AND managerCm.userUniqueId = ?
-                AND managerCm.isActive = 1
-                AND managerCm.membershipDeletedAt IS NULL
-                AND managerCm.companyRoleUniqueId IN (?, ?, ?)
-              LIMIT 1`,
-            [
-              targetUniqueId,
-              companyRoles.driverUniqueId,
-              currentUser.userUniqueId,
-              ...allowedManagerRoles,
-            ],
-          );
-
-          if (driverMembershipRows.length > 0) {
-            return next();
-          }
+        if (
+          canManageCompanyDrivers &&
+          (await companyManagesDriver(currentUser.userUniqueId, targetUniqueId))
+        ) {
+          return next();
         }
 
         // If target differs and the caller is not a permitted company manager,

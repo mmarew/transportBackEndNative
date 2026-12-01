@@ -51,6 +51,7 @@ const {
   testGetVehicleDocumentHistory,
   testGetProfileHistory,
   testGracePeriodWorkflow,
+  runCompanyDriverDocumentUploadTests,
 } = require("./Documents");
 const {
   testUpsertFCMToken,
@@ -201,6 +202,7 @@ const initiateTest = async () => {
       await testDeleteAttachedDocument();
       await testGetDocumentHistory();
       await testUpdateAttachedDocument();
+      await runCompanyDriverDocumentUploadTests();
       await testGetCompanyAttachedDocuments();
       await testGetCompanyDocumentHistory();
       await testGetVehicleAttachedDocuments();
