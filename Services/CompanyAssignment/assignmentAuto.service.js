@@ -5,7 +5,11 @@ const { currentDate } = require("../../Utils/CurrentDate");
 const AppError = require("../../Utils/AppError");
 const { db, assertCompanyAccess } = require("../CompanyHelper.service");
 const { getData } = require("../../CRUD/Read/ReadData");
-const { journeyStatusMap, usersRoles } = require("../../Utils/ListOfSeedData");
+const {
+  journeyStatusMap,
+  usersRoles,
+  USER_STATUS,
+} = require("../../Utils/ListOfSeedData");
 const {
   ACTIVE_JOURNEY_STATUSES,
 } = require("../DriverQueue/helpers");
@@ -137,6 +141,7 @@ exports.autoAssignBatch = async (data) => {
      JOIN Vehicle v ON cv.vehicleUniqueId = v.vehicleUniqueId
      JOIN VehicleDriver vd ON cv.vehicleUniqueId = vd.vehicleUniqueId
      JOIN UserRole ur ON ur.userUniqueId = vd.driverUserUniqueId AND ur.roleId = ${usersRoles.driverRoleId} AND ur.userRoleDeletedAt IS NULL
+     JOIN UserRoleStatusCurrent ursc ON ursc.userRoleId = ur.userRoleId AND ursc.statusId = ${USER_STATUS.ACTIVE}
      WHERE cv.companyUniqueId = ?
        AND v.vehicleTypeUniqueId = ?
        AND cv.fleetAvailabilityStatus = 'active' AND cv.companyVehicleDeletedAt IS NULL

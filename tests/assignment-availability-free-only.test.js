@@ -103,7 +103,7 @@ describe("assignment availability free-only source", () => {
     },
   );
 
-  test("uses the same live journey predicate as the double-booking guard", async () => {
+  test("uses active DriverRequest statuses and the vehicle live-journey predicate", async () => {
     await getAssignmentAvailability({
       companyUniqueId,
       availability: "free",
@@ -112,7 +112,13 @@ describe("assignment availability free-only source", () => {
 
     const [sql] = query.mock.calls[0];
     expect(sql).toContain("dr.driverRequestDeletedAt IS NULL");
-    expect(sql).toContain("cbaLiveDriver");
+    const journeyStatuses = sql
+      .match(/dr\.journeyStatusId IN \(([^)]+)\)/)?.[1]
+      .split(",")
+      .map(Number)
+      .sort((a, b) => a - b);
+    expect(journeyStatuses).toEqual([2, 3, 4, 5, 6, 7, 8]);
+    expect(sql).toContain("COALESCE(ursc.statusId, 0) <> 1 THEN 'notAssignable'");
     expect(sql).toContain("dr2");
     expect(sql).toContain("cbaLiveVehicle");
     expect(sql).toContain("v.licensePlate");
@@ -130,21 +136,30 @@ describe("assignment availability free-only source", () => {
     expect(sql).toContain("COALESCE(u.isDeleted, 0) = 0");
   });
 
-  test("classifies a driver with no active journey as free regardless of role status", async () => {
+  test("classifies a driver with a non-active role status as not assignable", async () => {
     query.mockResolvedValueOnce([[
-      { ...freeRow, statusId: 5, availability: "free" },
+      {
+        ...freeRow,
+        statusId: 3,
+        availability: "notAssignable",
+        reason: "driver_status_not_active",
+      },
     ]]);
 
     const result = await getAssignmentAvailability({
       companyUniqueId,
-      availability: "free",
+      availability: "notAssignable",
       user: {},
     });
 
     const [sql] = query.mock.calls[0];
-    expect(sql).not.toContain("ursc.statusId = 1");
-    expect(result.data.free).toMatchObject([
-      { driverUserUniqueId: "free-driver", statusId: 5 },
+    expect(sql).toContain("ursc.statusId");
+    expect(result.data.notAssignable).toMatchObject([
+      {
+        driverUserUniqueId: "free-driver",
+        statusId: 3,
+        reason: "driver_status_not_active",
+      },
     ]);
   });
 

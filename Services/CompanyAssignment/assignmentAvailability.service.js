@@ -3,7 +3,7 @@
 const { db, assertCompanyAccess } = require("../CompanyHelper.service");
 const AppError = require("../../Utils/AppError");
 const logger = require("../../Utils/logger");
-const { usersRoles } = require("../../Utils/ListOfSeedData");
+const { usersRoles, USER_STATUS } = require("../../Utils/ListOfSeedData");
 const {
   ACTIVE_JOURNEY_STATUSES,
   liveJourneySql,
@@ -30,16 +30,10 @@ const ACTIVE_ASSIGNMENT_SQL = `EXISTS (
 )`;
 
 const DRIVER_JOURNEY_SQL = `EXISTS (
-  SELECT 1 FROM JourneyDecisions jd
-  JOIN DriverRequest dr ON dr.driverRequestId = jd.driverRequestId
+  SELECT 1 FROM DriverRequest dr
    WHERE dr.userUniqueId = vd.driverUserUniqueId
      AND dr.driverRequestDeletedAt IS NULL
-     AND jd.journeyStatusId IN (${ACTIVE_JOURNEY_STATUS_SQL})
-     AND ${liveJourneySql({
-       decisionAlias: "jd",
-       driverRequestAlias: "dr",
-       assignmentAlias: "cbaLiveDriver",
-     })}
+     AND dr.journeyStatusId IN (${ACTIVE_JOURNEY_STATUS_SQL})
 )`;
 
 const VEHICLE_JOURNEY_SQL = `EXISTS (
@@ -86,9 +80,8 @@ const shapeRow = (row, includeReason = false) => {
  * Returns the company's dispatchable fleet split by backend-owned availability.
  *
  * `free` is the ONLY bucket that may be used to build a company assignment
- * payload. It uses the same busy definition as the assignment POST's
- * assertDriverNotDoubleBooked guard, so a driver held by a journey/assignment
- * (including status 2 on an order) is never offered to a dispatcher.
+ * payload. A driver must have active role status, and statuses 2–8 on a live
+ * DriverRequest or assignment/journey links place that driver in `reserved`.
  */
 const getAssignmentAvailability = async ({
   companyUniqueId,
@@ -136,12 +129,14 @@ const getAssignmentAvailability = async ({
        s.statusName,
        s.statusDescription,
        CASE
+         WHEN COALESCE(ursc.statusId, 0) <> ${USER_STATUS.ACTIVE} THEN 'notAssignable'
          WHEN ${ACTIVE_ASSIGNMENT_SQL}
            OR ${DRIVER_JOURNEY_SQL}
            OR ${VEHICLE_JOURNEY_SQL} THEN 'reserved'
          ELSE 'free'
        END AS availability,
        CASE
+         WHEN COALESCE(ursc.statusId, 0) <> ${USER_STATUS.ACTIVE} THEN 'driver_status_not_active'
          WHEN ${ACTIVE_ASSIGNMENT_SQL} THEN 'on_active_assignment'
          WHEN ${DRIVER_JOURNEY_SQL} OR ${VEHICLE_JOURNEY_SQL} THEN 'on_active_journey'
          ELSE NULL
