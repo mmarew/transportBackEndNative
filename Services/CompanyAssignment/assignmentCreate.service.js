@@ -24,7 +24,7 @@ const {
   findActiveAssignmentForSlot,
   getAssignmentsData,
   assertAssignableVehicle,
-  assertDriverOnDuty,
+  assertDriverRole,
 } = require("./assignmentHelper");
 
 /**
@@ -81,10 +81,7 @@ exports.createAssignment = async (data) => {
     companyVehicleUniqueId: data.companyVehicleUniqueId,
   });
 
-  // ── Driver duty gate ─────────────────────────────────────────────────
-  // Only drivers who are ON duty (Users.driverStatusId = 1, isActive = 1)
-  // may be assigned to company jobs.
-  await assertDriverOnDuty({ driverUserUniqueId });
+  await assertDriverRole({ driverUserUniqueId });
 
   let shipperRequestUniqueId = inputPRUniqueId;
   let sr;
@@ -285,8 +282,7 @@ exports.createBulkAssignments = async (data) => {
       companyVehicleUniqueId,
     });
 
-    // ── Driver duty gate (per row) ───────────────────────────────────────
-    await assertDriverOnDuty({ driverUserUniqueId });
+    await assertDriverRole({ driverUserUniqueId });
 
     // Check if slot belongs to the batch — uses the dedicated service function
     const sr = await getShipperRequestByUniqueId(

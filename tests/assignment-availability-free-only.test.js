@@ -97,6 +97,24 @@ describe("assignment availability free-only source", () => {
     expect(sql).toContain("vt.vehicleTypeName");
   });
 
+  test("classifies a driver with no active journey as free regardless of role status", async () => {
+    query.mockResolvedValueOnce([[
+      { ...freeRow, statusId: 5, availability: "free" },
+    ]]);
+
+    const result = await getAssignmentAvailability({
+      companyUniqueId,
+      availability: "free",
+      user: {},
+    });
+
+    const [sql] = query.mock.calls[0];
+    expect(sql).not.toContain("ursc.statusId = 1");
+    expect(result.data.items).toMatchObject([
+      { driverUserUniqueId: "free-driver", statusId: 5 },
+    ]);
+  });
+
   test("rejects an unknown availability bucket", async () => {
     await expect(
       getAssignmentAvailability({

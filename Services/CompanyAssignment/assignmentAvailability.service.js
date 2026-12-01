@@ -77,7 +77,7 @@ const shapeRow = (row, includeReason = false) => {
     statusDescription: row.statusDescription,
   };
   if (includeReason) {
-    shaped.reason = row.reason || "role_status_not_on_duty";
+    shaped.reason = row.reason;
   }
   return shaped;
 };
@@ -139,14 +139,12 @@ const getAssignmentAvailability = async ({
          WHEN ${ACTIVE_ASSIGNMENT_SQL}
            OR ${DRIVER_JOURNEY_SQL}
            OR ${VEHICLE_JOURNEY_SQL} THEN 'reserved'
-         WHEN ursc.statusId = 1 THEN 'free'
-         ELSE 'notAssignable'
+         ELSE 'free'
        END AS availability,
        CASE
          WHEN ${ACTIVE_ASSIGNMENT_SQL} THEN 'on_active_assignment'
          WHEN ${DRIVER_JOURNEY_SQL} OR ${VEHICLE_JOURNEY_SQL} THEN 'on_active_journey'
-         WHEN ursc.statusId = 1 THEN NULL
-         ELSE 'role_status_not_on_duty'
+         ELSE NULL
        END AS reason
       FROM CompanyVehicle cv
       JOIN Vehicle v ON cv.vehicleUniqueId = v.vehicleUniqueId
