@@ -60,10 +60,10 @@ describe("assignment availability free-only source", () => {
       user: { userUniqueId: "dispatcher" },
     });
 
-    expect(assertCompanyAccess).toHaveBeenCalledWith({
+    expect(assertCompanyAccess).toHaveBeenCalledWith(
+      { userUniqueId: "dispatcher" },
       companyUniqueId,
-      user: { userUniqueId: "dispatcher" },
-    });
+    );
     expect(result.data.availability).toBe("free");
     expect(result.data.items).toHaveLength(1);
     expect(result.data.items[0]).toMatchObject({

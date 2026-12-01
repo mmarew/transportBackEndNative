@@ -103,11 +103,14 @@ const getAssignmentAvailability = async ({
   const requestedAvailability = availability
     ? String(availability).trim()
     : null;
-  if (requestedAvailability && !AVAILABILITY_BUCKETS.has(requestedAvailability)) {
+  if (
+    requestedAvailability &&
+    !AVAILABILITY_BUCKETS.has(requestedAvailability)
+  ) {
     throw new AppError("Invalid availability filter", AppError.BAD_REQUEST);
   }
 
-  await assertCompanyAccess({ companyUniqueId, user });
+  await assertCompanyAccess(user, companyUniqueId);
 
   const filters = [companyUniqueId];
   let vehicleTypeFilter = "";
