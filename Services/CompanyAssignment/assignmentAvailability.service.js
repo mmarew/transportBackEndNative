@@ -159,7 +159,7 @@ const getAssignmentAvailability = async ({
         AND cv.companyVehicleDeletedAt IS NULL
         AND vd.driverLinkStatus = 'active'
         AND vd.assignmentEndDate IS NULL
-        AND u.isDeleted IS NULL
+        AND COALESCE(u.isDeleted, 0) = 0
         AND u.userDeletedAt IS NULL
         ${vehicleTypeFilter}
       ORDER BY availability, u.fullName`,
@@ -197,11 +197,8 @@ const getAssignmentAvailability = async ({
       data: {
         companyUniqueId,
         availability: requestedAvailability,
-        counts: {
-          [requestedAvailability]: counts[requestedAvailability],
-          total: counts.total,
-        },
-        items: result[requestedAvailability],
+        counts,
+        [requestedAvailability]: result[requestedAvailability],
       },
     };
   }

@@ -65,21 +65,43 @@ describe("assignment availability free-only source", () => {
       companyUniqueId,
     );
     expect(result.data.availability).toBe("free");
-    expect(result.data.items).toHaveLength(1);
-    expect(result.data.items[0]).toMatchObject({
+    expect(result.data.free).toHaveLength(1);
+    expect(result.data.free[0]).toMatchObject({
       driverUserUniqueId: "free-driver",
       vehicleUniqueId: "free-vehicle",
       companyVehicleUniqueId: "free-company-vehicle",
       licensePlate: "FREE-1",
       vehicleTypeName: "Heavy Truck",
     });
-    expect(result.data.items).not.toEqual(
+    expect(result.data.free).not.toEqual(
       expect.arrayContaining([
         expect.objectContaining({ driverUserUniqueId: "busy-driver" }),
       ]),
     );
-    expect(result.data.counts).toEqual({ free: 1, total: 2 });
+    expect(result.data).not.toHaveProperty("items");
+    expect(result.data).not.toHaveProperty("reserved");
+    expect(result.data.counts).toEqual({
+      free: 1,
+      reserved: 1,
+      notAssignable: 0,
+      total: 2,
+    });
   });
+
+  test.each(["reserved", "notAssignable"])(
+    "uses the %s array key when that availability is requested",
+    async (availability) => {
+      const result = await getAssignmentAvailability({
+        companyUniqueId,
+        availability,
+        user: {},
+      });
+
+      expect(result.data).toHaveProperty(availability);
+      expect(Array.isArray(result.data[availability])).toBe(true);
+      expect(result.data).not.toHaveProperty("items");
+    },
+  );
 
   test("uses the same live journey predicate as the double-booking guard", async () => {
     await getAssignmentAvailability({
@@ -97,6 +119,17 @@ describe("assignment availability free-only source", () => {
     expect(sql).toContain("vt.vehicleTypeName");
   });
 
+  test("includes active users whose isDeleted flag is false", async () => {
+    await getAssignmentAvailability({
+      companyUniqueId,
+      availability: "free",
+      user: {},
+    });
+
+    const [sql] = query.mock.calls[0];
+    expect(sql).toContain("COALESCE(u.isDeleted, 0) = 0");
+  });
+
   test("classifies a driver with no active journey as free regardless of role status", async () => {
     query.mockResolvedValueOnce([[
       { ...freeRow, statusId: 5, availability: "free" },
@@ -110,7 +143,7 @@ describe("assignment availability free-only source", () => {
 
     const [sql] = query.mock.calls[0];
     expect(sql).not.toContain("ursc.statusId = 1");
-    expect(result.data.items).toMatchObject([
+    expect(result.data.free).toMatchObject([
       { driverUserUniqueId: "free-driver", statusId: 5 },
     ]);
   });

@@ -55,7 +55,7 @@ router.post(
  * @route   GET /api/company/assignments/availability
  * @query   {companyUniqueId} companyUniqueId (required)
  * @query   {vehicleTypeUniqueId} vehicleTypeUniqueId (optional)
- * @query   {availability} free|reserved|notAssignable (optional; returns only that bucket)
+ * @query   {availability} free|reserved|notAssignable (optional; returns only that bucket as an array, counts include all buckets)
  * @desc    Get fleet drivers split by free/reserved/notAssignable with status details
  */
 router.get(
