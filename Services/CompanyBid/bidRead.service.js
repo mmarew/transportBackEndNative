@@ -465,7 +465,7 @@ const getBids = async (filters = {}, userUniqueId = null, roleId = null) => {
   } else if (isCompanyAdmin) {
     // Standard users (Dispatchers) MUST resolve to their own company
     const [membership] = await db().query(
-      `SELECT companyUniqueId FROM CompanyMembership WHERE userUniqueId = ? AND isActive = 1 AND membershipDeletedAt IS NULL`,
+      `SELECT companyUniqueId FROM CompanyMembership WHERE userUniqueId = ? AND membershipStatus = 'active' AND membershipDeletedAt IS NULL`,
       [userUniqueId],
     );
     if (!membership || membership.length === 0) {

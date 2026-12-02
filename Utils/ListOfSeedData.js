@@ -153,7 +153,7 @@ const statusList = [
     statusUniqueId: uuidv4(),
     statusName: "active",
     statusDescription:
-      "Driver has registered a vehicle and all required documents are accepted. Driver is active. if user is not driver, it is shipper or admin and it is active",
+      "Driver has registered a vehicle and all required documents are accepted. If user is not driver, it is shipper or admin and it is active",
     statusCreatedAt: currentDate(),
   },
   // 2. No vehicle registered (overrides other states)

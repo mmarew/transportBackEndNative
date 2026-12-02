@@ -301,7 +301,7 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
     // Standard users MUST resolve to their own company
     const [membership] = await db().query(
       `SELECT companyUniqueId FROM CompanyMembership 
-       WHERE userUniqueId = ? AND isActive = 1 AND membershipDeletedAt IS NULL`,
+       WHERE userUniqueId = ? AND membershipStatus = 'active' AND membershipDeletedAt IS NULL`,
       [userUniqueId],
     );
 

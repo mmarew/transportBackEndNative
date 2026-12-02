@@ -42,7 +42,7 @@ exports.getMembersQuery = Joi.object({
     .try(uuidSchema.optional(), Joi.string().valid("self"))
     .optional(),
   companyRoleUniqueId: uuidSchema.optional(),
-  isActive: Joi.boolean().optional(),
+  membershipStatus: Joi.string().valid("active", "inactive").optional(),
   page: Joi.number().integer().min(1).default(1).optional(),
   limit: Joi.number().integer().min(1).max(PAGINATION.MAX_PAGE_SIZE).default(PAGINATION.DEFAULT_PAGE_SIZE).optional(),
 }).unknown(true);

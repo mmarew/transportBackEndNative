@@ -237,7 +237,7 @@ const resolveCompanyForUser = async (executor, userUniqueId) => {
   const [rows] = await executor.query(
     `SELECT companyUniqueId
      FROM CompanyMembership
-     WHERE userUniqueId = ? AND isActive = 1 AND membershipDeletedAt IS NULL
+     WHERE userUniqueId = ? AND membershipStatus = 'active' AND membershipDeletedAt IS NULL
      ORDER BY membershipId ASC
      LIMIT 1`,
     [userUniqueId]

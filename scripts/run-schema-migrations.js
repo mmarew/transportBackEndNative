@@ -1,9 +1,10 @@
 /**
  * Standalone schema migration runner.
  *
- * createTable() is create-only at app startup. Use this script when an existing
- * deployment needs the idempotent ALTER/rebuild migrations (including the
- * assignmentStatus column renames). Safe to run multiple times.
+ * createTable() automatically applies the membershipStatus conversion at
+ * startup. Use this script when an existing deployment needs the remaining
+ * idempotent ALTER/rebuild migrations (including assignmentStatus renames).
+ * Safe to run multiple times.
  */
 
 require("dotenv").config();

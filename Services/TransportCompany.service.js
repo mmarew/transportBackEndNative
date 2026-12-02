@@ -430,7 +430,7 @@ const assertCompanyEditableBy = async (companyUniqueId, user) => {
      FROM CompanyMembership
      WHERE userUniqueId = ?
        AND companyUniqueId = ?
-       AND isActive = 1
+       AND membershipStatus = 'active'
        AND membershipDeletedAt IS NULL
      LIMIT 1`,
     [user.userUniqueId, companyUniqueId],
@@ -620,7 +620,7 @@ exports.approveCompany = async (
     // with ownerType='user' instead of ownerType='company'.
     const [[ownerRow]] = await db().query(
       `SELECT userUniqueId FROM CompanyMembership
-       WHERE companyUniqueId = ? AND isActive = 1 AND membershipDeletedAt IS NULL
+       WHERE companyUniqueId = ? AND membershipStatus = 'active' AND membershipDeletedAt IS NULL
        ORDER BY membershipStartDate ASC LIMIT 1`,
       [companyUniqueId],
     );

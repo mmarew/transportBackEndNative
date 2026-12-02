@@ -76,7 +76,7 @@ exports.getDeliveryConfirmations = async ({
         SELECT 1 FROM Journey j
         JOIN JourneyDecisions jd ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
         JOIN ShipperRequest sr ON sr.shipperRequestId = jd.shipperRequestId
-        JOIN CompanyMembership cm ON cm.userUniqueId = ? AND cm.isActive = 1 AND cm.membershipDeletedAt IS NULL
+        JOIN CompanyMembership cm ON cm.userUniqueId = ? AND cm.membershipStatus = 'active' AND cm.membershipDeletedAt IS NULL
         WHERE j.journeyUniqueId = dc.journeyUniqueId
           AND j.journeyDeletedAt IS NULL
           AND sr.targetCompanyUniqueId = cm.companyUniqueId

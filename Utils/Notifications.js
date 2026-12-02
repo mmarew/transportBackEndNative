@@ -391,7 +391,7 @@ const sendSocketIONotificationToCompany = async ({
          FROM CompanyMembership cm
          JOIN Users u ON cm.userUniqueId = u.userUniqueId
          WHERE cm.companyUniqueId = ?
-           AND cm.isActive = 1
+           AND cm.membershipStatus = 'active'
            AND cm.membershipDeletedAt IS NULL`,
         [companyUniqueId],
       );

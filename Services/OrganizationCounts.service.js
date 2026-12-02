@@ -39,7 +39,7 @@ exports.getOrganizationCounts = async () => {
        FROM CompanyMembership cm
        JOIN UserRole ur ON cm.userUniqueId = ur.userUniqueId
         AND ur.roleId = ? AND ur.userRoleDeletedAt IS NULL
-       WHERE cm.isActive = 1 AND cm.membershipDeletedAt IS NULL`,
+       WHERE cm.membershipStatus = 'active' AND cm.membershipDeletedAt IS NULL`,
       [usersRoles.driverRoleId],
     ),
     exec.query(

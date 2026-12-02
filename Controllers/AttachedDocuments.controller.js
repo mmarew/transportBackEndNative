@@ -64,7 +64,7 @@ const getAttachedDocumentsByFilter = async (req, res, next) => {
           const [rows] = await dbPool.query(
             `SELECT membershipId FROM CompanyMembership
              WHERE userUniqueId = ? AND companyUniqueId = ?
-               AND isActive = 1 AND membershipDeletedAt IS NULL LIMIT 1`,
+               AND membershipStatus = 'active' AND membershipDeletedAt IS NULL LIMIT 1`,
             [currentUser.userUniqueId, doc.ownerUniqueId],
           );
           allowed = rows.length > 0;
@@ -271,7 +271,7 @@ const createAttachedDocuments = async (req, res, next) => {
         // Resolve the user's active company membership
         const [membershipRows] = await dbPool.query(
           `SELECT companyUniqueId FROM CompanyMembership
-           WHERE userUniqueId = ? AND isActive = 1 AND membershipDeletedAt IS NULL
+           WHERE userUniqueId = ? AND membershipStatus = 'active' AND membershipDeletedAt IS NULL
            LIMIT 1`,
           [userUniqueId],
         );

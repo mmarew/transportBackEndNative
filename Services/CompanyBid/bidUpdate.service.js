@@ -142,7 +142,7 @@ const updateBidStatus = async (
         `SELECT 1 FROM CompanyMembership
           WHERE companyUniqueId = ?
             AND userUniqueId = ?
-            AND isActive = 1
+            AND membershipStatus = 'active'
             AND membershipDeletedAt IS NULL
           LIMIT 1`,
         [bid.companyUniqueId, updatedBy],
@@ -706,7 +706,7 @@ const markCancellationAsSeen = async ({
     `SELECT 1 FROM CompanyMembership
       WHERE companyUniqueId = ?
         AND userUniqueId = ?
-        AND isActive = 1
+        AND membershipStatus = 'active'
         AND membershipDeletedAt IS NULL
       LIMIT 1`,
     [bid.companyUniqueId, userUniqueId],

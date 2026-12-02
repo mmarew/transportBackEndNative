@@ -329,7 +329,7 @@ CREATE TABLE IF NOT EXISTS \`CompanyMembershipHistory\` (
     \`companyUniqueId\` varchar(36) NOT NULL,
     \`userUniqueId\` varchar(36) NOT NULL,
     \`companyRoleUniqueId\` varchar(36) NOT NULL,
-    \`isActive\` tinyint(1) NOT NULL DEFAULT '1',
+    \`membershipStatus\` ENUM('active','inactive') NOT NULL DEFAULT 'active',
     \`membershipStartDate\` datetime NOT NULL,
     \`membershipEndDate\` datetime DEFAULT NULL,
     \`membershipCreatedAt\` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,

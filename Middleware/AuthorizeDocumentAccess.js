@@ -62,7 +62,7 @@ const companyManagesDriver = async (managerUniqueId, driverUserUniqueId) => {
                 SELECT 1 FROM CompanyMembership managerCm
                  WHERE managerCm.companyUniqueId = tc.companyUniqueId
                    AND managerCm.userUniqueId = ?
-                   AND managerCm.isActive = 1
+                   AND managerCm.membershipStatus = 'active'
                    AND managerCm.membershipDeletedAt IS NULL
                    AND managerCm.companyRoleUniqueId IN (?, ?, ?)
               )
@@ -79,7 +79,7 @@ const companyManagesDriver = async (managerUniqueId, driverUserUniqueId) => {
                 SELECT 1 FROM CompanyMembership driverCm
                  WHERE driverCm.companyUniqueId = tc.companyUniqueId
                    AND driverCm.userUniqueId = ?
-                   AND driverCm.isActive = 1
+                   AND driverCm.membershipStatus = 'active'
                    AND driverCm.membershipDeletedAt IS NULL
                    AND driverCm.companyRoleUniqueId = ?
               )
@@ -204,7 +204,7 @@ const authorizeDocumentAccess = () => {
            FROM CompanyMembership cm
            WHERE cm.userUniqueId = ?
              AND cm.companyUniqueId = ?
-             AND cm.isActive = 1
+             AND cm.membershipStatus = 'active'
              AND cm.membershipDeletedAt IS NULL
            LIMIT 1`,
           [currentUser.userUniqueId, targetUniqueId],
@@ -275,7 +275,7 @@ const authorizeDocumentAccess = () => {
                AND cv.fleetAvailabilityStatus = 'active'
                AND cv.companyVehicleDeletedAt IS NULL
                AND cm.userUniqueId = ?
-               AND cm.isActive = 1
+               AND cm.membershipStatus = 'active'
                AND cm.membershipDeletedAt IS NULL
              LIMIT 1`,
             [targetUniqueId, currentUser.userUniqueId],

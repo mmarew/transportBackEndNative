@@ -62,9 +62,9 @@ exports.addMember = async (data) => {
   await db().query(
     `INSERT INTO CompanyMembership
       (membershipUniqueId, companyUniqueId, userUniqueId, companyRoleUniqueId,
-       isActive, membershipStartDate, membershipEndDate,
+       membershipStatus, membershipStartDate, membershipEndDate,
        membershipCreatedBy, membershipCreatedAt)
-     VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)`,
     [
       membershipUniqueId,
       companyUniqueId,
@@ -118,9 +118,9 @@ exports.getMembers = async (filters = {}, user = {}) => {
     clauses.push("cm.companyRoleUniqueId = ?");
     params.push(filters.membershipRole);
   }
-  if (filters.isActive !== undefined) {
-    clauses.push("cm.isActive = ?");
-    params.push(filters.isActive ? 1 : 0);
+  if (filters.membershipStatus !== undefined) {
+    clauses.push("cm.membershipStatus = ?");
+    params.push(filters.membershipStatus);
   }
 
   const where = `WHERE ${clauses.join(" AND ")}`;
@@ -167,7 +167,7 @@ exports.activateMember = async (membershipUniqueId, updatedBy, user = {}) => {
 
   await db().query(
     `UPDATE CompanyMembership
-     SET isActive = 1, membershipEndDate = NULL, membershipUpdatedBy = ?, membershipUpdatedAt = ?
+     SET membershipStatus = 'active', membershipEndDate = NULL, membershipUpdatedBy = ?, membershipUpdatedAt = ?
      WHERE membershipUniqueId = ?`,
     [updatedBy, currentDate(), membershipUniqueId],
   );
@@ -191,7 +191,7 @@ exports.deactivateMember = async (membershipUniqueId, updatedBy, user = {}) => {
 
   await db().query(
     `UPDATE CompanyMembership
-     SET isActive = 0, membershipEndDate = ?, membershipUpdatedBy = ?, membershipUpdatedAt = ?
+     SET membershipStatus = 'inactive', membershipEndDate = ?, membershipUpdatedBy = ?, membershipUpdatedAt = ?
      WHERE membershipUniqueId = ?`,
     [currentDate(), updatedBy, currentDate(), membershipUniqueId],
   );
@@ -279,7 +279,7 @@ exports.updateMember = async (membershipUniqueId, changes = {}, user = {}) => {
 
   const [updated] = await db().query(
     `SELECT membershipUniqueId, companyUniqueId, userUniqueId, companyRoleUniqueId,
-            isActive, membershipStartDate, membershipEndDate, membershipUpdatedAt
+            membershipStatus, membershipStartDate, membershipEndDate, membershipUpdatedAt
      FROM CompanyMembership WHERE membershipUniqueId = ?`,
     [membershipUniqueId],
   );

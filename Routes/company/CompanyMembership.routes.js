@@ -22,6 +22,7 @@ router.post(
 
 /**
  * @route   GET /api/company/memberships
+ * @query   membershipStatus=active|inactive
  */
 router.get(
   EP.ROUTER.GET_ALL_COMPANY_MEMBERSHIPS,

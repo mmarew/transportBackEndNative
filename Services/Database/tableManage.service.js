@@ -62,7 +62,9 @@ const ensureQueueOrgReferences = async (connection) => {
       `ALTER TABLE ShipperRequestBatch
        ADD COLUMN queueOrganizationUniqueId VARCHAR(36) NULL DEFAULT NULL`,
     );
-    logger.info("Migration: added ShipperRequestBatch.queueOrganizationUniqueId column");
+    logger.info(
+      "Migration: added ShipperRequestBatch.queueOrganizationUniqueId column",
+    );
   }
 
   // 2. Batch index on the canonical column.
@@ -91,7 +93,9 @@ const ensureQueueOrgReferences = async (connection) => {
        ADD CONSTRAINT fk_ShipperRequestBatch_queueOrganizationUniqueId
        FOREIGN KEY (queueOrganizationUniqueId) REFERENCES QueueOrganization(queueOrganizationUniqueId)`,
     );
-    logger.info("Migration: added FK fk_ShipperRequestBatch_queueOrganizationUniqueId");
+    logger.info(
+      "Migration: added FK fk_ShipperRequestBatch_queueOrganizationUniqueId",
+    );
   }
 
   // 4. Drop any leftover legacy ShipperRequest queue reference, in dependency
@@ -102,8 +106,12 @@ const ensureQueueOrgReferences = async (connection) => {
     [dbName],
   );
   if (srFk[0].cnt > 0) {
-    await connection.query(`ALTER TABLE ShipperRequest DROP FOREIGN KEY fk_shipperRequest_queueOrg`);
-    logger.info("Migration: dropped legacy ShipperRequest FK fk_shipperRequest_queueOrg");
+    await connection.query(
+      `ALTER TABLE ShipperRequest DROP FOREIGN KEY fk_shipperRequest_queueOrg`,
+    );
+    logger.info(
+      "Migration: dropped legacy ShipperRequest FK fk_shipperRequest_queueOrg",
+    );
   }
   const [srIdx] = await connection.query(
     `SELECT COUNT(*) AS cnt FROM information_schema.statistics
@@ -111,8 +119,12 @@ const ensureQueueOrgReferences = async (connection) => {
     [dbName],
   );
   if (srIdx[0].cnt > 0) {
-    await connection.query(`ALTER TABLE ShipperRequest DROP INDEX idx_shipperRequest_queueOrg`);
-    logger.info("Migration: dropped legacy ShipperRequest index idx_shipperRequest_queueOrg");
+    await connection.query(
+      `ALTER TABLE ShipperRequest DROP INDEX idx_shipperRequest_queueOrg`,
+    );
+    logger.info(
+      "Migration: dropped legacy ShipperRequest index idx_shipperRequest_queueOrg",
+    );
   }
   const [srCol] = await connection.query(
     `SELECT COUNT(*) AS cnt FROM information_schema.columns
@@ -120,8 +132,12 @@ const ensureQueueOrgReferences = async (connection) => {
     [dbName],
   );
   if (srCol[0].cnt > 0) {
-    await connection.query(`ALTER TABLE ShipperRequest DROP COLUMN queueOrganizationUniqueId`);
-    logger.info("Migration: dropped legacy ShipperRequest.queueOrganizationUniqueId column");
+    await connection.query(
+      `ALTER TABLE ShipperRequest DROP COLUMN queueOrganizationUniqueId`,
+    );
+    logger.info(
+      "Migration: dropped legacy ShipperRequest.queueOrganizationUniqueId column",
+    );
   }
 };
 
@@ -283,7 +299,53 @@ const ensureAssignmentStatusColumnRenames = async (connection) => {
        ADD COLUMN \`${canonicalName}\`
        ENUM('active','inactive') NOT NULL DEFAULT 'active'`,
     );
-    logger.info(`Migration: added missing ${tableName}.${canonicalName} column`);
+    logger.info(
+      `Migration: added missing ${tableName}.${canonicalName} column`,
+    );
+  }
+};
+
+const ensureCompanyMembershipStatusColumn = async (connection) => {
+  const dbName = dbConfig.database;
+
+  for (const tableName of ["CompanyMembership", "CompanyMembershipHistory"]) {
+    const [columns] = await connection.query(
+      `SELECT column_name AS columnName
+       FROM information_schema.columns
+       WHERE table_schema = ? AND table_name = ?
+         AND column_name IN ('isActive', 'membershipStatus')`,
+      [dbName, tableName],
+    );
+    const names = new Set(columns.map((row) => row.columnName));
+    const hasLegacyColumn = names.has("isActive");
+    const hasStatusColumn = names.has("membershipStatus");
+
+    if (hasLegacyColumn && !hasStatusColumn) {
+      await connection.query(
+        `ALTER TABLE \`${tableName}\`
+         ADD COLUMN membershipStatus ENUM('active','inactive') NOT NULL DEFAULT 'active'`,
+      );
+    } else if (!hasLegacyColumn && !hasStatusColumn) {
+      await connection.query(
+        `ALTER TABLE \`${tableName}\`
+         ADD COLUMN membershipStatus ENUM('active','inactive') NOT NULL DEFAULT 'active'`,
+      );
+      logger.info(`Migration: added ${tableName}.membershipStatus column`);
+      continue;
+    }
+
+    if (hasLegacyColumn) {
+      await connection.query(
+        `UPDATE \`${tableName}\`
+         SET membershipStatus = CASE WHEN isActive = 1 THEN 'active' ELSE 'inactive' END`,
+      );
+      await connection.query(
+        `ALTER TABLE \`${tableName}\` DROP COLUMN isActive`,
+      );
+      logger.info(
+        `Migration: replaced ${tableName}.isActive with membershipStatus`,
+      );
+    }
   }
 };
 
@@ -439,7 +501,10 @@ const DELIVERY_CONFIRMATION_COLUMNS = [
   { name: "deliveryConfirmationOtpExpiresAt", ddl: "DATETIME NULL" },
   { name: "deliveryConfirmationOtpAttempts", ddl: "INT NOT NULL DEFAULT 0" },
   { name: "deliveryConfirmationOtpVerifiedAt", ddl: "DATETIME NULL" },
-  { name: "deliveryConfirmationOtpRequestCount", ddl: "INT NOT NULL DEFAULT 0" },
+  {
+    name: "deliveryConfirmationOtpRequestCount",
+    ddl: "INT NOT NULL DEFAULT 0",
+  },
   { name: "deliveryConfirmationOtpWindowStartAt", ddl: "DATETIME NULL" },
 ];
 
@@ -533,7 +598,9 @@ const ensureDeliveryConfirmationLiveJourneyKey = async (connection) => {
   const [showIdx] = await connection.query(
     `SHOW INDEX FROM DeliveryConfirmations`,
   );
-  const liveIndexNames = new Set(showIdx.map((r) => String(r.Key_name).toLowerCase()));
+  const liveIndexNames = new Set(
+    showIdx.map((r) => String(r.Key_name).toLowerCase()),
+  );
 
   // The legacy unique index backs the journeyUniqueId FK, so it cannot be
   // dropped until a plain index covers that column — otherwise MySQL rejects it
@@ -576,7 +643,9 @@ const ensureDeliveryConfirmationPhotoAttachedBy = async (connection) => {
     await connection.query(
       `ALTER TABLE DeliveryConfirmationPhotos ADD COLUMN \`${col.name}\` ${col.ddl}`,
     );
-    logger.info(`Migration: added DeliveryConfirmationPhotos.${col.name} column`);
+    logger.info(
+      `Migration: added DeliveryConfirmationPhotos.${col.name} column`,
+    );
   }
 };
 
@@ -752,7 +821,10 @@ const ensureSchemaEnums = async (connection) => {
     if (missing.length === 0) continue;
 
     // Keep the schema's canonical ordering and append any extras already live.
-    const merged = [...values, ...liveValues.filter((v) => !values.includes(v))];
+    const merged = [
+      ...values,
+      ...liveValues.filter((v) => !values.includes(v)),
+    ];
     const enumList = merged.map((v) => `'${v}'`).join(",");
     await connection.query(
       `ALTER TABLE \`${tableName}\` MODIFY COLUMN \`${columnName}\` ENUM(${enumList}) ${modifier}`.trim(),
@@ -792,7 +864,10 @@ const ensureDriverQueueStatusJourneyMapInt = async (connection) => {
     [dbName],
   );
   if (rows.length === 0) return;
-  if (rows[0].COLUMN_TYPE && rows[0].COLUMN_TYPE.toLowerCase().startsWith("int")) {
+  if (
+    rows[0].COLUMN_TYPE &&
+    rows[0].COLUMN_TYPE.toLowerCase().startsWith("int")
+  ) {
     return; // already migrated
   }
 
@@ -965,9 +1040,11 @@ const ensureOtpIssuanceThrottleTable = async (connection) => {
 /**
  * Apply all idempotent schema migrations for existing deployments.
  *
- * Kept separate from createTable() so startup only creates missing tables and
- * never ALTERs/rebuilds/drops columns or indexes implicitly. Fresh databases
- * get the current shape from Database/schema/*.js and HistoryTables.js.
+ * Most migrations remain separate from createTable() so startup does not
+ * implicitly rebuild or drop schema objects. The membershipStatus conversion
+ * is also run by createTable() because application queries depend on it.
+ * Fresh databases get the current shape from Database/schema/*.js and
+ * HistoryTables.js.
  */
 const runSchemaMigrations = async () => {
   const { database: dbName, ...configWithoutDb } = dbConfig;
@@ -984,6 +1061,7 @@ const runSchemaMigrations = async () => {
 
     await ensureVehicleStatusDescriptionColumn(adminConnection);
     await ensureAssignmentStatusColumnRenames(adminConnection);
+    await ensureCompanyMembershipStatusColumn(adminConnection);
     await ensureQueueOrgReferences(adminConnection);
     await ensureBatchCreatedByColumn(adminConnection);
     await ensureDriverQueueNoUniqueVehicleDay(adminConnection);
@@ -1030,9 +1108,9 @@ const createTable = async () => {
     // Create the audit-history tables (one snapshot table per tracked entity)
     await adminConnection.query(historyTablesDdl);
 
-    // Schema migrations are intentionally NOT run here. createTable() only
-    // creates the database/tables; existing deployments must run the explicit
-    // migration script (npm run db:migrate) to apply ALTER/rebuild changes.
+    // Membership queries use membershipStatus, so migrate both tables during
+    // startup. Other schema migrations remain explicit via npm run db:migrate.
+    await ensureCompanyMembershipStatusColumn(adminConnection);
   } finally {
     await adminConnection.end();
   }
@@ -1062,11 +1140,9 @@ const createTable = async () => {
   for (let index = 0; index < superAdminPhones.length; index += 1) {
     const superAdminId = uuidv4();
     const superAdminPhone = superAdminPhones[index];
-    const superAdminFullName =
-      superAdminFullNames[index] || "Supper Admin";
+    const superAdminFullName = superAdminFullNames[index] || "Supper Admin";
     const superAdminEmail =
-      superAdminEmails[index] ||
-      getPlaceholderEmail(superAdminPhone);
+      superAdminEmails[index] || getPlaceholderEmail(superAdminPhone);
     await pool.query(
       `INSERT INTO Users (userUniqueId, fullName, phoneNumber, email, userCreatedAt, userCreatedBy)
        VALUES (?, ?, ?, ?, ?, ?)
@@ -1237,7 +1313,10 @@ const dropAllTables = async () => {
         break;
       }
       if (attempt === maxRetries && remainingTables.length > 0) {
-        throw new AppError("Failed to drop all tables after 3 attempts", AppError.INTERNAL_SERVER_ERROR);
+        throw new AppError(
+          "Failed to drop all tables after 3 attempts",
+          AppError.INTERNAL_SERVER_ERROR,
+        );
       }
     }
     return {
@@ -1305,6 +1384,7 @@ module.exports = {
   checkTableExists,
   ensureDriverActiveRequestGuard,
   ensureAssignmentStatusColumnRenames,
+  ensureCompanyMembershipStatusColumn,
   ensureDeliveryConfirmationColumns,
   ensureDeliveryConfirmationPhotoAttachedBy,
   ensureCompanyBidRequestBatchColumn,

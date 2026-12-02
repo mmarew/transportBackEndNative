@@ -51,7 +51,7 @@ async function resolveOwnerUserUniqueId(companyUniqueId) {
      FROM CompanyMembership
      WHERE companyUniqueId = ?
        AND companyRoleUniqueId = ?
-       AND isActive = 1
+       AND membershipStatus = 'active'
        AND membershipDeletedAt IS NULL
      ORDER BY membershipId ASC
      LIMIT 1`,
@@ -72,7 +72,7 @@ async function resolveOwnerUserUniqueIds(companyUniqueIds) {
        SELECT companyUniqueId, MIN(membershipId) AS firstId
        FROM CompanyMembership
        WHERE companyRoleUniqueId = ?
-         AND isActive = 1
+         AND membershipStatus = 'active'
          AND membershipDeletedAt IS NULL
        GROUP BY companyUniqueId
      ) firstOwner ON firstOwner.companyUniqueId = cm.companyUniqueId
@@ -106,7 +106,7 @@ async function assertCompanyAccess(user, ownedCompanyUniqueId) {
   const [rows] = await db().query(
     `SELECT companyUniqueId FROM CompanyMembership
      WHERE userUniqueId = ? AND companyUniqueId = ?
-       AND isActive = 1 AND membershipDeletedAt IS NULL
+       AND membershipStatus = 'active' AND membershipDeletedAt IS NULL
      LIMIT 1`,
     [user?.userUniqueId, ownedCompanyUniqueId],
   );

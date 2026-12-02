@@ -139,7 +139,7 @@ CREATE TABLE IF NOT EXISTS CompanyMembership (
     companyUniqueId VARCHAR(36) NOT NULL,                  -- FK → TransportCompany
     userUniqueId VARCHAR(36) NOT NULL,                     -- FK → Users
     companyRoleUniqueId VARCHAR(36) NOT NULL,             -- FK → CompanyRoles
-    isActive BOOLEAN NOT NULL DEFAULT TRUE,
+    membershipStatus ENUM('active','inactive') NOT NULL DEFAULT 'active',
     membershipStartDate DATETIME NOT NULL,
     membershipEndDate DATETIME NULL,
     membershipCreatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
