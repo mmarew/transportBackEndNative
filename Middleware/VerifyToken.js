@@ -6,6 +6,7 @@ const { pool } = require("./Database.config");
 const Config = require("../Utils/Config");
 const logger = require("../Utils/logger");
 const { validateSession, touchSession } = require("../Utils/SessionRegistry");
+const { getTokenFromRequest } = require("../Utils/AuthCookie");
 const secretKey = Config.SECRET_KEY;
 
 // lastSeenAt is audit data, not auth data: writing it on every request would
@@ -29,18 +30,6 @@ const SESSION_TOUCH_INTERVAL_MS = 60 * 60 * 1000;
  * Keep 401 exclusively for identity failures.
  */
 
-/** Extracts a JWT from Authorization: Bearer <tok> or the session cookie. */
-const extractToken = (req) => {
-  const authHeader = req?.headers?.authorization;
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    return authHeader.split(" ")[1];
-  }
-  if (req?.cookies?.token) {
-    return req.cookies.token;
-  }
-  return undefined;
-};
-
 /** Normalizes a WS token: accepts "Bearer <tok>" or a raw JWT. */
 const extractWsToken = (tokenData) => {
   if (!tokenData) return null;
@@ -52,7 +41,7 @@ const extractWsToken = (tokenData) => {
 };
 
 const verifyTokenOfAxios = async (req, res, next) => {
-  const token = extractToken(req);
+  const token = getTokenFromRequest(req);
   logger.debug('[VerifyToken] Request:', { method: req.method, url: req.url, hasAuth: !!token });
 
   if (!token) {
@@ -205,7 +194,7 @@ const verifyTokenOfWS = async (tokenData) => {
 };
 
 const verifyIfUserIsSupperAdmin = async (req, res, next) => {
-  const token = extractToken(req);
+  const token = getTokenFromRequest(req);
   if (!token) {
     return next();
   }
@@ -233,7 +222,7 @@ const verifyIfUserIsSupperAdmin = async (req, res, next) => {
 };
 
 const verifyIfUserIsAdminOrSupperAdmin = async (req, res, next) => {
-  const token = extractToken(req);
+  const token = getTokenFromRequest(req);
   if (!token) {
     return next();
   }
@@ -260,7 +249,7 @@ const verifyIfUserIsAdminOrSupperAdmin = async (req, res, next) => {
 };
 
 const verifyIfUserIsAdminSuperAdminOrCompanyAdmin = async (req, res, next) => {
-  const token = extractToken(req);
+  const token = getTokenFromRequest(req);
   if (!token) {
     return next();
   }
@@ -352,7 +341,7 @@ const verifyIfUserIsAdminSuperAdminCompanyAdminOrDispatcher = async (req, res, n
  * @param {import('express').NextFunction} next - Express next.
  */
 const verifyIfUserIsQueueOrgAdmin = async (req, res, next) => {
-  const token = extractToken(req);
+  const token = getTokenFromRequest(req);
   if (!token) {
     return next();
   }
@@ -432,7 +421,7 @@ const verifyIfUserIsAdminSuperAdminCompanyAdminOrQueueOrgAdmin = async (
   res,
   next,
 ) => {
-  const token = extractToken(req);
+  const token = getTokenFromRequest(req);
   if (!token) {
     return next();
   }

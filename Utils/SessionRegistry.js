@@ -21,6 +21,7 @@ const { pool } = require("../Middleware/Database.config");
 const { getSessionTtlMs } = require("./SessionPolicy");
 const { currentDate, formatDateTime, minutesAgo } = require("./CurrentDate");
 const { EAT_OFFSET_MS } = require("./Timezone");
+const { cookieIsPresent } = require("./AuthCookie");
 
 const TABLE = "UserSessions";
 
@@ -76,7 +77,7 @@ const clientMetaFromRequest = (req) => {
     return { platform: "unknown" };
   }
   const headers = req.headers || {};
-  const cookiePresent = Boolean(req.cookies && req.cookies.token);
+  const cookiePresent = cookieIsPresent(req);
   const originPresent = Boolean(headers.origin || headers.referer);
 
   let platform = headers["x-client-platform"];

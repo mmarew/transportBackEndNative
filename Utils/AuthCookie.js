@@ -2,14 +2,52 @@
 
 const jwt = require("jsonwebtoken");
 const { getSessionTtlMs } = require("./SessionPolicy");
+const { allowedOrigins } = require("../Config/AllowedOrigins");
 
 const COOKIE_NAME = "token";
+
+const getRequestOrigin = (req) => {
+  const origin = req?.headers?.origin;
+  if (origin) return origin;
+
+  const referer = req?.headers?.referer;
+  if (!referer) return null;
+  try {
+    return new URL(referer).origin;
+  } catch {
+    return null;
+  }
+};
+
+const isAllowedOrigin = (origin) =>
+  Boolean(
+    origin &&
+      allowedOrigins().some((allowedOrigin) => {
+        try {
+          return new URL(allowedOrigin).origin === origin;
+        } catch {
+          return false;
+        }
+      }),
+  );
+
+const getAuthCookieName = (req) => {
+  const origin = getRequestOrigin(req);
+  // Never use the legacy shared cookie for a known frontend; doing so would
+  // let another app's session become this request's fallback identity.
+  if (!isAllowedOrigin(origin)) return COOKIE_NAME;
+
+  const host = new URL(origin).host.toLowerCase();
+  const suffix = host.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  return `${COOKIE_NAME}_${suffix}`;
+};
 
 /**
  * Sets the session token as an httpOnly cookie (dual-mode auth).
  *
- * The cookie is host-only (no Domain attribute): each app sets it through
- * its own API host, preserving the existing per-app token isolation.
+ * The cookie is host-only and scoped by frontend origin. All web apps call the
+ * same API host, so separate cookie names prevent one app's login/logout from
+ * replacing or clearing another app's browser session.
  *
  * Lifetime follows the ROLE of the authenticated user (see SessionPolicy):
  * system admins (roles 3 & 6) keep a short TTL, everyone else gets the long
@@ -46,7 +84,7 @@ const setAuthCookie = (res, token) => {
   }
   const maxAge = getSessionTtlMs(roleId);
 
-  res.cookie(COOKIE_NAME, token, {
+  res.cookie(getAuthCookieName(res.req), token, {
     httpOnly: true,
     secure,
     sameSite: "lax",
@@ -59,7 +97,7 @@ const setAuthCookie = (res, token) => {
 const clearAuthCookie = (res) => {
   if (!res || typeof res.clearCookie !== "function") return;
   const secure = Boolean(res?.req?.secure);
-  res.clearCookie(COOKIE_NAME, {
+  res.clearCookie(getAuthCookieName(res.req), {
     httpOnly: true,
     secure,
     sameSite: "lax",
@@ -67,24 +105,22 @@ const clearAuthCookie = (res) => {
   });
 };
 
-/** Reads the session token from request (cookie or Authorization header). */
+/** Reads the request's Bearer token or its origin-scoped session cookie. */
 const getTokenFromRequest = (req) => {
   if (!req) return null;
-  if (req?.cookies && req.cookies[COOKIE_NAME]) {
-    return req.cookies[COOKIE_NAME];
-  }
   const authHeader = req?.headers?.authorization;
   if (authHeader && authHeader.startsWith("Bearer ")) {
-    return authHeader.split(" ")[1];
+    return authHeader.split(" ")[1] || null;
   }
-  return null;
+  return req?.cookies?.[getAuthCookieName(req)] || null;
 };
 
 const cookieIsPresent = (req) =>
-  Boolean(req?.cookies && req.cookies[COOKIE_NAME]);
+  Boolean(req?.cookies?.[getAuthCookieName(req)]);
 
 module.exports = {
   COOKIE_NAME,
+  getAuthCookieName,
   setAuthCookie,
   clearAuthCookie,
   getTokenFromRequest,
