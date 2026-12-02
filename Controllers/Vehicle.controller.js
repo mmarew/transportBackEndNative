@@ -48,12 +48,11 @@ const createVehicleController = async (req, res, next) => {
 
     if (
       isDriver &&
-      !noDriverAssigned &&
-      driverUserUniqueId !== user?.userUniqueId
+      (noDriverAssigned || driverUserUniqueId !== user?.userUniqueId)
     ) {
       return next(
         new AppError(
-          "You can't register vehicle for another driver",
+          "Drivers can register vehicles only for themselves",
           AppError.FORBIDDEN,
         ),
       );
@@ -67,15 +66,6 @@ const createVehicleController = async (req, res, next) => {
 
     const companyUniqueId = req?.body?.companyUniqueId;
 
-    if (companyUniqueId && isDriver) {
-      return next(
-        new AppError(
-          "Drivers cannot register vehicles into a company fleet",
-          AppError.FORBIDDEN,
-        ),
-      );
-    }
-
     if (noDriverAssigned && isCompanyAdmin && !companyUniqueId) {
       return next(
         new AppError(
@@ -85,8 +75,10 @@ const createVehicleController = async (req, res, next) => {
       );
     }
 
-    // Company admins may only register into a company they belong to.
-    if (companyUniqueId && !isPlatformAdmin) {
+    // Company admins must belong to the target company. Drivers may register
+    // their own vehicle into a company fleet; assignVehicle still validates
+    // that the company exists and that the vehicle is not in another fleet.
+    if (companyUniqueId && !isPlatformAdmin && !isDriver) {
       await assertCompanyAccess(user, companyUniqueId);
     }
 

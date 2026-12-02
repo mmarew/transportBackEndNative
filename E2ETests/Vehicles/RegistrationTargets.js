@@ -30,6 +30,7 @@ const TEST_DRIVERS = [
   "vrDriverAdmin",
   "vrDriverCompany",
   "vrDriverSuper",
+  "vrDriverFleet",
 ];
 
 TEST_DRIVERS.forEach((userType, index) => {
@@ -466,14 +467,23 @@ const runVehicleRegistrationTargetTests = async ({
         }),
     ));
 
-  // VR-09 — drivers cannot add vehicles to a company fleet through this route.
-  await runCase("VR-09 driver cannot supply companyUniqueId", () =>
-    expectRejection("VR-09 driver cannot supply companyUniqueId", 403, () =>
-      registerVehicle({
-        token: tokenFor("vrDriverSelf"),
-        target: "self",
-        body: { ...baseBody(), companyUniqueId },
-      })));
+  // VR-09 — a driver can register their own vehicle directly into a company
+  // fleet. Use a fresh driver so the vehicle receives its driver/ownership links.
+  await runCase("VR-09 driver registers own vehicle into company fleet", async () => {
+    const res = await registerVehicle({
+      token: tokenFor("vrDriverFleet"),
+      target: "self",
+      body: { ...baseBody(), companyUniqueId },
+    });
+    const vehicleUniqueId = vehicleUniqueIdFrom(res);
+    if ((await activeFleetLinks(vehicleUniqueId, companyUniqueId)) !== 1) {
+      throw new Error("CompanyVehicle row was not created for driver registration");
+    }
+    if ((await activeDriverLinks(vehicleUniqueId)) !== 1) {
+      throw new Error("Driver vehicle link was not created");
+    }
+    report.pass("VR-09 driver registers own vehicle into company fleet");
+  });
 
   // VR-10 — the role whitelist rejects everyone else (shipper role 1).
   await runCase("VR-10 shipper role is rejected by the whitelist", () =>
