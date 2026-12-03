@@ -41,6 +41,15 @@ const MYSQL_DATETIME_LENGTH = 19; // 'YYYY-MM-DD HH:mm:ss'
 const IDENTITY_HASH_LENGTH = 16;
 const LOCKOUT_ESCALATION_FACTOR = 2;
 
+// CWE-204: every pre-verification rejection (unknown identity, deleted account,
+// identity mismatch, missing credential) must be indistinguishable from a wrong
+// OTP. One message for all of them, plus a bcrypt burn so response timing does
+// not reveal whether the account exists.
+const GENERIC_OTP_FAILURE_MESSAGE =
+  "Invalid OTP. Please check the OTP and try again.";
+const burnNonDisclosingOtpWork = () =>
+  bcrypt.hash(String(crypto.randomUUID()), DOMAIN.BCRYPT_SALT_ROUNDS);
+
 /**
  * Normalizes a usersCredential DATETIME into the EAT wall-clock string domain
  * that currentDate() returns ('YYYY-MM-DD HH:mm:ss'), so the two compare
@@ -205,10 +214,7 @@ const recordFailedAttempt = async ({
     maxAttempts: DOMAIN.LOGIN_OTP_MAX_ATTEMPTS,
   });
   return otpFailure(
-    new AppError(
-      "Invalid OTP. Please check the OTP and try again.",
-      AppError.UNAUTHORIZED,
-    ),
+    new AppError(GENERIC_OTP_FAILURE_MESSAGE, AppError.UNAUTHORIZED),
   );
 };
 
@@ -253,7 +259,9 @@ const consumeOtp = async (executor, userUniqueId, now) => {
  * @param {string} req.body.OTP - The user-provided 6-digit code.
  * @param {number} [req.body.roleId] - The requested role to log into; when omitted, the user's single assigned role is used.
  * @returns {Promise<Object>} An object containing the JWT token, success message, and exact `verificationStatus` flags.
- * @throws {AppError} 401 Unauthorized if OTP doesn't match; 404 if user not found; 403 if deleted.
+ * @throws {AppError} 401 Unauthorized for every rejection before the OTP is
+ *   proven (unknown/deleted/mismatched identity, missing credential, wrong OTP),
+ *   so the response never reveals whether the account exists (CWE-204).
  */
 const verifyUserByOTP = async (req) => {
   const { phoneNumber, email, OTP } = req.body;
@@ -289,21 +297,27 @@ const verifyUserByOTP = async (req) => {
     limit: 1,
   });
   if (!verifyUserExistence || verifyUserExistence.length === 0) {
-    throw new AppError("user not found", AppError.NOT_FOUND);
+    // Unknown identity: burn equivalent hashing work, then return the same
+    // generic 401 a wrong OTP produces so the endpoint is not an oracle.
+    await burnNonDisclosingOtpWork();
+    throw new AppError(GENERIC_OTP_FAILURE_MESSAGE, AppError.UNAUTHORIZED);
   }
   const userRow = verifyUserExistence?.[0];
   if (userRow?.isDeleted || userRow?.userDeletedAt) {
-    throw new AppError("Account has been deleted", AppError.FORBIDDEN);
+    await burnNonDisclosingOtpWork();
+    throw new AppError(GENERIC_OTP_FAILURE_MESSAGE, AppError.UNAUTHORIZED);
   }
 
   //check if phone from user and phone from database is same (format-agnostic)
   if (phoneNumber && !areSamePhone(userRow?.phoneNumber, phoneNumber)) {
-    throw new AppError("Phone number does not match", AppError.UNAUTHORIZED);
+    await burnNonDisclosingOtpWork();
+    throw new AppError(GENERIC_OTP_FAILURE_MESSAGE, AppError.UNAUTHORIZED);
   }
 
   //check if email from user and email from database is same
   if (email && userRow?.email !== email) {
-    throw new AppError("Email does not match", AppError.UNAUTHORIZED);
+    await burnNonDisclosingOtpWork();
+    throw new AppError(GENERIC_OTP_FAILURE_MESSAGE, AppError.UNAUTHORIZED);
   }
 
   // LOGIN OTP POLICY (CWE-307): lock the credential row for the entire check,
@@ -317,7 +331,8 @@ const verifyUserByOTP = async (req) => {
     userRow.userUniqueId,
   );
   if (!credential) {
-    throw new AppError("Invalid OTP", AppError.UNAUTHORIZED);
+    await burnNonDisclosingOtpWork();
+    throw new AppError(GENERIC_OTP_FAILURE_MESSAGE, AppError.UNAUTHORIZED);
   }
 
   const isTestOtp =

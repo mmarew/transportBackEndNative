@@ -201,3 +201,42 @@ describe("verifyUserByOTP brute-force protection (CWE-307)", () => {
     expect(lockQuery[1]).toEqual(["user-42"]);
   });
 });
+
+describe("verifyUserByOTP identity non-disclosure (CWE-204)", () => {
+  test("unknown identity gets the same generic 401 as a wrong OTP", async () => {
+    verifyPassword.mockRejectedValue(new Error("mismatch"));
+    const wrongOtp = await verifyUserByOTP(req());
+
+    performJoinSelect.mockResolvedValue([]);
+    let unknown;
+    try {
+      await verifyUserByOTP(req());
+    } catch (error) {
+      unknown = error;
+    }
+
+    expect(wrongOtp).toMatchObject({ __otpFailure: true, statusCode: 401 });
+    expect(unknown).toMatchObject({
+      statusCode: 401,
+      message: wrongOtp.message,
+    });
+  });
+
+  test("deleted accounts are indistinguishable from a wrong OTP", async () => {
+    performJoinSelect.mockResolvedValue([{ ...userRow, isDeleted: 1 }]);
+
+    await expect(verifyUserByOTP(req())).rejects.toMatchObject({
+      statusCode: 401,
+      message: "Invalid OTP. Please check the OTP and try again.",
+    });
+  });
+
+  test("missing credential row is indistinguishable from a wrong OTP", async () => {
+    executor.query.mockResolvedValue([[]]);
+
+    await expect(verifyUserByOTP(req())).rejects.toMatchObject({
+      statusCode: 401,
+      message: "Invalid OTP. Please check the OTP and try again.",
+    });
+  });
+});
