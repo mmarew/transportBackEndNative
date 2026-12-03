@@ -31,15 +31,56 @@ const isAllowedOrigin = (origin) =>
       }),
   );
 
+const getScopedCookieName = (origin) => {
+  const host = new URL(origin).host.toLowerCase();
+  const suffix = host.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  return `${COOKIE_NAME}_${suffix}`;
+};
+
 const getAuthCookieName = (req) => {
   const origin = getRequestOrigin(req);
   // Never use the legacy shared cookie for a known frontend; doing so would
   // let another app's session become this request's fallback identity.
   if (!isAllowedOrigin(origin)) return COOKIE_NAME;
 
-  const host = new URL(origin).host.toLowerCase();
-  const suffix = host.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-  return `${COOKIE_NAME}_${suffix}`;
+  return getScopedCookieName(origin);
+};
+
+/**
+ * Cookie names acceptable for this request. A known frontend is strictly
+ * pinned to its own scoped name. When Origin and Referer are both absent
+ * (e.g. a same-origin GET with `Referrer-Policy: no-referrer`, or a non-browser
+ * client), we cannot identify the frontend, so we accept a single unambiguous
+ * auth cookie from the allow-list. Multiple cookies means cross-app confusion
+ * and is deliberately rejected.
+ */
+const getCandidateCookieNames = (req) => {
+  const origin = getRequestOrigin(req);
+  if (origin) return [getAuthCookieName(req)];
+
+  return [
+    ...new Set([
+      COOKIE_NAME,
+      ...allowedOrigins().map((allowedOrigin) => {
+        try {
+          return getScopedCookieName(allowedOrigin);
+        } catch {
+          return null;
+        }
+      }),
+    ]),
+  ].filter(Boolean);
+};
+
+const getCookieToken = (req) => {
+  const cookies = req?.cookies || {};
+  const matches = getCandidateCookieNames(req)
+    .map((name) => cookies[name])
+    .filter(Boolean);
+
+  // Fail closed if more than one app's session cookie is available without an
+  // Origin/Referer to tell us which frontend the request belongs to.
+  return matches.length === 1 ? matches[0] : null;
 };
 
 /**
@@ -93,15 +134,18 @@ const setAuthCookie = (res, token) => {
   });
 };
 
-/** Clears the session cookie (logout / phone-change revocation). */
+/** Clears the session cookie(s) usable by this request. */
 const clearAuthCookie = (res) => {
   if (!res || typeof res.clearCookie !== "function") return;
   const secure = Boolean(res?.req?.secure);
-  res.clearCookie(getAuthCookieName(res.req), {
+  const options = {
     httpOnly: true,
     secure,
     sameSite: "lax",
     path: "/",
+  };
+  getCandidateCookieNames(res.req).forEach((name) => {
+    res.clearCookie(name, options);
   });
 };
 
@@ -112,11 +156,10 @@ const getTokenFromRequest = (req) => {
   if (authHeader && authHeader.startsWith("Bearer ")) {
     return authHeader.split(" ")[1] || null;
   }
-  return req?.cookies?.[getAuthCookieName(req)] || null;
+  return getCookieToken(req);
 };
 
-const cookieIsPresent = (req) =>
-  Boolean(req?.cookies?.[getAuthCookieName(req)]);
+const cookieIsPresent = (req) => Boolean(getCookieToken(req));
 
 module.exports = {
   COOKIE_NAME,

@@ -95,4 +95,29 @@ describe("origin-scoped auth cookies", () => {
       }),
     ).toBe("legacy-mobile-token");
   });
+
+  it("finds a scoped cookie when Origin and Referer are suppressed", () => {
+    const req = {
+      headers: {},
+      cookies: {
+        token_account_dynamicsroute_tech: "suppressed-referrer-token",
+      },
+    };
+
+    expect(getTokenFromRequest(req)).toBe("suppressed-referrer-token");
+    expect(cookieIsPresent(req)).toBe(true);
+  });
+
+  it("fails closed when several app cookies exist without an origin", () => {
+    const req = {
+      headers: {},
+      cookies: {
+        token_account_dynamicsroute_tech: "account-token",
+        token_company_dynamicsroute_tech: "company-token",
+      },
+    };
+
+    expect(getTokenFromRequest(req)).toBeNull();
+    expect(cookieIsPresent(req)).toBe(false);
+  });
 });
