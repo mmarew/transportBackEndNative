@@ -92,7 +92,7 @@ const createAttachedDocument = async ({
   attachedDocumentName,
   // URL from FTP upload
   documentTypeId,
-  documentExpirationDate,
+  documentExpirationDate: suppliedDocumentExpirationDate,
   attachedDocumentFileNumber,
   roleId,
   // Polymorphic owner fields
@@ -103,6 +103,10 @@ const createAttachedDocument = async ({
   uploadedByUserId // userUniqueId of the person who pressed upload (audit)
 }) => {
   try {
+    let documentExpirationDate = suppliedDocumentExpirationDate;
+    const executor = transactionStorage.getStore() || pool;
+    let requirement = null;
+
     // Validate roleId / documentType link — only for user-owned documents.
     // Company and vehicle docs are NOT tied to RoleDocumentRequirements.
     if (ownerType === "user" && roleId) {
@@ -128,10 +132,7 @@ const createAttachedDocument = async ({
        *   4. If not found anywhere → still allow the upload (documentType existence
        *      is sufficient — strict blocking causes more harm than good here).
        */
-      const executor = transactionStorage.getStore() || pool;
-
       // Try to find requirement for the user's own role first
-      let requirement = null;
       const [userRoleReqs] = await executor.query(`SELECT * FROM RoleDocumentRequirements WHERE documentTypeId = ? AND roleId = ? AND roleDocumentRequirementDeletedAt IS NULL LIMIT 1`, [documentTypeId, roleId]);
       if (userRoleReqs.length > 0) {
         requirement = userRoleReqs[0];
@@ -150,6 +151,23 @@ const createAttachedDocument = async ({
         throw new AppError(`Document expiration date is required`, AppError.BAD_REQUEST);
       }
       // No matching requirement anywhere → still allow upload (valid documentTypeId is enough)
+    }
+
+    // Entity documents use roleId 8 (company) or roleId 9 (vehicle).
+    // Documents without an expiration requirement must not persist or validate
+    // a supplied expiration date (for example, Vehicle Registration / Librea).
+    if (ownerType === "vehicle" || ownerType === "company") {
+      const entityRoleId = ownerType === "vehicle" ? 9 : 8;
+      const result = await executor.query(
+        `SELECT isExpirationDateRequired
+         FROM RoleDocumentRequirements
+         WHERE documentTypeId = ? AND roleId = ? AND roleDocumentRequirementDeletedAt IS NULL LIMIT 1`,
+        [documentTypeId, entityRoleId],
+      );
+      requirement = result?.[0]?.[0] ?? null;
+    }
+    if (requirement && !requirement.isExpirationDateRequired) {
+      documentExpirationDate = null;
     }
 
     // Duplicate check: same owner + same document type → return existing data

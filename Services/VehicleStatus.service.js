@@ -108,7 +108,7 @@ const createVehicleStatus = async (data) => {
  */
 const evaluateVehicleStatus = async (vehicleUniqueId, executor) => {
   const [requirementRows] = await executor.query(
-    `SELECT rdr.documentTypeId, dt.documentTypeName
+    `SELECT rdr.documentTypeId, rdr.isExpirationDateRequired, dt.documentTypeName
      FROM RoleDocumentRequirements rdr
      LEFT JOIN DocumentTypes dt ON dt.documentTypeId = rdr.documentTypeId
      WHERE rdr.roleId = ?
@@ -120,6 +120,7 @@ const evaluateVehicleStatus = async (vehicleUniqueId, executor) => {
 
   const requirements = requirementRows.map((row) => ({
     documentTypeId: Number(row.documentTypeId),
+    isExpirationDateRequired: Boolean(row.isExpirationDateRequired),
     documentTypeName:
       row.documentTypeName || `document type ${row.documentTypeId}`,
   }));
@@ -158,6 +159,7 @@ const evaluateVehicleStatus = async (vehicleUniqueId, executor) => {
     } else if (doc.attachedDocumentAcceptance !== "ACCEPTED") {
       pending.push(requirement.documentTypeName);
     } else if (
+      requirement.isExpirationDateRequired &&
       doc.documentExpirationDate &&
       new Date(doc.documentExpirationDate) < new Date()
     ) {

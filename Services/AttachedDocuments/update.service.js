@@ -153,6 +153,9 @@ const updateAttachedDocument = async ({
     }
 
     // Expiration date enforcement (only if requirement specifies it)
+    if (documentType && !documentType.isExpirationDateRequired) {
+      documentExpirationDate = null;
+    }
     if (documentType?.isExpirationDateRequired && !documentExpirationDate) {
       throw new AppError(`Document expiration date is required`, AppError.BAD_REQUEST);
     }
