@@ -89,6 +89,9 @@ const {
 const { usersData, USER_STATUS } = require("./constants");
 const { report } = require("./Reporter");
 const { ensureCoreUsers } = require("./Auth/bootstrap");
+const {
+  runOtpIssuanceThrottleTests,
+} = require("./Auth/OtpIssuanceThrottle");
 const { runQueueTests } = require("./Queue");
 const {
   runVehicleRegistrationTargetTests,
@@ -367,6 +370,9 @@ const initiateTest = async () => {
     await safe("testVerifyEmail", testVerifyEmail)();
     await safe("testVerifyPhoneGet", testVerifyPhoneGet)();
     await safe("testVerifyPhonePost", testVerifyPhonePost)();
+    // CWE-799: per-phone OTP issuance cooldown, rolling cap and temporary
+    // block, exercised against the real throttle table with a simulated clock.
+    await safe("runOtpIssuanceThrottleTests", runOtpIssuanceThrottleTests)();
 
     // ── Phase K: Previously untested endpoints (delete operations) ──────
     console.log("\n=======================================================");

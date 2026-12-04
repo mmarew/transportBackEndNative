@@ -140,6 +140,14 @@ to registered and unregistered identities alike, so a 429 pattern cannot be
 used to enumerate accounts. Run `npm run db:migrate` after upgrading to create
 the table on existing databases.
 
+The strict defaults do **not** depend on `NODE_ENV`: a production process that
+accidentally starts with `NODE_ENV=development` still gets the 60s cooldown and
+the 3/10-minute cap. Only an explicit dev sandbox (`USE_TEST_OTP` or
+`ENABLE_LOCAL_DEV_ORIGINS`) or `NODE_ENV=test` may use loose limits, and the
+production startup check refuses to boot with a relaxed `OTP_ISSUE_*`
+configuration. Every throttled request emits an `otp_issuance_throttled`
+security event; a window-cap block also raises a coalesced admin socket alert.
+
 **Rate Limit Headers:**
 
 ```

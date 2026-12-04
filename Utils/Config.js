@@ -17,6 +17,18 @@ const positiveNumber = (value, fallback, allowZero = false) => {
   return parsed;
 };
 
+// CWE-799: OTP issuance is a security control, so its defaults must not depend
+// on NODE_ENV. A production deployment that accidentally runs with
+// NODE_ENV=development (or an empty NODE_ENV) used to receive the relaxed dev
+// limits, which is exactly how a per-phone flood could slip through. Only an
+// explicitly-marked dev sandbox or the test runner may opt into loose limits;
+// every other environment gets the production-safe defaults below. The limits
+// can still be tuned with OTP_ISSUE_* env vars, but the fallback is strict.
+const relaxOtpIssuanceThrottle =
+  process.env.ENABLE_LOCAL_DEV_ORIGINS === "true" ||
+  process.env.USE_TEST_OTP === "true" ||
+  process.env.NODE_ENV === "test";
+
 const Config = {
   // Server & Environment
   PORT: process.env.PORT || 3000,
@@ -198,12 +210,14 @@ const Config = {
       (process.env.NODE_ENV === "production" ? 100 : 1000),
     // CWE-799: per-identity OTP ISSUANCE throttle. This is independent of the
     // per-IP cap above and is stored in a shared DB table so every PM2 instance
-    // counts the same bucket. Production defaults deliberately stop the
-    // reported 30-request/31-SMS flood after 3 requests; non-production keeps
-    // the cooldown at 0 so existing E2E login helpers are not broken.
+    // counts the same bucket. These defaults stop the reported
+    // 30-request/31-SMS flood after 3 requests. They are deliberately NOT tied
+    // to NODE_ENV: a misconfigured production process must still be strict.
+    // Only an explicit dev sandbox / test run relaxes them (see
+    // relaxOtpIssuanceThrottle above).
     OTP_ISSUE_COOLDOWN_SECONDS: positiveNumber(
       process.env.OTP_ISSUE_COOLDOWN_SECONDS,
-      process.env.NODE_ENV === "production" ? 60 : 0,
+      relaxOtpIssuanceThrottle ? 0 : 60,
       true,
     ),
     OTP_ISSUE_WINDOW_MINUTES: positiveNumber(
@@ -212,7 +226,7 @@ const Config = {
     ),
     OTP_ISSUE_MAX_PER_IDENTITY: positiveNumber(
       process.env.OTP_ISSUE_MAX_PER_IDENTITY,
-      process.env.NODE_ENV === "production" ? 3 : 1000,
+      relaxOtpIssuanceThrottle ? 1000 : 3,
     ),
     OTP_ISSUE_BLOCK_PENALTY_MINUTES: positiveNumber(
       process.env.OTP_ISSUE_BLOCK_PENALTY_MINUTES,

@@ -88,8 +88,10 @@ LOGIN_RATE_MAX_ATTEMPTS=20
 
 # CWE-799: per-identity OTP issuance throttle. Independent of the per-IP cap;
 # counters live in the shared OtpIssuanceThrottle table (run `npm run db:migrate`).
-# Production defaults: 60s cooldown, 3 requests per 10 minutes, then a 15-minute
-# temporary block. Non-production: no cooldown, 1000 per 10 minutes.
+# Defaults: 60s cooldown, 3 requests per 10 minutes, then a 15-minute temporary
+# block. They are NOT tied to NODE_ENV, so a mis-set NODE_ENV cannot disable
+# them. Only the dev sandbox / test runner may relax them; production refuses
+# to boot with a relaxed OTP_ISSUE_* configuration.
 OTP_ISSUE_COOLDOWN_SECONDS=60
 OTP_ISSUE_WINDOW_MINUTES=10
 OTP_ISSUE_MAX_PER_IDENTITY=3

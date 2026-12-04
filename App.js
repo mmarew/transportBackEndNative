@@ -72,6 +72,20 @@ const assertProductionSafety = () => {
     violations.push("EXTRA_ALLOWED_ORIGINS contains a dev/localhost origin");
   }
 
+  // CWE-799: production must never boot with the OTP issuance flood control
+  // relaxed. Defaults are already secure even when NODE_ENV is misconfigured,
+  // but an explicit OTP_ISSUE_* override could still reopen the finding.
+  const otpCooldownSeconds = Config.AUTH.OTP_ISSUE_COOLDOWN_SECONDS;
+  const otpMaxPerIdentity = Config.AUTH.OTP_ISSUE_MAX_PER_IDENTITY;
+  // eslint-disable-next-line no-magic-numbers -- minimum production cooldown / maximum production cap
+  if (otpCooldownSeconds < 30 || otpMaxPerIdentity > 10) {
+    violations.push(
+      `OTP issuance throttle is relaxed (cooldown=${otpCooldownSeconds}s, ` +
+        `max=${otpMaxPerIdentity}/window). Set OTP_ISSUE_COOLDOWN_SECONDS>=30 ` +
+        "and OTP_ISSUE_MAX_PER_IDENTITY<=10.",
+    );
+  }
+
   if (violations.length > 0) {
     const friendly = violations.join("\n  - ");
     logger.error(

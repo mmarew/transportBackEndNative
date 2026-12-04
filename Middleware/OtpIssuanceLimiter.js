@@ -22,6 +22,45 @@ const IDENTITY_HASH_LENGTH = 64;
 const MAX_DUPLICATE_RETRIES = 3;
 const DUPLICATE_ENTRY_ERRNO = 1062;
 
+// Alerting: a window-cap decision is the point where the limiter applies its
+// temporary block. Notify connected admins so a flood is visible in real time,
+// but coalesce alerts globally so a distributed attacker cannot turn the
+// notification channel into a second denial-of-service. The per-request
+// structured security event below is always emitted for monitoring/SIEM.
+const OTP_BLOCK_ALERT_COOLDOWN_MS = TIME.FIVE_MINUTES_MS;
+let lastOtpBlockAlertAt = 0;
+
+const notifyAdminsOfOtpBlock = (details) => {
+  const now = Date.now();
+  if (now - lastOtpBlockAlertAt < OTP_BLOCK_ALERT_COOLDOWN_MS) return;
+  lastOtpBlockAlertAt = now;
+
+  try {
+    // Lazy require to keep this middleware's startup path free of the
+    // Notification/socket dependency graph.
+    const {
+      sendSocketIONotificationToAdmin,
+    } = require("../Utils/Notifications");
+    Promise.resolve(
+      sendSocketIONotificationToAdmin({
+        message:
+          "Security alert: repeated OTP requests were temporarily blocked. " +
+          "Check the OTP issuance throttle security events.",
+        eventName: "otp_issuance_blocked",
+      }),
+    ).catch((error) => {
+      logger.error("Failed to alert admins about an OTP issuance block", {
+        error: error?.message,
+        reason: details?.reason,
+      });
+    });
+  } catch (error) {
+    logger.error("Failed to load the admin notification helper", {
+      error: error?.message,
+    });
+  }
+};
+
 const normalizeIdentity = (value) => {
   const trimmed = String(value || "").trim().toLowerCase();
   if (!trimmed) return "";
@@ -194,15 +233,19 @@ const otpIssuanceLimiter = async (req, res, next) => {
 
     res.setHeader("RateLimit-Remaining", "0");
     res.setHeader("Retry-After", String(decision.retryAfterSeconds));
-    logger.warn("OTP issuance throttled", {
-      type: "OTP_ISSUE_THROTTLED",
+    // Monitoring/SIEM event. Hash only: never log a phone number or email.
+    logger.application.securityEvent("otp_issuance_throttled", {
       reason: decision.reason,
-      // Hash only: never log a phone number or email address.
       identityHash: decision.identityHash,
+      retryAfterSeconds: decision.retryAfterSeconds,
+      limit,
       path: req.originalUrl,
       method: req.method,
       ip: req.ip,
     });
+    if (decision.reason === "window-cap") {
+      notifyAdminsOfOtpBlock({ reason: decision.reason });
+    }
     return res.status(HTTP_STATUS.TOO_MANY_REQUESTS).json({
       status: "error",
       error: GENERIC_THROTTLE_MESSAGE,
