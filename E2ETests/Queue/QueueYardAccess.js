@@ -596,7 +596,9 @@ const testQYA08GhostCheckout = async ({ org, orderUniqueId }) => {
     [409],
     "checkout with active linked job",
   );
-  if (!String(refused.data?.message || "").includes("active job")) {
+  // The global error handler serializes thrown AppErrors under `error`
+  // (some legacy controllers still answer with `message`); accept either.
+  if (!String(refused.data?.error || refused.data?.message || "").includes("active job")) {
     throw new Error(`real job holder checkout should 409 with a job message, got ${JSON.stringify(refused.data)}`);
   }
 

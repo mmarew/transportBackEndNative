@@ -134,16 +134,33 @@ const testRestoreUser = async () => {
     }
     report.pass("restoreUser: candidateDeleted");
 
-    // 3. The block is real: login must be refused while the account is deleted.
+    // 3. The block is real. Login itself is intentionally non-disclosing
+    // (CWE-204): a deleted account gets the same generic 200 as an unknown
+    // identity and no code is dispatched. The actual gate is OTP
+    // verification, so prove a deleted account cannot exchange a code for a
+    // token.
+    const deletedLogin = await loginAttempt(
+      candidate.phoneNumber,
+      candidate.roleId,
+    );
+    if (deletedLogin?.token) {
+      throw new Error("a deleted account received a token from the login request");
+    }
     try {
-      await loginAttempt(candidate.phoneNumber, candidate.roleId);
+      await axios.post(backendURL + AUTH_ENDPOINTS.VERIFY_USER_BY_OTP, {
+        phoneNumber: candidate.phoneNumber,
+        // The suite's fixed test OTP. Deleted accounts are rejected before the
+        // code is even compared, so this proves verification is blocked.
+        OTP: 101010,
+        roleId: candidate.roleId,
+      });
       report.fail(
         "restoreUser: blockIsReal",
-        new Error("login succeeded for a deleted account"),
+        new Error("OTP verification succeeded for a deleted account"),
       );
     } catch (blockedError) {
       const status = blockedError?.response?.status;
-      if (status === 403 || status === 404) {
+      if (status === 401 || status === 403 || status === 404) {
         report.guard("restoreUser: blockIsReal", status);
       } else {
         throw blockedError;
@@ -289,17 +306,40 @@ const testRestoreDeletedDriver = async () => {
 
   // Only undo a deletion this suite actually performed — never restore over a
   // live account, that would be a no-op 409 and hide a broken delete step.
-  try {
-    await loginAttempt(driver.phoneNumber, driver.roleId);
+  // Login is non-disclosing (CWE-204) so it can no longer tell us whether the
+  // account is deleted; read the admin directory instead. A soft-deleted
+  // account disappears from it (see restoreUser: candidateDeleted).
+  const liveDriver = await findUserByPhone(
+    adminToken,
+    driver.phoneNumber,
+    driver.roleId,
+  );
+  if (liveDriver && Number(liveDriver.isDeleted) !== 1) {
     return report.skip(
       "restoreDeletedDriver: blockedWhileDeleted",
       "driver account is not deleted — the delete step did not run",
     );
-  } catch (blockedError) {
-    const status = blockedError?.response?.status;
-    if (status !== 403 && status !== 404) throw blockedError;
-    report.guard("restoreDeletedDriver: blockedWhileDeleted", status);
   }
+
+  // The block must still be real: a deleted account cannot turn the fixed test
+  // OTP into a token.
+  let blockedStatus;
+  try {
+    await axios.post(backendURL + AUTH_ENDPOINTS.VERIFY_USER_BY_OTP, {
+      phoneNumber: driver.phoneNumber,
+      OTP: 101010,
+      roleId: driver.roleId,
+    });
+  } catch (blockedError) {
+    blockedStatus = blockedError?.response?.status;
+    if (blockedStatus !== 401 && blockedStatus !== 403 && blockedStatus !== 404) {
+      throw blockedError;
+    }
+  }
+  if (!blockedStatus) {
+    throw new Error("OTP verification succeeded while the driver was deleted");
+  }
+  report.guard("restoreDeletedDriver: blockedWhileDeleted", blockedStatus);
 
   const oldToken = driver.token || null;
 
