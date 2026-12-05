@@ -46,7 +46,7 @@ Technical profile:
 - Security: bcrypt/argon password hashing, JWT bearer auth with fail-closed
   production safety checks, OTP flows, CORS allow-list, CSRF origin checks for
   cookie sessions, request rate limiting (global + per-auth-route), scanner-bot
-  blocking, request validation (Joi), stack traces masked in production.
+  blocking, request validation (Joi), stack traces never returned to clients.
 - API surface: 208 distinct routes / 289 operations; 17 public endpoints
   (registration, login, OTP, health, payment webhook), all others JWT-protected.
 - Environments: production https://app.dynamicsroute.tech, staging

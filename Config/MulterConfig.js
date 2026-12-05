@@ -1,19 +1,40 @@
 const multer = require("multer");
 const path = require("path");
+const AppError = require("../Utils/AppError");
 
-// SECURITY: Restrict file types for INSA Ethiopia technical compliance
+// SECURITY: Restrict file types for INSA Ethiopia technical compliance.
+// Use exact extension/MIME allow-lists instead of a substring regex: the old
+// /jpeg|jpg|png|pdf|svg/ test accepted any MIME containing those characters.
+const ALLOWED_EXTENSIONS = new Set([".jpeg", ".jpg", ".png", ".pdf", ".svg"]);
+const ALLOWED_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/svg+xml",
+  "application/pdf",
+]);
+
 const fileFilter = (req, file, cb) => {
-  const allowedFileTypes = /jpeg|jpg|png|pdf|svg/;
-  const extname = allowedFileTypes.test(
-    path.extname(file.originalname).toLowerCase(),
+  const extname = ALLOWED_EXTENSIONS.has(
+    path.extname(file.originalname || "").toLowerCase(),
   );
-  // Verify MIMETYPE to prevent binary spoofing
-  const mimetype = allowedFileTypes.test(file.mimetype);
+  const mimetype = ALLOWED_MIME_TYPES.has(
+    String(file.mimetype || "").toLowerCase(),
+  );
 
   if (extname && mimetype) {
     cb(null, true);
   } else {
-    cb(new Error("Only JPEG, PNG, PDF, and SVG files are allowed!"), false);
+    // Reject as a client error (400), not a generic Error (which the global
+    // handler would classify as an internal 500). The message is intentionally
+    // generic — no paths, stack, or middleware names.
+    cb(
+      new AppError(
+        "Only JPEG, PNG, PDF, and SVG files are allowed.",
+        AppError.BAD_REQUEST,
+      ),
+      false,
+    );
   }
 };
 

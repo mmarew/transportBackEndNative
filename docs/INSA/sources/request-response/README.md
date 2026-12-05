@@ -39,8 +39,8 @@ examples use a seeded test account; the list example is a real first page of dat
   field, plus resource data (e.g. `{ "message": "...", "data": ... }`).
 - **Client/server errors:** HTTP `4xx/5xx` with
   `{ "status": "fail", "message": "...", "error": { "statusCode": ..., "status": "fail", "isOperational": true } }`.
-  Stack traces are included in development only; production responses never expose
-  internals for `5xx`.
+  Stack traces are never included in HTTP responses in any environment; full
+  details are kept in server-side logs for `5xx`.
 - Requests and responses are JSON (`Content-Type: application/json`) except
   multipart uploads.
 - List endpoints support paging (`page`, `limit`) and sorting (`sortBy`); the list

@@ -37,20 +37,15 @@ All thrown errors flow to `Middleware/GlobalErrorHandler.js` and are rendered as
 
 ```json
 {
-  "status": "fail",
-  "message": "Validation failed",
-  "error": {
-    "statusCode": 400,
-    "status": "fail",
-    "isOperational": true
-  },
-  "stack": "Error: ...\n    at ..."
+  "status": "error",
+  "error": "Validation failed"
 }
 ```
 
-- `stack` is sent **only in development**. In production, `5xx` responses are
-  masked to a generic message (details are logged server-side only); `4xx`
-  messages are preserved because they are actionable for clients.
+- HTTP responses never contain a `stack` or the raw error object in any
+  environment. `5xx` responses are masked to a generic message (details are
+  logged server-side only); `4xx` messages are preserved because they are
+  actionable for clients.
 - Status codes follow `Utils/Constants.js` `HTTP_STATUS`:
   `400` validation / bad request, `401` missing or invalid token,
   `403` forbidden, `404` not found, `409` conflict, `429` rate limited, `5xx` server.

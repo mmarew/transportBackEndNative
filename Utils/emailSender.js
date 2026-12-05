@@ -21,6 +21,21 @@ const sendEmail = async (to, subject, body, html = null) => {
     html = options.html;
   }
 
+  // DEV/TEST: when TEST_OTP_ENABLED is on (non-production, or an explicit
+  // USE_TEST_OTP=true) the fixed test OTP (101010) is already known, so do NOT
+  // deliver OTPs / verification emails to real users. Mirrors smsSender.js;
+  // production (TEST_OTP_ENABLED off) still sends real email.
+  if (Config.TEST_OTP_ENABLED) {
+    logger.info("[DEV] Email dispatch skipped (TEST_OTP_ENABLED)", {
+      to,
+      subject,
+    });
+    return {
+      status: "success",
+      message: "Email sent successfully (test mode, no email)",
+    };
+  }
+
   try {
     if (!to) {
       logger.warn("Attempted to send email without recipient address");

@@ -704,7 +704,7 @@
           <code>message</code> field plus resource data.</li>
         <li><strong>Error envelope:</strong>
           <code>{ status:"fail", message, error:{ statusCode, status, isOperational } }</code>
-          for 400/401/403/404/409/429/5xx; stack traces only in development.</li>
+          for 400/401/403/404/409/429/5xx; stack traces never appear in HTTP responses.</li>
         <li><strong>Pagination and sorting:</strong> <code>page</code>, <code>limit</code>,
           <code>sortBy</code>, <code>sortOrder</code>.</li>
         <li><strong>Validation:</strong> Joi schemas per route — all violations reported at

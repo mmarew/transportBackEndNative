@@ -149,8 +149,9 @@ commented out in source and must be network-restricted, `POST /api/admin/userRol
 - **Production safety checks (fail-closed)** — in `NODE_ENV=production` the
   server refuses to boot with development-only configuration (e.g. default
   secrets, debug routes) rather than starting insecurely.
-- **Stack masking** — production `5xx` responses never include stack traces;
-  everything is logged server-side with request ids for correlation.
+- **Stack masking** — HTTP responses never include stack traces in any
+  environment (`4xx` or `5xx`); everything is logged server-side with request
+  ids for correlation.
 - **Helmet**, **bot blocking**, **1 MB body limit**, **parameterized SQL**
   everywhere (`mysql2` prepared statements), **transactions** for multi-step
   writes (`Utils/DatabaseTransaction.js`).

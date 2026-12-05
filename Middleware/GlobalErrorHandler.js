@@ -1,7 +1,6 @@
 const AppError = require("../Utils/AppError");
 const ServerResponder = require("../Utils/ServerResponder");
 const logger = require("../Utils/logger");
-const Config = require("../Utils/Config");
 const { HTTP_STATUS, MONGO_ERROR } = require("../Utils/Constants");
 
 const handleCastErrorDB = (err) => {
@@ -28,19 +27,31 @@ const handleJWTError = () =>
 const handleJWTExpiredError = () =>
   new AppError("Your token has expired! Please log in again.", AppError.UNAUTHORIZED);
 
-const sendErrorDev = (err, req, res) => {
-  // Log error in development
-  logger.application.apiError(err, req);
-
-  res.status(err.statusCode).json({
-    status: err.status,
-    message: err.message,
-    error: err,
-    stack: err.stack,
-  });
+// Multer raises plain MulterError instances for upload limits (size, field
+// count, unexpected field, ...). They are client mistakes, not server faults.
+const MULTER_ERROR_MESSAGES = {
+  LIMIT_FILE_SIZE: "File is too large. Maximum allowed size is 10 MB.",
+  LIMIT_FILE_COUNT: "Too many files uploaded.",
+  LIMIT_UNEXPECTED_FILE: "Unexpected file field.",
+  LIMIT_FIELD_KEY: "Upload field name is too long.",
+  LIMIT_FIELD_VALUE: "Upload field value is too long.",
+  LIMIT_FIELD_COUNT: "Too many upload fields.",
+  LIMIT_PART_COUNT: "Too many upload parts.",
 };
 
-const sendErrorProd = (err, req, res) => {
+const handleMulterError = (err) =>
+  new AppError(
+    MULTER_ERROR_MESSAGES[err.code] || "Invalid file upload.",
+    AppError.BAD_REQUEST,
+  );
+
+// Errors are always logged server-side with the full stack, but the HTTP
+// response never includes a stack trace or the raw error object. The previous
+// development branch returned err.stack (and the entire error), which is what
+// exposed /app/Config/MulterConfig.js and Multer/Busboy internals to reviewers
+// on the account host. Responses now have the production shape in every
+// environment; local debugging still has full stacks in logs/error.log.
+const sendError = (err, req, res) => {
   // Log all errors server-side for debugging (4xx and 5xx) into the same
   // log so E2E-to-backend correlation is complete. 4xx = client mistakes
   // (expected), 5xx = server faults — only 5xx hits the error log.
@@ -102,31 +113,30 @@ module.exports = (err, req, res, next) => {
   err.status = err.status || "error";
   res.locals.apiErrorLogged = true;
 
-  if (Config.NODE_ENV === "development") {
-    sendErrorDev(err, req, res);
-  } else {
-    // Create a copy of the error to avoid mutating the original error
-    let error = { ...err };
-    error.message = err.message;
-    error.name = err.name;
+  // Create a copy of the error to avoid mutating the original error
+  let error = { ...err };
+  error.message = err.message;
+  error.name = err.name;
 
-    // Handle specific error types
-    if (error.name === "CastError") {
-      error = handleCastErrorDB(error);
-    }
-    if (error.code === MONGO_ERROR.DUPLICATE_KEY) {
-      error = handleDuplicateFieldsDB(error);
-    }
-    if (error.name === "ValidationError") {
-      error = handleValidationErrorDB(error);
-    }
-    if (error.name === "JsonWebTokenError") {
-      error = handleJWTError();
-    }
-    if (error.name === "TokenExpiredError") {
-      error = handleJWTExpiredError();
-    }
-
-    sendErrorProd(error, req, res);
+  // Handle specific error types
+  if (error.name === "CastError") {
+    error = handleCastErrorDB(error);
   }
+  if (error.code === MONGO_ERROR.DUPLICATE_KEY) {
+    error = handleDuplicateFieldsDB(error);
+  }
+  if (error.name === "ValidationError") {
+    error = handleValidationErrorDB(error);
+  }
+  if (error.name === "JsonWebTokenError") {
+    error = handleJWTError();
+  }
+  if (error.name === "TokenExpiredError") {
+    error = handleJWTExpiredError();
+  }
+  if (error.name === "MulterError") {
+    error = handleMulterError(error);
+  }
+
+  sendError(error, req, res);
 };

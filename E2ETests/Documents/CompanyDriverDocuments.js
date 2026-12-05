@@ -212,6 +212,21 @@ const buildDocumentForm = (documentType) => {
   return form;
 };
 
+// Mirrors the INSA CWE-209 probe: a .php file sent with an image/svg+xml MIME.
+const buildUnsupportedFileForm = (documentType) => {
+  const form = new FormData();
+  const field = "driversLicense";
+  const fileBuffer = fs.readFileSync(path.join(__dirname, "../dummy.png"));
+
+  form.append(
+    field,
+    new Blob([fileBuffer], { type: "image/svg+xml" }),
+    "xss.php",
+  );
+  form.append(`${field}TypeId`, documentType.documentTypeId);
+  return form;
+};
+
 const authorizeRequest = (roleId, userUniqueId, targetUniqueId) =>
   new Promise((resolve) => {
     authorizeDocumentAccess()(
@@ -321,6 +336,43 @@ const runCompanyDriverDocumentUploadTests = async () => {
     throw new Error("CD-07 dispatcher was not blocked for an unrelated user");
   }
   report.guard("CD-07 dispatcher cannot manage an unrelated user", 403);
+
+  // CWE-209: unsupported uploads must be a clean 400. The response must not
+  // contain a stack trace, the raw error object, or internals such as
+  // /app/Config/MulterConfig.js, multer/lib/make-middleware.js, or busboy.
+  const unsupported = await expectGuardRejection({
+    label: "CD-08 unsupported file type returns 400 without disclosing internals",
+    allowed: [400],
+    urlIncludes: `${USER_ATTACH_PATH}/${driverUniqueId}`,
+    run: () =>
+      axios.post(
+        `${backendURL}${USER_ATTACH_PATH}/${driverUniqueId}`,
+        buildUnsupportedFileForm(documentType),
+        authConfig(companyAdminToken()),
+      ),
+  });
+  const unsupportedBody = unsupported.data || {};
+  const serializedBody = JSON.stringify(unsupportedBody);
+  const leakedMarkers = [
+    "stack",
+    "/app/",
+    "MulterConfig",
+    "make-middleware",
+    "busboy",
+    "node_modules",
+    "fileFilter",
+  ].filter((marker) => serializedBody.includes(marker));
+  if (leakedMarkers.length) {
+    throw new Error(
+      `CD-08 upload rejection leaked internals: ${leakedMarkers.join(", ")}`,
+    );
+  }
+  if (typeof unsupportedBody.error !== "string") {
+    throw new Error(
+      "CD-08 upload rejection must return a plain error string",
+    );
+  }
+  report.pass("CD-08 upload rejection contains no stack or internal paths");
 
   console.log("── Company Admin Uploads a Driver Document complete ──\n");
 };

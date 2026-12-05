@@ -566,7 +566,7 @@ docs/              product and API documentation (this package)</pre>
         <thead><tr><th style="width: 30%">Component</th><th>Design</th></tr></thead>
         <tbody>
           <tr><td><code>ServerResponder</code></td><td>Single success renderer; derives the HTTP status from message/status fields when the caller does not pass one explicitly.</td></tr>
-          <tr><td><code>AppError</code> + <code>globalErrorHandler</code></td><td>Operational errors with HTTP codes; development sends the full error and stack, production masks 5xx and logs everything with request ids.</td></tr>
+          <tr><td><code>AppError</code> + <code>globalErrorHandler</code></td><td>Operational errors with HTTP codes; HTTP responses never include the raw error or a stack trace in any environment. 4xx messages are preserved, 5xx is masked, and full details are logged with request ids.</td></tr>
           <tr><td><code>Validator(schema, source)</code></td><td>Joi middleware for body/query/params; reports all violations at once, strips unknown keys, guards empty POST bodies.</td></tr>
           <tr><td><code>ListOfSeedData</code></td><td>Authoritative code-side seed: 20 journey statuses and their class sets (active/terminal/supporting/inactive), 12 roles, cancellation reasons, message catalog.</td></tr>
           <tr><td>History service</td><td><code>insertHistoryRecord</code> invoked before mutations; paired <code>*History</code> tables receive who/when/change-type rows.</td></tr>

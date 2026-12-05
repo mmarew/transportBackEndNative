@@ -22,8 +22,8 @@ API v1.0.0** (Node.js 20+ / Express 5 / MySQL / Redis / Socket.IO).
 - Auth: `Authorization: Bearer <JWT>` (24h lifetime) on all but 17 public
   endpoints.
 - Envelope: success `{ message, ... }`; error
-  `{ status: "fail", message, error: { statusCode, status, isOperational } }`
-  with `stack` only in development.
+  `{ status: "fail", message, error: { statusCode, status, isOperational } }`,
+  never with a stack trace or raw error object.
 - Core domain: shipper requests moving through a 20-step journey status machine,
   individual driver bidding and company-target batch dispatch, driver dispatch
   queue, fleet/company management, SantimPay deposits and commissions.

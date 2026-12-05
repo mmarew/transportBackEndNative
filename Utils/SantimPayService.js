@@ -50,7 +50,8 @@ const formatPhoneNumberForSantim = (phoneNumber) => {
  */
 function signES256(payload, privateKey) {
   // SantimPay requires the payload to be a stringified JSON object before signing
-  const stringifiedPayload = typeof payload === "string" ? payload : JSON.stringify(payload);
+  const stringifiedPayload =
+    typeof payload === "string" ? payload : JSON.stringify(payload);
   return jwt.sign(stringifiedPayload, privateKey, { algorithm: "ES256" });
 }
 
@@ -79,7 +80,9 @@ function getSantimPayClient() {
       format: "pem",
     });
   } catch (err) {
-    logger.error("Failed to derive public key from SantimPay private key", { error: err.message });
+    logger.error("Failed to derive public key from SantimPay private key", {
+      error: err.message,
+    });
   }
 
   return {
@@ -117,7 +120,12 @@ function generateSignedTokenForGetTransaction(id, client) {
 }
 
 // this is generate the payment url
-async function generatePaymentUrl(id, amount, paymentReason, phoneNumber = "") {
+async function generatePaymentUrl({
+  id,
+  amount,
+  paymentReason,
+  phoneNumber = "",
+}) {
   try {
     const client = getSantimPayClient();
     const successRedirectUrl = Config.SANTIMPAY.SUCCESS_REDIRECT_URL;
@@ -136,21 +144,19 @@ async function generatePaymentUrl(id, amount, paymentReason, phoneNumber = "") {
       );
     }
     logger.debug("@client above token ", client);
-    let token=null;
+    let token = null;
     try {
       token = generateSignedTokenForInitiatePayment(
         amount,
         paymentReason,
         client,
       );
-
     } catch (error) {
       logger.error("@Error generating token", {
         message: error.message,
         response: error?.response?.data,
         code: error.code,
       });
-  
     }
     logger.debug("Generated Token:", token, "@client", client);
     const payload = {
@@ -173,19 +179,16 @@ async function generatePaymentUrl(id, amount, paymentReason, phoneNumber = "") {
     }
 
     try {
-
       const response = await axios.post(
         `${client.baseUrl}/initiate-payment`,
         payload,
       );
-
 
       if (response.status === HTTP_STATUS.OK && response.data.url) {
         return response.data.url;
       } else {
         throw new Error("Failed to initiate payment: Invalid response");
       }
-  
     } catch (error) {
       logger.debug("@payload", payload);
       logger.error("@Error generating payment url /initiate-payment", {
@@ -197,7 +200,6 @@ async function generatePaymentUrl(id, amount, paymentReason, phoneNumber = "") {
         throw error?.response?.data;
       }
       throw error;
-  
     }
   } catch (error) {
     logger.error("@Error generating payment url", {
@@ -254,20 +256,25 @@ function verifyWebhookToken(token, body) {
     }
 
     // Verify signature using the derived public key
-    const decoded = jwt.verify(token, client.publicKey, { algorithms: ["ES256"] });
+    const decoded = jwt.verify(token, client.publicKey, {
+      algorithms: ["ES256"],
+    });
 
     // Ensure the payload matches the body (anti-forgery)
     // SantimPay token payload mirrors the body fields
     const payload = typeof decoded === "string" ? JSON.parse(decoded) : decoded;
-    
+
     // Check critical fields match
-    const matches = 
+    const matches =
       payload.txnId === body.txnId &&
       parseFloat(payload.amount) === parseFloat(body.amount) &&
       payload.status === body.Status;
 
     if (!matches) {
-      logger.warn("Webhook token payload does not match body", { payload, body });
+      logger.warn("Webhook token payload does not match body", {
+        payload,
+        body,
+      });
     }
 
     return matches;
