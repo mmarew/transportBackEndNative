@@ -1,11 +1,13 @@
 const Joi = require("joi");
 const { usersRoles, USER_STATUS } = require("../Utils/ListOfSeedData");
 const { DOMAIN, PAGINATION } = require("../Utils/Constants");
+const {
+  strictPhoneSchema,
+  phoneSearchSchema,
+} = require("./Phone.schema");
 
 // Helper schemas
-const phoneNumberSchema = Joi.string()
-  .pattern(/^\+?[0-9\s-]{10,20}$/)
-  .messages({ "string.pattern.base": "Invalid phone number format" });
+const phoneNumberSchema = strictPhoneSchema("phoneNumber");
 const emailSchema = Joi.string().email().allow("", null).optional();
 const numericOtpMin = Number(`1${"0".repeat(DOMAIN.OTP_LENGTH - 1)}`);
 const numericOtpMax = Number("9".repeat(DOMAIN.OTP_LENGTH));
@@ -156,7 +158,7 @@ exports.getUserFilter = Joi.object({
   limit: Joi.number().integer().min(1).max(PAGINATION.MAX_PAGE_SIZE).default(PAGINATION.DEFAULT_PAGE_SIZE),
   search: Joi.string().optional().allow(""),
   userUniqueId: Joi.string().optional(),
-  phoneNumber: Joi.string().optional(),
+  phoneNumber: phoneSearchSchema("phoneNumber"),
   email: Joi.string().optional(),
   fullName: Joi.string().optional(),
   roleId: Joi.number()

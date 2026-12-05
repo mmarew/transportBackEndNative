@@ -1,6 +1,10 @@
 const Joi = require("joi");
 const { DOMAIN, PAGINATION } = require("../Utils/Constants");
 const { uuidSchema } = require("../Middleware/Validator");
+const {
+  optionalStrictPhoneSchema,
+  phoneSearchSchema,
+} = require("./Phone.schema");
 
 // Nested location schema expected by createNewShipperRequest
 const locationSchema = Joi.object({
@@ -21,7 +25,7 @@ exports.createShipperRequest = Joi.object({
   shippingCost: Joi.number().required(),
   shippableItemQtyInQuintal: Joi.number().required(),
   shippableItemName: Joi.string().required(),
-  shipperPhoneNumber: Joi.string().optional(), // required for admin/queue-org-admin when creating request on behalf of a shipper
+  shipperPhoneNumber: optionalStrictPhoneSchema("shipperPhoneNumber"), // required for admin/queue-org-admin when creating request on behalf of a shipper
   // requestType: Joi.string().valid("PASSENGER", "CARGO").optional(),
 
   // Request mode:
@@ -232,7 +236,7 @@ const routePointSchema = {
 exports.getAllActiveRequestsQuery = Joi.object({
   userUniqueId: uuidSchema.optional(),
   email: Joi.string().optional(),
-  phoneNumber: Joi.string().optional(),
+  phoneNumber: phoneSearchSchema("phoneNumber"),
   fullName: Joi.string().optional(),
   vehicleTypeUniqueId: uuidSchema.optional(),
   journeyStatusId: Joi.number().integer().optional(),

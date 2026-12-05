@@ -3,6 +3,7 @@
 const Joi = require("joi");
 const { PAGINATION, DOMAIN } = require("../Utils/Constants");
 const { uuidSchema } = require("../Middleware/Validator");
+const { phoneSearchSchema } = require("./Phone.schema");
 
 /**
  * GET /api/queue/driverDirectory
@@ -17,10 +18,7 @@ const { uuidSchema } = require("../Middleware/Validator");
  */
 exports.driverDirectoryQuery = Joi.object({
   queueOrganizationUniqueId: uuidSchema.required(),
-  phone: Joi.string()
-    .max(DOMAIN.MAX_PHONE_LENGTH)
-    .optional()
-    .allow("", null),
+  phone: phoneSearchSchema("phone"),
   name: Joi.string().max(DOMAIN.MAX_NAME_LENGTH).optional().allow("", null),
   vehicleTypeUniqueId: uuidSchema.optional().allow("", null),
   page: Joi.number().integer().min(1).default(1).optional(),

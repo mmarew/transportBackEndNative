@@ -2,11 +2,14 @@
 const Joi = require("joi");
 const { DOMAIN, PAGINATION } = require("../Utils/Constants");
 const { uuidSchema } = require("../Middleware/Validator");
+const {
+  optionalStrictPhoneSchema,
+} = require("./Phone.schema");
 
 exports.createCompany = Joi.object({
   companyName: Joi.string().max(DOMAIN.MAX_VARCHAR_LENGTH).required(),
   companyRegistrationNumber: Joi.string().max(DOMAIN.MAX_NAME_LENGTH).optional().allow("", null),
-  companyPhone: Joi.string().max(DOMAIN.MAX_PHONE_LENGTH).optional().allow("", null),
+  companyPhone: optionalStrictPhoneSchema("companyPhone"),
   companyEmail: Joi.string().email().max(DOMAIN.MAX_VARCHAR_LENGTH).optional().allow("", null),
   companyAddress: Joi.string().max(DOMAIN.MAX_COMMENT_LENGTH).optional().allow("", null),
   // Required by the service when the creator is an admin/superAdmin (no role context here).
@@ -16,7 +19,7 @@ exports.createCompany = Joi.object({
 exports.updateCompany = Joi.object({
   companyName: Joi.string().max(DOMAIN.MAX_VARCHAR_LENGTH).optional(),
   companyRegistrationNumber: Joi.string().max(DOMAIN.MAX_NAME_LENGTH).optional().allow("", null),
-  companyPhone: Joi.string().max(DOMAIN.MAX_PHONE_LENGTH).optional().allow("", null),
+  companyPhone: optionalStrictPhoneSchema("companyPhone"),
   companyEmail: Joi.string().email().max(DOMAIN.MAX_VARCHAR_LENGTH).optional().allow("", null),
   companyAddress: Joi.string().max(DOMAIN.MAX_COMMENT_LENGTH).optional().allow("", null),
 }).unknown(true);

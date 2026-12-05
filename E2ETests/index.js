@@ -92,6 +92,7 @@ const { ensureCoreUsers } = require("./Auth/bootstrap");
 const {
   runOtpIssuanceThrottleTests,
 } = require("./Auth/OtpIssuanceThrottle");
+const { runPhoneValidationTests } = require("./Security/PhoneValidation");
 const { runQueueTests } = require("./Queue");
 const {
   runVehicleRegistrationTargetTests,
@@ -195,6 +196,8 @@ const initiateTest = async () => {
     console.log(
       `✅ Driver is ACTIVE (status ${USER_STATUS.ACTIVE}) after document approval\n`,
     );
+
+    await safe("runPhoneValidationTests", runPhoneValidationTests)();
 
     // ── Document Endpoint Tests ────────────────────────────────────────────────
     const runDocumentTests = async () => {

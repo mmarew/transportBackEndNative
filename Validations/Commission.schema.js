@@ -1,6 +1,7 @@
 const Joi = require("joi");
 const { DOMAIN, PAGINATION } = require("../Utils/Constants");
 const { uuidSchema } = require("../Middleware/Validator");
+const { phoneSearchSchema } = require("./Phone.schema");
 
 exports.createCommission = Joi.object({
   journeyDecisionUniqueId: uuidSchema.messages({
@@ -55,11 +56,11 @@ exports.getAllCommissions = Joi.object({
   journeyDecisionUniqueId: uuidSchema.optional(),
   commissionRateUniqueId: uuidSchema.optional(),
   driverName: Joi.string().max(DOMAIN.MAX_NAME_LENGTH),
-  driverPhone: Joi.string().max(DOMAIN.MAX_PHONE_LENGTH),
+  driverPhone: phoneSearchSchema("driverPhone"),
   driverEmail: Joi.string().email().max(DOMAIN.MAX_NAME_LENGTH),
   driverUniqueId: uuidSchema.optional(),
   shipperName: Joi.string().max(DOMAIN.MAX_NAME_LENGTH),
-  shipperPhone: Joi.string().max(DOMAIN.MAX_PHONE_LENGTH),
+  shipperPhone: phoneSearchSchema("shipperPhone"),
   shipperEmail: Joi.string().email().max(DOMAIN.MAX_NAME_LENGTH),
   shipperUniqueId: uuidSchema.optional(),
   commissionStatusUniqueId: uuidSchema.optional(),

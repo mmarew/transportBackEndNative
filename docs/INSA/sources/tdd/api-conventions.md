@@ -62,6 +62,14 @@ All thrown errors flow to `Middleware/GlobalErrorHandler.js` and are rendered as
   `400 Request body cannot be empty for POST requests to <path>`.
 - Validation failures return `400` with an optional structured payload:
   `{ message, code: "VALIDATION_ERROR", details: [{ field, message }] }`.
+- Phone inputs share one contract (`Validations/Phone.schema.js`): 9–15 digits,
+  an optional leading `+` country code, and spaces or hyphens as the only
+  separators. It applies to values that are written, stored, or used as an
+  identity. Read-only search filters use the looser `phoneSearchSchema` so
+  partial numbers such as `0912` still work, while letters and control
+  characters are rejected. Direct service callers that bypass Joi re-check with
+  `assertValidPhoneNumber()` (`Utils/PhoneNumber.js`); invalid values return
+  `400` and are never persisted.
 
 ## 5. Pagination and sorting
 

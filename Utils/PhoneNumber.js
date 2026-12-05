@@ -1,5 +1,8 @@
 "use strict";
 
+const { DOMAIN } = require("./Constants");
+const AppError = require("./AppError");
+
 // Ethiopian phone-number canonicalization.
 //
 // The Users.phoneNumber column is UNIQUE but has historically been written in
@@ -12,6 +15,45 @@
 const stripNonDigits = (value) => String(value || "").replace(/\D/g, "");
 
 const trim = (value) => String(value || "").trim();
+
+// CWE-20: one shared phone-input contract for every write path. A valid value
+// has 9-15 digits, an optional leading + country code, and only literal spaces
+// or hyphens as separators. \s is deliberately avoided because it also accepts
+// tabs/newlines; those should never enter a phone identity column.
+const MIN_PHONE_DIGITS = DOMAIN.PHONE_NUMBER_LENGTH; // 9
+const MAX_PHONE_DIGITS = 15; // E.164 maximum
+const PHONE_INPUT_PATTERN = /^\+?[0-9][0-9 -]*[0-9]$/;
+
+const phoneValidationMessage = (fieldName = "phoneNumber") =>
+  `${fieldName} must be a valid phone number with 9-15 digits, an optional + country code, and only spaces or hyphens as separators`;
+
+/**
+ * True when the value is a phone-shaped string that can safely be stored as an
+ * identity/contact number. This is a format gate, not a reachability check.
+ */
+const isValidPhoneNumber = (phone) => {
+  const value = trim(phone);
+  if (!value) return false;
+  if (!PHONE_INPUT_PATTERN.test(value)) return false;
+  const digits = stripNonDigits(value);
+  return digits.length >= MIN_PHONE_DIGITS && digits.length <= MAX_PHONE_DIGITS;
+};
+
+/**
+ * Service-boundary guard for callers that do not pass through a Joi validator
+ * (for example take-from-street, queue shopper resolution, or on-behalf user
+ * creation). Returns the trimmed value so callers can persist it consistently.
+ */
+const assertValidPhoneNumber = (phone, fieldName = "phoneNumber") => {
+  const value = trim(phone);
+  if (!isValidPhoneNumber(value)) {
+    throw new AppError(
+      phoneValidationMessage(fieldName),
+      AppError.BAD_REQUEST,
+    );
+  }
+  return value;
+};
 
 /**
  * Extract the national (9-digit) mobile number from any common local form,
@@ -102,4 +144,9 @@ module.exports = {
   nationalDigits,
   nationalDigitsMatch,
   areSamePhone,
+  isValidPhoneNumber,
+  assertValidPhoneNumber,
+  phoneValidationMessage,
+  MIN_PHONE_DIGITS,
+  MAX_PHONE_DIGITS,
 };

@@ -4,6 +4,7 @@ const { v4: uuidv4 } = require("uuid");
 const { currentDate } = require("../../Utils/CurrentDate");
 const { DOMAIN } = require("../../Utils/Constants");
 const AppError = require("../../Utils/AppError");
+const { assertValidPhoneNumber } = require("../../Utils/PhoneNumber");
 const { updateData } = require("../../CRUD/Update/Data.update");
 const { createData } = require("../../CRUD/Create/CreateData");
 const {
@@ -189,10 +190,11 @@ const validateCheckinDistance = async (executor, org, driverLat, driverLng) => {
  * Uses requestedFrom "street" so handleExistingUser skips OTP generation.
  */
 const resolveShipperUserByPhone = async (phoneNumber, createdBy) => {
-  const cleanPhone = String(phoneNumber).trim().replace(/\s/g, "");
+  const cleanPhone = String(phoneNumber || "").trim().replace(/\s/g, "");
   if (!cleanPhone) {
     throw new AppError("Shipper phone number is invalid", AppError.BAD_REQUEST);
   }
+  assertValidPhoneNumber(phoneNumber, "shipperPhoneNumber");
   const result = await createUser({
     phoneNumber: cleanPhone,
     fullName: null,

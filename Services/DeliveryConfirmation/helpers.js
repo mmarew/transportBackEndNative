@@ -6,6 +6,10 @@ const AppError = require("../../Utils/AppError");
 const { getPlaceholderEmail } = require("../../Utils/GetPlaceholderEmail");
 const { getData } = require("../../CRUD/Read/ReadData");
 const { usersRoles } = require("../../Utils/ListOfSeedData");
+const {
+  assertValidPhoneNumber,
+  normalizePhoneNumber,
+} = require("../../Utils/PhoneNumber");
 
 const DELIVERY_CONFIRMATION_STATUSES = ["PENDING", "CONFIRMED", "DISPUTED"];
 const DELIVERY_CONFIRMATION_CONDITIONS = ["GOOD", "DAMAGED", "PARTIAL"];
@@ -27,13 +31,19 @@ const ensureReceiverUser = async (
   { fullName, phoneNumber, email, createdBy },
   executor,
 ) => {
-  const cleanPhone = String(phoneNumber || "").trim().replace(/\s/g, "");
-  if (!cleanPhone) {
+  if (!String(phoneNumber || "").trim()) {
     throw new AppError(
       "Receiver phone number is required",
       AppError.BAD_REQUEST,
     );
   }
+
+  // Canonicalize before lookup/insert so a receiver typed as "+251 91 234
+  // 5678" or "+251-91-234-5678" cannot create a second identity row for an
+  // already-registered +251912345678.
+  const cleanPhone = normalizePhoneNumber(
+    assertValidPhoneNumber(phoneNumber, "receiverPhoneNumber"),
+  );
 
   const existing = await getData({
     tableName: "Users",

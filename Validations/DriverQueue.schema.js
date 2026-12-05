@@ -2,6 +2,9 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
 const { DOMAIN } = require("../Utils/Constants");
+const {
+  optionalStrictPhoneSchema,
+} = require("./Phone.schema");
 
 /**
  * Schema for POST /api/queue/driver/checkin.
@@ -16,7 +19,7 @@ exports.checkin = Joi.object({
   vehicleDriverUniqueId: uuidSchema.required(),
   latitude: Joi.number().min(DOMAIN.LATITUDE_MIN).max(DOMAIN.LATITUDE_MAX).optional().allow(null),
   longitude: Joi.number().min(DOMAIN.LONGITUDE_MIN).max(DOMAIN.LONGITUDE_MAX).optional().allow(null),
-  shipperPhoneNumber: Joi.string().min(8).max(20).optional().allow("", null),
+  shipperPhoneNumber: optionalStrictPhoneSchema("shipperPhoneNumber"),
 });
 
 exports.myPositionQuery = Joi.object({
@@ -40,8 +43,8 @@ exports.overrideBody = Joi.object({
 exports.manualCheckin = Joi.object({
   queueOrganizationUniqueId: uuidSchema.required(),
   vehicleDriverUniqueId: uuidSchema.optional(),
-  driverPhoneNumber: Joi.string().min(8).max(20).optional(),
-  shipperPhoneNumber: Joi.string().min(8).max(20).optional().allow("", null),
+  driverPhoneNumber: optionalStrictPhoneSchema("driverPhoneNumber"),
+  shipperPhoneNumber: optionalStrictPhoneSchema("shipperPhoneNumber"),
 }).oxor("vehicleDriverUniqueId", "driverPhoneNumber");
 
 exports.checkout = Joi.object({
@@ -52,6 +55,6 @@ exports.dispatchBody = Joi.object({
   queueOrganizationUniqueId: uuidSchema.required(),
   vehicleTypeUniqueId: uuidSchema.optional(),
   queueUniqueId: uuidSchema.optional(),
-  driverPhoneNumber: Joi.string().min(8).max(20).optional(),
+  driverPhoneNumber: optionalStrictPhoneSchema("driverPhoneNumber"),
   shipperRequestUniqueId: uuidSchema.optional(),
 });

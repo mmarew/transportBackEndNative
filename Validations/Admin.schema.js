@@ -1,11 +1,12 @@
 const Joi = require("joi");
 const { PAGINATION } = require("../Utils/Constants");
+const { phoneSearchSchema } = require("./Phone.schema");
 
 exports.adminDriverParams = Joi.object({
   search: Joi.string().allow("").optional(),
   name: Joi.string().allow("").optional(),
   vehicleType: Joi.string().allow("").optional(),
-  phone: Joi.string().allow("").optional(),
+  phone: phoneSearchSchema("phone"),
   email: Joi.string().allow("").optional(),
   journeyStatus: Joi.alternatives().try(
     Joi.number().integer(),

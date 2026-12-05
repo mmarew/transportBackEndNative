@@ -1,6 +1,7 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
 const { PAGINATION } = require("../Utils/Constants");
+const { phoneSearchSchema } = require("./Phone.schema");
 
 exports.createJourney = Joi.object({
   // Add required fields based on Logic (often created via request acceptance, but if manual:)
@@ -29,7 +30,7 @@ exports.getJourneysQuery = Joi.object({
   roleId: Joi.number().integer().optional(),
   
   fullName: Joi.string().optional(),
-  phone: Joi.string().optional(),
+  phone: phoneSearchSchema("phone"),
   email: Joi.string().optional(),
   search: Joi.string().optional(),
   
@@ -43,7 +44,7 @@ exports.completedJourneyCountsQuery = Joi.object({
   ownerUserUniqueId: Joi.string().optional(),
   roleId: Joi.number().integer().optional(),
   fullName: Joi.string().optional(),
-  phone: Joi.string().optional(),
+  phone: phoneSearchSchema("phone"),
   email: Joi.string().optional(),
   search: Joi.string().optional(),
 }).unknown(true);
@@ -68,7 +69,7 @@ exports.getOngoingJourneyQuery = Joi.object({
   limit: Joi.number().integer().min(1).max(PAGINATION.MAX_PAGE_SIZE).default(PAGINATION.DEFAULT_PAGE_SIZE),
   // Additional filters that might be passed
   fullName: Joi.string().optional(),
-  phone: Joi.string().optional(),
+  phone: phoneSearchSchema("phone"),
   email: Joi.string().optional(),
   search: Joi.string().optional(),
 }).unknown(true);

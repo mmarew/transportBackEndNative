@@ -1,6 +1,9 @@
 const Joi = require("joi");
 const { DOMAIN, PAGINATION } = require("../Utils/Constants");
 const { uuidSchema } = require("../Middleware/Validator");
+const {
+  optionalStrictPhoneSchema,
+} = require("./Phone.schema");
 
 const deliveryConfirmationStatus = Joi.string().valid(
   "PENDING",
@@ -13,9 +16,9 @@ const deliveryConfirmationCondition = Joi.string().valid(
   "PARTIAL",
 );
 
-const receiverPhoneNumberSchema = Joi.string()
-  .pattern(/^\+?[0-9\s-]{10,20}$/)
-  .messages({ "string.pattern.base": "Invalid receiver phone number format" });
+const receiverPhoneNumberSchema = optionalStrictPhoneSchema(
+  "receiverPhoneNumber",
+);
 
 // Multipart forms send every text field as a string, so numeric fields must
 // also accept empty strings (absent optional values arrive as "").
@@ -35,7 +38,7 @@ exports.createDeliveryConfirmation = Joi.object({
   // Either reference an existing user OR provide receiver phone + full name
   // (phone is the primary identity — the user is created on the fly if missing).
   receiverUserUniqueId: uuidSchema.optional().allow("", null),
-  receiverPhoneNumber: receiverPhoneNumberSchema.optional().allow(""),
+  receiverPhoneNumber: receiverPhoneNumberSchema,
   receiverFullName: Joi.string().max(100).optional().allow("", null),
   receiverEmail: Joi.string().email().optional().allow("", null),
   deliveredQuantity: optionalNumber.min(0),

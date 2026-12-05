@@ -1,6 +1,10 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
 const { DOMAIN } = require("../Utils/Constants");
+const {
+  strictPhoneSchema,
+  optionalStrictPhoneSchema,
+} = require("./Phone.schema");
 
 // Driver request expects a nested currentLocation, not flat originLatitude/originLongitude.
 // description is optional: the app reverse-geocodes when it can, but a raw GPS fix
@@ -22,7 +26,9 @@ exports.createRequest = Joi.object({
 }).unknown(true);
 
 exports.takeFromStreet = Joi.object({
-  // fields
+  // The service passes this to createUser(), so it must be a real phone value
+  // even though the rest of the street-pickup payload remains extensible.
+  phoneNumber: strictPhoneSchema("phoneNumber").required(),
 }).unknown(true);
 
 exports.requestIdParams = Joi.object({
@@ -105,7 +111,7 @@ exports.sendUpdatedLocation = Joi.object({
       "number.min": "longitude must be between -180 and 180",
       "number.max": "longitude must be between -180 and 180",
     }),
-  shipperPhone: Joi.string().optional(), // Optional - will be fetched from journey data if not provided
+  shipperPhone: optionalStrictPhoneSchema("shipperPhone"), // Optional - will be fetched from journey data if not provided
   additionalData: Joi.object().optional(), // Any additional data to include in notification
 }).unknown(false);
 

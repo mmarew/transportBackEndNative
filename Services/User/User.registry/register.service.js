@@ -14,6 +14,7 @@ const {
   normalizePhoneNumber,
   phoneNumberVariants,
   areSamePhone,
+  assertValidPhoneNumber,
 } = require("../../../Utils/PhoneNumber");
 const { sendRegistrationAlert } = require("../../../Utils/TelegramNotifier");
 const { ensureCredentialForUser } = require("./credentials.service");
@@ -31,6 +32,13 @@ const registerNewUser = async ({
   createdBy,
   rawPassword,
 }) => {
+  // Service-boundary guard: some callers (take-from-street, queue shipper
+  // resolution, on-behalf creation) reach this function without a Joi schema.
+  const validatedPhoneNumber = assertValidPhoneNumber(
+    phoneNumber,
+    "phoneNumber",
+  );
+
   // Atomic registration: the Users row, its credential, and its initial role
   // must commit together. Nested calls (ensureCredentialForUser and
   // authService.handleExistingUser) join the same transaction through
@@ -46,7 +54,7 @@ const registerNewUser = async ({
     // Use provided email if it exists (even if it's a placeholder we just carefully generated)
     // Store the canonical (+251…, national, or 0… as given) normalized to +251… so
     // future phone lookups agree on a single identity regardless of input format.
-    const canonicalPhone = normalizePhoneNumber(phoneNumber);
+    const canonicalPhone = normalizePhoneNumber(validatedPhoneNumber);
     const cleanEmail = email ? email : getPlaceholderEmail(canonicalPhone);
 
     const executor = transactionStorage.getStore() || pool;
@@ -152,7 +160,11 @@ const createUser = async (body) => {
     throw new AppError("Phone number is mandatory for registration.", AppError.BAD_REQUEST);
   }
 
-  const cleanPhone = String(phoneNumber).trim().replace(/\s/g, "");
+  const validatedPhoneNumber = assertValidPhoneNumber(
+    phoneNumber,
+    "phoneNumber",
+  );
+  const cleanPhone = validatedPhoneNumber.replace(/\s/g, "");
   const cleanEmail = email ? String(email).trim().toLowerCase() : null;
 
   /**
@@ -243,7 +255,7 @@ const createUser = async (body) => {
 
   return await registerNewUser({
     fullName,
-    phoneNumber: normalizePhoneNumber(phoneNumber),
+    phoneNumber: normalizePhoneNumber(validatedPhoneNumber),
     email,
     roleId,
     statusId,

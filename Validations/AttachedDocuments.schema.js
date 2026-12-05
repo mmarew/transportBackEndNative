@@ -1,6 +1,7 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
 const { PAGINATION } = require("../Utils/Constants");
+const { phoneSearchSchema } = require("./Phone.schema");
 
 // Note: Create/Update uses multipart/form-data. Validator checks properties but file presence is handled by Multer. 
 // However, req.body fields can still be validated.
@@ -15,7 +16,7 @@ exports.getAttachedDocumentsQuery = Joi.object({
   userUniqueId: Joi.alternatives().try(uuidSchema, Joi.string().valid("self")).optional(),
   documentTypeId: Joi.alternatives().try(uuidSchema, Joi.number(), Joi.string().valid("all")).optional(),
   email: Joi.string().optional().allow("all", ""),
-  phoneNumber: Joi.string().optional().allow("all", ""),
+  phoneNumber: phoneSearchSchema("phoneNumber").allow("all"),
   fullName: Joi.string().optional().allow("all", ""),
   page: Joi.number().integer().min(1).default(1),
   limit: Joi.number().integer().min(1).max(PAGINATION.MAX_PAGE_SIZE).default(PAGINATION.DEFAULT_PAGE_SIZE),

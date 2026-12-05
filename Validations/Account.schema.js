@@ -1,4 +1,5 @@
 const Joi = require("joi");
+const { optionalStrictPhoneSchema } = require("./Phone.schema");
 
 exports.accountStatusParams = Joi.object({
   ownerUserUniqueId: Joi.alternatives()
@@ -16,13 +17,7 @@ exports.accountStatusParams = Joi.object({
       "alternatives.match": "ownerUserUniqueId must be 'self' or a valid UUID",
     }),
 
-  phoneNumber: Joi.string()
-    .pattern(/^\+?[0-9\s\-()]+$/)
-    .optional()
-    .messages({
-      "string.pattern.base": "phoneNumber must be a valid phone number format",
-      "string.base": "phoneNumber must be a string",
-    }),
+  phoneNumber: optionalStrictPhoneSchema("phoneNumber"),
 
   email: Joi.string().email().optional().messages({
     "string.email": "email must be a valid email address",
