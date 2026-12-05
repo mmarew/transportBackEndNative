@@ -433,11 +433,10 @@ const markCancellationAsSeenController = async (req, res, next) => {
  * - No route coordinates → the feed above, sorted nearest-first.
  * - startLat/startLng/endLat/endLng all present → ROUTE MODE. The driver tells us
  *   where they are and where they are headed; OSRM resolves the drivable route and
- *   only jobs whose pickup OR drop-off sits on that corridor come back. Running
- *   Bahir Dar → Djibouti surfaces the Debretabor and Semera loads on the way, not
- *   just the ones sitting in Djibouti. Each row is tagged `matchedBy`
- *   (origin/destination/both) and the response carries `mode: "route"` plus
- *   `corridor` metadata. An unroutable or degenerate pair is a 400, not a 500.
+ *   only jobs whose pickup and drop-off sit on that corridor in the requested
+ *   direction come back. Each row is tagged `matchedBy` and the response carries
+ *   `mode: "route"` plus `corridor` metadata. An unroutable or degenerate pair is
+ *   a 400, not a 500.
  *
  * Driver convenience:
  * - When the caller is a DRIVER (role 4), the controller resolves the driver's

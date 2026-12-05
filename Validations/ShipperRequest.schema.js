@@ -287,8 +287,8 @@ exports.getAllActiveRequestsQuery = Joi.object({
   // ── Optional route-corridor search (drivers) ──
   // Where the driver is standing now and where they intend to end up. When all
   // four are present the endpoint asks OSRM for the drivable route between them
-  // and returns only jobs whose pickup OR drop-off sits on that corridor, so a
-  // driver heading Bahir Dar → Djibouti also sees Debretabor and Semera loads.
+  // and returns only jobs whose pickup and drop-off both sit on that corridor in
+  // the requested direction.
   ...routePointSchema,
   // How far from the corridor a pickup/drop-off may sit and still count as
   // "along the route". Converted to a bounding-box margin, not a per-row

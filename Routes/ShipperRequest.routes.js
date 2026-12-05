@@ -921,22 +921,13 @@ router.get(
  *
  *   GET /api/shippingRequest/getAllActiveRequests?startLat=11.5936&startLng=37.3908
  *       &endLat=11.5730&endLng=43.1450
- *       → mode "route": only jobs whose pickup OR drop-off lies on the drivable
- *         corridor between those two points. A driver running Bahir Dar → Djibouti
- *         sees the Debretabor, Adama and Semera loads on the way, not only the ones
- *         in Djibouti.
+ *       → mode "route": only jobs whose pickup and drop-off lie on the drivable
+ *         corridor between those points, with the drop-off ahead of the pickup.
  *
- * The backend resolves the road with OSRM, samples it, and keeps only jobs whose
- * PICKUP lies on that corridor — as a set of tiles grown by radiusKm, so the cost
- * per request does not grow with the number of jobs or the length of the route.
- *
- * Pickup-ahead, not "near the road". Each pickup is projected onto the route to
- * get how far along it sits, and anything behind the driver is dropped: a job that
- * drops off where they are standing is not a job they can serve, because serving
- * it means driving to its pickup first. `behindKm` (default 25, about how far a
- * loaded heavy truck can turn around) is the grace zone for a pickup they have
- * just passed. Rows carry `pickupKmAlongRoute` — "37 km further on" — and
- * `behindByKm` on the few that needed the slack.
+ * Both endpoints must be on the corridor, and the drop-off must be farther along
+ * the route than the pickup. Pickups behind the driver are dropped unless they
+ * fall within the `behindKm` grace zone (default 25 km). Rows carry
+ * `pickupKmAlongRoute` and `behindByKm` when the pickup needed that slack.
  *
  * All four points are required together: a half-filled route is rejected with 422
  * rather than silently degrading to the unfiltered feed, and start == end is a 400.
@@ -959,7 +950,7 @@ router.get(
  * - deliveryDate: Filter by delivery date (optional)
  * - startLat, startLng, endLat, endLng: Route mode. All four together, or none.
  *   Order matters — start is where the driver is NOW, end is where they are going
- * - radiusKm: Route mode. How far off the corridor a pickup may sit and
+ * - radiusKm: Route mode. How far off the corridor either endpoint may sit and
  *   still count (optional, 1-100, default: 25)
  * - sampleKm: Route mode. Corridor sampling step in km (optional, 5-50, default: 25)
  * - behindKm: Route mode. How far back along the route a pickup may be and still
@@ -1006,8 +997,8 @@ router.get(
  *          Original behaviour, now living in getAllActiveRequests: given where the
  *          driver is standing now and where they intend to end up, the backend asks
  *          OSRM for the drivable route, samples a corridor along it, and returns
- *          live jobs whose pickup OR drop-off falls within `radiusKm` of it.
- *          Example: Bahir Dar -> Djibouti surfaces a Debretabor -> Semera load.
+ *          live jobs whose pickup and drop-off both fall within `radiusKm` of it
+ *          and whose drop-off is ahead of the pickup.
  *
  * @access  Any authenticated role (not restricted to drivers on purpose — the
  *          same corridor search is useful to company/queue admins).
@@ -1024,7 +1015,7 @@ router.get(
  *
  * Response:
  * - Identical to getAllActiveRequests in route mode: mode "route", data[] rows
- *   tagged matchedBy (origin/both), pickupKmAlongRoute and behindByKm, ranked
+ *   tagged matchedBy (both), pickupKmAlongRoute and behindByKm, ranked
  *   nearest-first, pagination, and a corridor block with pointCount, tileCount,
  *   sampleKm, radiusKm, routeLengthKm, driverKmAlongRoute, behindKm and direction.
  *

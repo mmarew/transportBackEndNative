@@ -266,46 +266,54 @@ const insideAnyBox = (lat, lng, boxes) =>
   );
 
 /**
- * Keeps only jobs a driver travelling start → end can actually go and collect.
+ * Keeps only jobs a driver travelling start → end can actually complete.
  *
- * Two conditions, both required:
+ * Four conditions, all required:
  *
- * 1. The PICKUP is on the corridor. The SQL pass is deliberately over-inclusive —
+ * 1. The pickup is on the corridor. The SQL pass is deliberately over-inclusive —
  *    it keeps a row when *either* end is near the road — but a job whose pickup is
  *    800 km in the desert is not a job this driver can serve, whatever its drop-off
  *    is doing. Without this check such a pickup projects onto the nearest end of the
  *    route and reads as "109 km ahead", which is worse than useless: it looks
  *    answerable and is not.
  *
- * 2. The PICKUP is not behind the driver. Slack is `behindKm` — a loaded heavy
+ * 2. The pickup is not behind the driver. Slack is `behindKm` — a loaded heavy
  *    truck needs road time to turn around, so a pickup 25 km back up the road is
  *    still reachable and one 26 km back is not.
  *
- * The drop-off is deliberately NOT the filter. A job that drops off where the
- * driver is standing matches the corridor beautifully and is useless: serving it
- * means driving to its pickup first, which is the thing condition 1 rules out.
+ * 3. The destination is also on the corridor. Otherwise a pickup in Addis could
+ *    match an Addis → Gondar search even when the delivery is to Adama.
+ *
+ * 4. The destination is not behind the pickup along the route. This excludes
+ *    reverse-direction jobs whose endpoints both happen to be near the corridor.
  *
  * Rows come back with `pickupKmAlongRoute` so the app can say "37 km further on"
  * instead of making the driver do the arithmetic, and with `behindByKm` on the few
  * that needed the slack, because "just behind you" deserves a different label than
  * "ahead".
  */
-const keepReachablePickups = (rows, { boxes, track, driverKm, behindKm }) => {
+const keepReachableRouteJobs = (rows, { boxes, track, driverKm, behindKm }) => {
   const reachable = [];
 
   for (const row of rows) {
     const originLat = Number(row.originLatitude);
     const originLng = Number(row.originLongitude);
+    const destinationLat = Number(row.destinationLatitude);
+    const destinationLng = Number(row.destinationLongitude);
     if (
       !Number.isFinite(originLat) ||
       !Number.isFinite(originLng) ||
-      !insideAnyBox(originLat, originLng, boxes)
+      !Number.isFinite(destinationLat) ||
+      !Number.isFinite(destinationLng) ||
+      !insideAnyBox(originLat, originLng, boxes) ||
+      !insideAnyBox(destinationLat, destinationLng, boxes)
     ) {
-      continue; // no usable coordinates, or the pickup is nowhere near the road
+      continue; // missing endpoint coordinates, or either end is off the route
     }
 
     const pickupKm = progressAlongRouteKm(originLat, originLng, track);
-    if (pickupKm === null) continue;
+    const destinationKm = progressAlongRouteKm(destinationLat, destinationLng, track);
+    if (pickupKm === null || destinationKm === null || destinationKm < pickupKm) continue;
 
     const behindByKm = driverKm - pickupKm;
     if (behindByKm > behindKm) continue;
@@ -454,9 +462,8 @@ const tagCorridorMatches = (rows, boxes) => {
  * 2) ROUTE mode (startLat/startLng/endLat/endLng all present) — the driver says
  *    where they are and where they are headed. OSRM resolves the drivable route
  *    between the two points, the route is sampled into a corridor, and only jobs
- *    whose pickup OR drop-off falls inside that corridor come back. A driver
- *    running Bahir Dar → Djibouti therefore also sees the Debretabor and Woledeya
- *    loads that sit on the road ahead, not just the ones in Djibouti itself.
+ *    whose pickup and destination are both on that corridor and ordered in the
+ *    requested direction come back.
  *
  * What is included in both modes:
  * - All non-queue jobs in active statuses: waiting (1), requested (2), acceptedByDriver (3).
@@ -481,10 +488,11 @@ const tagCorridorMatches = (rows, boxes) => {
  *   grown by 25 km around that same diagonal leg reaches corners 193 km off the
  *   road and pulls in Dessie, Harar and Jijiga; tiled, those disappear while
  *   Debretabor, Adama and Dire Dawa — all genuinely on the way — still match.
- * - The trade-off that remains: a tile grown by the radius is a superset of its
- *   stretch of road, so a few jobs in the corners of a tile can slip in. For a job
- *   search that is the right way round — a missed load costs a driver a trip, a
- *   spurious one costs a glance.
+ * - Both ends of a route-mode job must be in the corridor and its destination
+ *   must be farther along the route than its pickup. This excludes off-route and
+ *   reverse-direction deliveries while allowing pickups just behind the driver.
+ * - A tile grown by the radius is still a superset of its stretch of road, so a
+ *   few jobs near the edge of a tile can match.
  *
  * Preserved ordering/context:
  * - For drivers, the controller resolves their most recent known location and
@@ -495,8 +503,7 @@ const tagCorridorMatches = (rows, boxes) => {
  * - Each returned row carries its bidding context: isBiddingApproved and
  *   batchQueueOrganizationUniqueId (null for ordinary non-queue jobs), so the
  *   driver app can label "open bid-board job" vs "regular job". Route mode also
- *   tags `matchedBy` (origin / destination / both) so the app can say which end
- *   of the trip is on the way.
+ *   tags `matchedBy`; route-mode results have both ends in the corridor.
  *
  * @param {Object} filters - Filtering options
  * @param {string} filters.userUniqueId - Filter by shipper user ID
@@ -692,10 +699,9 @@ const getAllActiveRequests = async (filters = {}) => {
   let whereConditions = [];
   let values = [activeStatusIds];
 
-  // Route mode: soft-deleted orders are gone, and only jobs whose pickup OR
-  // drop-off falls inside a corridor tile come back. The tiles replace the old
-  // "measure every candidate against every corridor point" pass — same answer
-  // along the road, flat cost per request.
+  // Route mode: soft-deleted orders are gone, and candidates with either endpoint
+  // inside a corridor tile come back from SQL. The reachability pass below then
+  // requires both endpoints to be on-route and in the requested direction.
   if (corridor) {
     const { clause, values: corridorValues } = corridorPredicate(corridor.boxes);
     whereConditions.push("sr.shipperRequestDeletedAt IS NULL");
@@ -826,7 +832,7 @@ const getAllActiveRequests = async (filters = {}) => {
         ? (progressAlongRouteKm(driverLat, driverLng, corridor.track) ?? 0)
         : 0;
 
-      rows = keepReachablePickups(results, {
+      rows = keepReachableRouteJobs(results, {
         boxes: corridor.boxes,
         track: corridor.track,
         driverKm,
