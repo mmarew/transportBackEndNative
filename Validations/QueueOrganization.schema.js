@@ -7,6 +7,34 @@ const { uuidSchema } = require("../Middleware/Validator");
 // Single source of truth for the org-type enum; mirrors the MySQL ENUM.
 const QUEUE_ORGANIZATION_TYPES = DOMAIN.QUEUE_ORGANIZATION_TYPES;
 
+// CWE-20: organization contact numbers are validated on the server, not only
+// in the UI. 9-15 digits, with an optional leading + country code and spaces
+// or hyphens as separators. This accepts +251912345678, 0912345678 and
+// +251 91 234 5678, but rejects letters such as +2519-ASFDASFSAD.
+const MIN_PHONE_DIGITS = DOMAIN.PHONE_NUMBER_LENGTH;
+const MAX_PHONE_DIGITS = 15; // E.164 maximum
+
+const queueOrganizationPhoneSchema = Joi.string()
+  .trim()
+  .max(DOMAIN.MAX_PHONE_LENGTH)
+  .custom((value, helpers) => {
+    if (value === "") return value;
+    if (!/^\+?[0-9][0-9\s-]*[0-9]$/.test(value)) {
+      return helpers.error("string.pattern.base");
+    }
+    const digits = value.replace(/[^0-9]/g, "");
+    if (digits.length < MIN_PHONE_DIGITS || digits.length > MAX_PHONE_DIGITS) {
+      return helpers.error("string.pattern.base");
+    }
+    return value;
+  })
+  .optional()
+  .allow("", null)
+  .messages({
+    "string.pattern.base":
+      "queueOrganizationPhone must be a valid phone number with 9-15 digits, an optional + country code, and only spaces or hyphens as separators",
+  });
+
 /**
  * Schema for POST /api/queueOrganization (create).
  *
@@ -24,7 +52,7 @@ exports.createQueueOrganization = Joi.object({
   queueOrganizationType: Joi.string()
     .valid(...QUEUE_ORGANIZATION_TYPES)
     .default("other"),
-  queueOrganizationPhone: Joi.string().max(DOMAIN.MAX_PHONE_LENGTH).optional().allow("", null),
+  queueOrganizationPhone: queueOrganizationPhoneSchema,
   queueOrganizationAddress: Joi.string().max(DOMAIN.MAX_COMMENT_LENGTH).optional().allow("", null),
   latitude: Joi.number().min(DOMAIN.LATITUDE_MIN).max(DOMAIN.LATITUDE_MAX).optional().allow(null),
   longitude: Joi.number().min(DOMAIN.LONGITUDE_MIN).max(DOMAIN.LONGITUDE_MAX).optional().allow(null),
@@ -42,7 +70,7 @@ exports.updateQueueOrganization = Joi.object({
   queueOrganizationType: Joi.string()
     .valid(...QUEUE_ORGANIZATION_TYPES)
     .optional(),
-  queueOrganizationPhone: Joi.string().max(DOMAIN.MAX_PHONE_LENGTH).optional().allow("", null),
+  queueOrganizationPhone: queueOrganizationPhoneSchema,
   queueOrganizationAddress: Joi.string().max(DOMAIN.MAX_COMMENT_LENGTH).optional().allow("", null),
   latitude: Joi.number().min(DOMAIN.LATITUDE_MIN).max(DOMAIN.LATITUDE_MAX).optional().allow(null),
   longitude: Joi.number().min(DOMAIN.LONGITUDE_MIN).max(DOMAIN.LONGITUDE_MAX).optional().allow(null),

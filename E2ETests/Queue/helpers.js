@@ -186,7 +186,11 @@ const ensureShipper2 = async () => {
 
 // ── Queue organization API ─────────────────────────────────────────────────────
 
-const createQueueOrganization = async (name, token = superAdminToken()) => {
+const createQueueOrganization = async (
+  name,
+  token = superAdminToken(),
+  overrides = {},
+) => {
   const res = await axios.post(
     backendURL + "/api/queueOrganization",
     {
@@ -196,6 +200,7 @@ const createQueueOrganization = async (name, token = superAdminToken()) => {
       queueOrganizationAddress: "Addis Ababa",
       latitude: 9.03,
       longitude: 38.74,
+      ...overrides,
     },
     authConfig(token),
   );
@@ -204,6 +209,19 @@ const createQueueOrganization = async (name, token = superAdminToken()) => {
     await ensureQueueOrgAdminMembership(org.queueOrganizationUniqueId);
   }
   return org;
+};
+
+const updateQueueOrganization = async (
+  queueOrganizationUniqueId,
+  body,
+  token = superAdminToken(),
+) => {
+  const res = await axios.patch(
+    backendURL + `/api/queueOrganization/${queueOrganizationUniqueId}`,
+    body,
+    authConfig(token),
+  );
+  return res.data?.data || res.data;
 };
 
 /**
@@ -837,6 +855,7 @@ module.exports = {
   onboardQueueDriver,
   activateQueueDriver,
   createQueueOrganization,
+  updateQueueOrganization,
   approveQueueOrganization,
   deleteQueueOrganization,
   getQueueOrganizations,

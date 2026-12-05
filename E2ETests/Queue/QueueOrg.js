@@ -7,6 +7,7 @@ const { report } = require("../Reporter");
 const { queueState } = require("./state");
 const {
   createQueueOrganization,
+  updateQueueOrganization,
   approveQueueOrganization,
   deleteQueueOrganization,
   getQueueOrganizations,
@@ -14,7 +15,6 @@ const {
   checkin,
   superAdminToken,
   driverToken,
-  dbToday,
   expectStatus,
 } = require("./helpers");
 
@@ -69,6 +69,85 @@ const testTQ01CreateOrg = async () => {
     report.pass("TQ-01: org visible to superadmin via GET");
   } catch (error) {
     report.fail("TQ-01: create queue organization", error);
+  }
+};
+
+// ── TQ-01B/C · CWE-20: malformed organization phone must be rejected ─────────
+
+const testTQ01bRejectInvalidOrgPhoneOnCreate = async () => {
+  try {
+    const name = `QA Invalid Phone Create ${Date.now()}`;
+    const res = await expectStatus(
+      createQueueOrganization(name, superAdminToken(), {
+        queueOrganizationPhone: "+2519-ASFDASFSAD",
+      }),
+      400,
+      "TQ-01B create org with malformed phone",
+    );
+
+    const message = String(res.data?.error || "").toLowerCase();
+    if (!message.includes("queueorganizationphone") && !message.includes("phone")) {
+      throw new Error(
+        `Expected a phone-number validation message, got: ${res.data?.error}`,
+      );
+    }
+
+    const [rows] = await pool.query(
+      `SELECT queueOrganizationUniqueId FROM QueueOrganization
+       WHERE queueOrganizationName = ?`,
+      [name],
+    );
+    if (rows.length > 0) {
+      throw new Error("Malformed phone organization was stored in the database");
+    }
+    report.pass("TQ-01B: create rejects malformed phone with 400 and stores nothing");
+  } catch (error) {
+    report.fail("TQ-01B: create org malformed phone", error);
+  }
+};
+
+const testTQ01cRejectInvalidOrgPhoneOnUpdate = async () => {
+  try {
+    const { queueOrganizationUniqueId } = queueState.org.main;
+    if (!queueOrganizationUniqueId) {
+      throw new Error("TQ-01 did not create the main queue organization");
+    }
+
+    const [beforeRows] = await pool.query(
+      `SELECT queueOrganizationPhone FROM QueueOrganization
+       WHERE queueOrganizationUniqueId = ?`,
+      [queueOrganizationUniqueId],
+    );
+    const originalPhone = beforeRows[0]?.queueOrganizationPhone;
+
+    const res = await expectStatus(
+      updateQueueOrganization(queueOrganizationUniqueId, {
+        queueOrganizationPhone: "+2519-ASFDASFSAD",
+      }),
+      400,
+      "TQ-01C update org with malformed phone",
+    );
+
+    const message = String(res.data?.error || "").toLowerCase();
+    if (!message.includes("queueorganizationphone") && !message.includes("phone")) {
+      throw new Error(
+        `Expected a phone-number validation message, got: ${res.data?.error}`,
+      );
+    }
+
+    const [rows] = await pool.query(
+      `SELECT queueOrganizationPhone FROM QueueOrganization
+       WHERE queueOrganizationUniqueId = ?`,
+      [queueOrganizationUniqueId],
+    );
+    if (rows[0]?.queueOrganizationPhone !== originalPhone) {
+      throw new Error(
+        `Malformed phone update changed the stored value: ${rows[0]?.queueOrganizationPhone}`,
+      );
+    }
+    report.pass("TQ-01C: update rejects malformed phone with 400 and keeps the old value");
+  } catch (error) {
+    report.fail("TQ-01C: update org malformed phone", error);
   }
 };
 
@@ -227,6 +306,8 @@ const runQueueOrgTests = async () => {
   console.log("═══════════════════════════════════════════════════\n");
 
   await testTQ01CreateOrg();
+  await testTQ01bRejectInvalidOrgPhoneOnCreate();
+  await testTQ01cRejectInvalidOrgPhoneOnUpdate();
   await testTQ08CheckinGateBeforeEnable();
   await testTQ02ApproveAndEnable();
   await testTQ03SuspendDisables();

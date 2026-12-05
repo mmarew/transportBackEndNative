@@ -1523,14 +1523,17 @@ The following items were identified during the initial audit and have been remed
 | 44  | Exposure of sensitive information before OTP | The login response no longer contains `userId`, `userUniqueId`, `fullName`, `phoneNumber`, `email`, verification flags or creation timestamp. Those fields are only returned by `/api/user/verifyUserByOTP` after successful OTP verification. OTP delivery details remain internal to the controller. | ✅ Fixed |
 | 45  | Improper control of interaction frequency (OTP flooding) | OTP issuance is now limited per normalized phone/email identity as well as per IP. `Middleware/OtpIssuanceLimiter.js` enforces a 60-second cooldown and a 3-request/10-minute cap per identity, then a 15-minute temporary block, using a shared `OtpIssuanceThrottle` table keyed by SHA-256 hash so all PM2 instances share the counter. Unregistered identities are throttled identically. Excess requests receive `429` with `Retry-After` and dispatch no SMS/email. The strict defaults are independent of `NODE_ENV`, production refuses to boot with a relaxed `OTP_ISSUE_*` override, and every block emits a security event plus a coalesced admin alert. | ✅ Fixed (verified live on `app.dynamicsroute.tech`: first request `200`, repeats `429` with `Retry-After`) |
 | 46  | Generation of error message containing sensitive information (CWE-209) | Unsupported uploads now return `400` with only `{ "status": "error", "error": "Only JPEG, PNG, PDF, and SVG files are allowed." }`. `Config/MulterConfig.js` rejects on an exact extension and MIME allow-list (a `.php` file sent as `image/svg+xml` never reaches the controller), Multer limit errors map to `400`, and `Middleware/GlobalErrorHandler.js` no longer returns a `stack` or the raw error object in **any** environment. Full stack traces remain in protected server-side logs. The previous development-only response branch was the source of the `/app/Config/MulterConfig.js` and Multer/Busboy disclosure. E2E regression `CD-08` asserts `400` and checks for the absence of stack/internal-path markers. | ✅ Fixed (code-complete; requires deploy and live re-test) |
+| 47  | Improper input validation (CWE-20) — `queueOrganizationPhone` | `POST /api/queueOrganization` and `PATCH /api/queueOrganization/:id` now validate `queueOrganizationPhone` server-side through the shared `Validations/QueueOrganization.schema.js` definition: 9–15 digits, optional leading `+` country code, and only spaces or hyphens as separators. Values such as `+2519-ASFDASFSAD` or out-of-range digit counts return `400` and are never stored. E2E `TQ-01B` proves the rejected create leaves no database row; `TQ-01C` proves the rejected update leaves the previous value unchanged. | ✅ Fixed (code-complete; requires deploy and live re-test) |
 
-> **Deployment note for rows #42–#46:** these are code-complete fixes. They are
+> **Deployment note for rows #42–#47:** these are code-complete fixes. They are
 > only described as live-fixed after the backend is redeployed/restarted and
 > verified with fresh `curl` evidence. Row #45 additionally requires
 > `npm run db:migrate` (or a fresh database) to create the shared
 > `OtpIssuanceThrottle` table; the limiter fails closed until that table exists.
 > Row #46 must be re-tested on the `account.dynamicsroute.tech` host with the
-> original `.php` + `image/svg+xml` probe after deployment.
+> original `.php` + `image/svg+xml` probe after deployment. Row #47 should be
+> re-tested with the original `+2519-ASFDASFSAD` payload on both create and
+> update after deployment.
 
 **Further Hardening (Optional — No Known Vulnerabilities Remain):**
 
@@ -1610,7 +1613,7 @@ The following assets are in scope for this audit, using the format specified by 
 
 A comprehensive security audit was conducted across all 6 codebases (5 release applications + the Queue Admin console). All identified issues have been systematically remediated through code changes and configuration hardening — with the exception of the documented non-blocking items listed under Table 1 (items #6 and #12, plus the cloud-console items in Table 2). The platform now meets OWASP Mobile Top 10, OWASP Web Top 10, and industry best-practice security standards for all code-level and configuration-level controls.
 
-**Remediation summary:** 148 findings identified → 144 fully resolved (97%) — remaining items are non-blocking: git-history scrub of historical `.env` commits (#6), and shipper's AsyncStorage fallback on legacy devices without Keychain (#12). The five additional approved INSA findings (`SameSite` cookie, observable login response discrepancy, pre-OTP information exposure, OTP flooding, and the upload error-message disclosure) are tracked as #42–#46 above.
+**Remediation summary:** 148 findings identified → 144 fully resolved (97%) — remaining items are non-blocking: git-history scrub of historical `.env` commits (#6), and shipper's AsyncStorage fallback on legacy devices without Keychain (#12). The six additional approved INSA findings (`SameSite` cookie, observable login response discrepancy, pre-OTP information exposure, OTP flooding, upload error-message disclosure, and queue-organization phone validation) are tracked as #42–#47 above.
 
 ### 7.2 Remediation Actions Completed
 
