@@ -45,6 +45,33 @@ const handleMulterError = (err) =>
     AppError.BAD_REQUEST,
   );
 
+// MySQL rejects values that are too long, out of range, malformed, or violate a
+// constraint. Those are client mistakes, but mysql2 errors have no statusCode,
+// so they previously fell through as a masked "Internal server error" (500).
+// Map the known client-error codes to a safe 400. The message never includes the
+// raw SQL, bind values, or a stack trace.
+const MYSQL_CLIENT_ERRORS = {
+  ER_DATA_TOO_LONG: "A submitted value is too long.",
+  ER_WARN_DATA_OUT_OF_RANGE: "A submitted numeric value is out of range.",
+  WARN_DATA_TRUNCATED: "A submitted value is invalid or too long.",
+  ER_TRUNCATED_WRONG_VALUE: "A submitted value has an invalid format.",
+  ER_TRUNCATED_WRONG_VALUE_FOR_FIELD: "A submitted value has an invalid format.",
+  ER_BAD_NULL_ERROR: "A required value is missing.",
+  ER_NO_REFERENCED_ROW_2: "A referenced record does not exist.",
+  ER_ROW_IS_REFERENCED_2: "This record is still referenced and cannot be changed.",
+  ER_DUP_ENTRY: "A record with this value already exists.",
+  ER_CHECK_CONSTRAINT_VIOLATED: "A submitted value is not allowed.",
+};
+
+const handleDatabaseError = (err) => {
+  const message =
+    MYSQL_CLIENT_ERRORS[err.code] || "The submitted data is invalid.";
+  return new AppError(message, AppError.BAD_REQUEST);
+};
+
+const isDatabaseClientError = (err) =>
+  typeof err.code === "string" && err.code in MYSQL_CLIENT_ERRORS;
+
 // Errors are always logged server-side with the full stack, but the HTTP
 // response never includes a stack trace or the raw error object. The previous
 // development branch returned err.stack (and the entire error), which is what
@@ -136,6 +163,9 @@ module.exports = (err, req, res, next) => {
   }
   if (error.name === "MulterError") {
     error = handleMulterError(error);
+  }
+  if (isDatabaseClientError(error)) {
+    error = handleDatabaseError(error);
   }
 
   sendError(error, req, res);

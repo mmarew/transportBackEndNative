@@ -5,13 +5,20 @@ const {
   optionalStrictPhoneSchema,
   phoneSearchSchema,
 } = require("./Phone.schema");
+const {
+  locationSchema: commonLocationSchema,
+  requiredTextSchema,
+  moneySchema,
+  quantitySchema,
+} = require("./Common.schema");
 
-// Nested location schema expected by createNewShipperRequest
-const locationSchema = Joi.object({
-  latitude: Joi.number().required(),
-  longitude: Joi.number().required(),
-  description: Joi.string().required(),
-}).required();
+// Nested location schema expected by createNewShipperRequest. Coordinates are
+// bounded to the real lat/lng ranges so an out-of-range value returns a clean
+// 400 instead of a DECIMAL(10,8)/(11,8) overflow (HTTP 500).
+const locationSchema = commonLocationSchema({
+  descriptionRequired: true,
+  descriptionMax: DOMAIN.MAX_VARCHAR_LENGTH,
+});
 
 exports.createShipperRequest = Joi.object({
   shipperRequestBatchUniqueId: uuidSchema.required(),
@@ -21,10 +28,25 @@ exports.createShipperRequest = Joi.object({
     .max(DOMAIN.MAX_REQUEST_VEHICLES)
     .default(1),
   shippingDate: Joi.date().iso().required(),
-  deliveryDate: Joi.date().iso().required(),
-  shippingCost: Joi.number().required(),
-  shippableItemQtyInQuintal: Joi.number().required(),
-  shippableItemName: Joi.string().required(),
+  deliveryDate: Joi.date()
+    .iso()
+    .min(Joi.ref("shippingDate"))
+    .required()
+    .messages({
+      "date.min": "deliveryDate must be on or after shippingDate",
+    }),
+  // DECIMAL(10,2) and DECIMAL(15,2) respectively: negative or oversized values
+  // would corrupt commission math or surface as a MySQL 500.
+  shippingCost: moneySchema("shippingCost", { min: 0 }).required(),
+  shippableItemQtyInQuintal: quantitySchema("shippableItemQtyInQuintal", {
+    min: 0,
+  })
+    .positive()
+    .required(),
+  shippableItemName: requiredTextSchema(
+    "shippableItemName",
+    DOMAIN.MAX_NAME_LENGTH,
+  ),
   shipperPhoneNumber: optionalStrictPhoneSchema("shipperPhoneNumber"), // required for admin/queue-org-admin when creating request on behalf of a shipper
   // requestType: Joi.string().valid("PASSENGER", "CARGO").optional(),
 
@@ -124,6 +146,14 @@ exports.cancelRequestParams = Joi.object({
 exports.cancelShipperRequestBody = Joi.object({
   shipperRequestUniqueId: uuidSchema.required(),
   cancellationReasonsTypeId: Joi.number().integer().optional(),
+}).unknown(true);
+
+exports.cancelBatchParams = Joi.object({
+  shipperRequestBatchUniqueId: uuidSchema.required(),
+});
+
+exports.cancelBatchBody = Joi.object({
+  cancellationReasonsTypeId: Joi.number().integer().min(1).optional(),
 }).unknown(true);
 
 exports.getCancellationNotificationsQuery = Joi.object({

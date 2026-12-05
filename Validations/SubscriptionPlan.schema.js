@@ -1,10 +1,17 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
-const { PAGINATION } = require("../Utils/Constants");
+const { PAGINATION, DOMAIN } = require("../Utils/Constants");
+const {
+  requiredTextSchema,
+  optionalTextSchema,
+} = require("./Common.schema");
+
+// SubscriptionPlan.planName is VARCHAR(100); description is TEXT.
+const PLAN_NAME_MAX = 100;
 
 exports.createSubscriptionPlan = Joi.object({
-  planName: Joi.string().required(),
-  description: Joi.string().optional(),
+  planName: requiredTextSchema("planName", PLAN_NAME_MAX),
+  description: optionalTextSchema("description", DOMAIN.MAX_LONG_TEXT_LENGTH),
   isFree: Joi.boolean().optional(),
   durationInDays: Joi.number().integer().min(1).required(),
 
@@ -12,8 +19,8 @@ exports.createSubscriptionPlan = Joi.object({
 }).unknown(true);
 
 exports.updateSubscriptionPlan = Joi.object({
-  planName: Joi.string().optional(),
-  description: Joi.string().optional(),
+  planName: optionalTextSchema("planName", PLAN_NAME_MAX),
+  description: optionalTextSchema("description", DOMAIN.MAX_LONG_TEXT_LENGTH),
   isFree: Joi.boolean().optional(),
   durationInDays: Joi.number().integer().min(1).optional(),
 }).unknown(true);

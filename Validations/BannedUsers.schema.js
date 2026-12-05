@@ -1,16 +1,21 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
-const { PAGINATION } = require("../Utils/Constants");
+const { PAGINATION, DOMAIN } = require("../Utils/Constants");
+const { requiredTextSchema, optionalTextSchema } = require("./Common.schema");
+
+// BannedUsers.banReason is TEXT. A duration is expressed in whole units; a
+// fractional/undefined unit would be ambiguous and is rejected here.
+const BAN_REASON_MAX = DOMAIN.MAX_LONG_TEXT_LENGTH;
 
 exports.banUser = Joi.object({
   userRoleUniqueId: uuidSchema.required(),
-  reason: Joi.string().required(),
-  banDuration: Joi.number().min(0).optional(), // Assuming minutes/hours/days? Or indefinite
+  reason: requiredTextSchema("reason", BAN_REASON_MAX),
+  banDuration: Joi.number().integer().min(0).optional(),
   // Check controller or service for exact fields
 }).unknown(true);
 
 exports.updateBan = Joi.object({
-  reason: Joi.string().optional(),
+  reason: optionalTextSchema("reason", BAN_REASON_MAX),
   isActive: Joi.boolean().optional(),
 }).unknown(true);
 

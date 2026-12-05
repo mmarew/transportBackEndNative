@@ -1,25 +1,57 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
-const { PAGINATION } = require("../Utils/Constants");
+const { PAGINATION, DOMAIN } = require("../Utils/Constants");
+const {
+  requiredTextSchema,
+  optionalTextSchema,
+  moneySchema,
+  dateAfter,
+} = require("./Common.schema");
+
+// TariffRate.tariffRateName is VARCHAR(255), description is TEXT, and the three
+// rates are DECIMAL(10,2).
+const TARIFF_RATE_NAME_MAX = DOMAIN.MAX_VARCHAR_LENGTH;
 
 exports.createTariffRate = Joi.object({
-  tariffRateName: Joi.string().required(),
-  standingTariffRate: Joi.number().min(0).required(),
-  journeyTariffRate: Joi.number().min(0).required(),
-  timingTariffRate: Joi.number().min(0).required(),
+  tariffRateName: requiredTextSchema(
+    "tariffRateName",
+    TARIFF_RATE_NAME_MAX,
+  ),
+  standingTariffRate: moneySchema("standingTariffRate", { min: 0 }).required(),
+  journeyTariffRate: moneySchema("journeyTariffRate", { min: 0 }).required(),
+  timingTariffRate: moneySchema("timingTariffRate", { min: 0 }).required(),
   tariffRateEffectiveDate: Joi.date().required(),
-  tariffRateExpirationDate: Joi.date().required(),
-  tariffRateDescription: Joi.string().required(),
+  tariffRateExpirationDate: Joi.date()
+    .min(Joi.ref("tariffRateEffectiveDate"))
+    .required()
+    .messages({
+      "date.min":
+        "tariffRateExpirationDate must be on or after tariffRateEffectiveDate",
+    }),
+  tariffRateDescription: requiredTextSchema(
+    "tariffRateDescription",
+    DOMAIN.MAX_LONG_TEXT_LENGTH,
+  ),
 }).unknown(true);
 
 exports.updateTariffRate = Joi.object({
-  tariffRateName: Joi.string().optional(),
-  standingTariffRate: Joi.number().min(0).optional(),
-  journeyTariffRate: Joi.number().min(0).optional(),
-  timingTariffRate: Joi.number().min(0).optional(),
+  tariffRateName: optionalTextSchema(
+    "tariffRateName",
+    TARIFF_RATE_NAME_MAX,
+  ),
+  standingTariffRate: moneySchema("standingTariffRate", { min: 0 }).optional(),
+  journeyTariffRate: moneySchema("journeyTariffRate", { min: 0 }).optional(),
+  timingTariffRate: moneySchema("timingTariffRate", { min: 0 }).optional(),
   tariffRateEffectiveDate: Joi.date().optional(),
-  tariffRateExpirationDate: Joi.date().optional(),
-  tariffRateDescription: Joi.string().optional(),
+  tariffRateExpirationDate: dateAfter(
+    "tariffRateExpirationDate",
+    "tariffRateEffectiveDate",
+    "tariffRateExpirationDate must be on or after tariffRateEffectiveDate",
+  ).optional(),
+  tariffRateDescription: optionalTextSchema(
+    "tariffRateDescription",
+    DOMAIN.MAX_LONG_TEXT_LENGTH,
+  ),
 }).unknown(true);
 
 exports.tariffRateParams = Joi.object({

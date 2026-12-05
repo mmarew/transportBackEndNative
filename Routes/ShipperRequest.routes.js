@@ -15,6 +15,8 @@ const {
   requestParams,
   cancelRequestParams,
   cancelShipperRequestBody,
+  cancelBatchParams,
+  cancelBatchBody,
   getCancellationNotificationsQuery,
   markCancellationAsSeen,
   markJourneyCompletionAsSeen,
@@ -751,6 +753,8 @@ router.put(
 router.put(
   SHIPPER_REQUEST_ENDPOINTS.CANCEL_BATCH,
   verifyTokenOfAxios,
+  validator(cancelBatchParams, "params"),
+  validator(cancelBatchBody),
   controller.cancelShipperRequestBatch,
 );
 

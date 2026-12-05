@@ -1,12 +1,25 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
-const { PAGINATION } = require("../Utils/Constants");
+const { PAGINATION, DOMAIN } = require("../Utils/Constants");
+const {
+  requiredTextSchema,
+  optionalTextSchema,
+} = require("./Common.schema");
 
 const nullTokenSchema = Joi.string().valid("null", "notNull");
 
+// VehicleTypes.vehicleTypeName is VARCHAR(50); description is VARCHAR(255).
+const VEHICLE_TYPE_NAME_MAX = 50;
+
 exports.createVehicleType = Joi.object({
-  vehicleTypeName: Joi.string().required(),
-  vehicleTypeDescription: Joi.string().optional().allow(""),
+  vehicleTypeName: requiredTextSchema(
+    "vehicleTypeName",
+    VEHICLE_TYPE_NAME_MAX,
+  ),
+  vehicleTypeDescription: optionalTextSchema(
+    "vehicleTypeDescription",
+    DOMAIN.MAX_VARCHAR_LENGTH,
+  ),
   carryingCapacity: Joi.number().integer().min(1).required(),
 
   // For file upload, multer handles it, but if we validated presence:
@@ -14,8 +27,11 @@ exports.createVehicleType = Joi.object({
 }).unknown(true);
 
 exports.updateVehicleType = Joi.object({
-  vehicleTypeName: Joi.string().optional(),
-  vehicleTypeDescription: Joi.string().optional().allow(""),
+  vehicleTypeName: optionalTextSchema("vehicleTypeName", VEHICLE_TYPE_NAME_MAX),
+  vehicleTypeDescription: optionalTextSchema(
+    "vehicleTypeDescription",
+    DOMAIN.MAX_VARCHAR_LENGTH,
+  ),
   carryingCapacity: Joi.number().integer().min(1).optional(),
   vehicleTypeUpdatedBy: uuidSchema.optional(),
   previousVehicleTypeIconName: Joi.string().optional().allow(""),

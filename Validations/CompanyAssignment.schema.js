@@ -1,7 +1,12 @@
 "use strict";
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
-const { PAGINATION } = require("../Utils/Constants");
+const { PAGINATION, DOMAIN } = require("../Utils/Constants");
+const {
+  latitudeSchema,
+  longitudeSchema,
+  optionalTextSchema,
+} = require("./Common.schema");
 
 exports.createAssignment = Joi.object({
   companyBidRequestUniqueId: uuidSchema.required(),
@@ -34,10 +39,14 @@ exports.updateAssignmentStatus = Joi.object({
       "completed",
     )
     .required(),
-  originLatitude: Joi.number().optional(),
-  originLongitude: Joi.number().optional(),
-  originPlace: Joi.string().allow("").optional(),
-}).unknown(true);
+  // Written into DriverRequest.originLatitude/originLongitude (DECIMAL(10,8)/
+  // DECIMAL(11,8)). A half-supplied fix is rejected rather than persisted.
+  originLatitude: latitudeSchema("originLatitude").optional(),
+  originLongitude: longitudeSchema("originLongitude").optional(),
+  originPlace: optionalTextSchema("originPlace", DOMAIN.MAX_VARCHAR_LENGTH),
+})
+  .and("originLatitude", "originLongitude")
+  .unknown(true);
 
 exports.assignmentParams = Joi.object({
   assignmentUniqueId: uuidSchema.required(),

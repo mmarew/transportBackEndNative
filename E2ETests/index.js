@@ -93,6 +93,7 @@ const {
   runOtpIssuanceThrottleTests,
 } = require("./Auth/OtpIssuanceThrottle");
 const { runPhoneValidationTests } = require("./Security/PhoneValidation");
+const { runInputValidationTests } = require("./Security/InputValidation");
 const { runQueueTests } = require("./Queue");
 const {
   runVehicleRegistrationTargetTests,
@@ -198,6 +199,7 @@ const initiateTest = async () => {
     );
 
     await safe("runPhoneValidationTests", runPhoneValidationTests)();
+    await safe("runInputValidationTests", runInputValidationTests)();
 
     // ── Document Endpoint Tests ────────────────────────────────────────────────
     const runDocumentTests = async () => {

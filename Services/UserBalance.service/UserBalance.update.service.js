@@ -16,18 +16,22 @@ const updateUserBalance = async (userBalanceUniqueId, data) => {
     SET userUniqueId = ?, transactionType = ?, 
         transactionUniqueId = ?, transactionTime = ?, netBalance = ?,
         userBalanceCreatedBy = ?,
-        userBalanceCreatedAt = ?,
+        userBalanceCreatedAt = ?
     WHERE userBalanceUniqueId = ?
   `;
+  // Keep the values in the same order as the placeholders above:
+  //   1 userUniqueId, 2 transactionType, 3 transactionUniqueId,
+  //   4 transactionTime, 5 netBalance, 6 createdBy, 7 createdAt,
+  //   8 WHERE userBalanceUniqueId.
   const values = [
     data.userUniqueId,
     data.transactionType,
     data.transactionUniqueId,
     data.transactionTime,
     data.netBalance,
-    userBalanceUniqueId,
     data.userBalanceCreatedOrUpdatedBy,
     currentDate(),
+    userBalanceUniqueId,
   ];
 
   const [result] = await (transactionStorage.getStore() || pool).query(sql, values);

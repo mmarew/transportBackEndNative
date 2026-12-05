@@ -1,16 +1,17 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
+const { moneySchema } = require("./Common.schema");
 
 exports.createPayment = Joi.object({
   journeyId: uuidSchema.required(), // using uuidSchema assuming journeyId is UUID
-  amount: Joi.number().min(0).required(),
+  amount: moneySchema("amount", { min: 0 }).required(),
   paymentMethodUniqueId: uuidSchema.required(),
   paymentStatusUniqueId: uuidSchema.optional(),
   paymentTime: Joi.date().optional(),
 }).unknown(true);
 
 exports.updatePayment = Joi.object({
-  amount: Joi.number().min(0).optional(),
+  amount: moneySchema("amount", { min: 0 }).optional(),
   paymentMethodUniqueId: uuidSchema.optional(),
   paymentStatusUniqueId: uuidSchema.optional(),
   paymentTime: Joi.date().optional(),

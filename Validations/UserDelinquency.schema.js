@@ -1,11 +1,18 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
+const { DOMAIN } = require("../Utils/Constants");
+const { optionalTextSchema } = require("./Common.schema");
+
+const DELINQUENCY_DESCRIPTION_MAX = DOMAIN.MAX_LONG_TEXT_LENGTH;
 
 exports.createUserDelinquency = Joi.object({
   userUniqueId: uuidSchema.required(),
   delinquencyTypeUniqueId: uuidSchema.required(),
   roleId: Joi.number().required(),
-  delinquencyDescription: Joi.string().optional(),
+  delinquencyDescription: optionalTextSchema(
+    "delinquencyDescription",
+    DELINQUENCY_DESCRIPTION_MAX,
+  ),
   journeyDecisionUniqueId: uuidSchema.optional(),
   isDelinquencySeenByAdmin: Joi.boolean().optional(),
   // When provided, the linked delivery confirmation is auto-disputed (status → DISPUTED).
@@ -23,7 +30,10 @@ exports.userRoleParams = Joi.object({
 });
 
 exports.updateDelinquencyBody = Joi.object({
-  delinquencyDescription: Joi.string().optional(),
+  delinquencyDescription: optionalTextSchema(
+    "delinquencyDescription",
+    DELINQUENCY_DESCRIPTION_MAX,
+  ),
   delinquencySeverity: Joi.string().valid("LOW", "MEDIUM", "HIGH", "CRITICAL").optional(),
   delinquencyPoints: Joi.number().integer().min(0).optional(),
   isDelinquencySeenByAdmin: Joi.boolean().optional(),

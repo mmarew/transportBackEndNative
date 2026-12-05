@@ -4,6 +4,11 @@ const { uuidSchema } = require("../Middleware/Validator");
 const {
   optionalStrictPhoneSchema,
 } = require("./Phone.schema");
+const {
+  optionalNameSchema,
+  optionalEmailSchema,
+  optionalTextSchema,
+} = require("./Common.schema");
 
 const deliveryConfirmationStatus = Joi.string().valid(
   "PENDING",
@@ -39,8 +44,8 @@ exports.createDeliveryConfirmation = Joi.object({
   // (phone is the primary identity — the user is created on the fly if missing).
   receiverUserUniqueId: uuidSchema.optional().allow("", null),
   receiverPhoneNumber: receiverPhoneNumberSchema,
-  receiverFullName: Joi.string().max(100).optional().allow("", null),
-  receiverEmail: Joi.string().email().optional().allow("", null),
+  receiverFullName: optionalNameSchema("receiverFullName", 100),
+  receiverEmail: optionalEmailSchema("receiverEmail"),
   deliveredQuantity: optionalNumber.min(0),
   quantityUnit,
   condition: deliveryConfirmationCondition.default("GOOD"),
@@ -48,7 +53,7 @@ exports.createDeliveryConfirmation = Joi.object({
   // the receiver of record defaults to the shipper server-side).
   shipperSignature: Joi.string().max(2000000).optional().allow("", null),
   status: deliveryConfirmationStatus.optional().allow(""),
-  notes: Joi.string().optional().allow("", null),
+  notes: optionalTextSchema("notes", DOMAIN.MAX_LONG_TEXT_LENGTH),
   latitude: optionalNumber.min(DOMAIN.LATITUDE_MIN).max(DOMAIN.LATITUDE_MAX),
   longitude: optionalNumber.min(DOMAIN.LONGITUDE_MIN).max(DOMAIN.LONGITUDE_MAX),
 })
@@ -76,9 +81,9 @@ exports.updateDeliveryConfirmation = Joi.object({
   quantityUnit,
   condition: deliveryConfirmationCondition.optional(),
   shipperSignature: signatureSchema,
-  statement: Joi.string().max(2000).optional().allow("", null),
+  statement: optionalTextSchema("statement", DOMAIN.MAX_LONG_TEXT_LENGTH),
   otpCode: otpCodeSchema,
-  notes: Joi.string().optional().allow("", null),
+  notes: optionalTextSchema("notes", DOMAIN.MAX_LONG_TEXT_LENGTH),
   latitude: optionalNumber.min(DOMAIN.LATITUDE_MIN).max(DOMAIN.LATITUDE_MAX),
   longitude: optionalNumber.min(DOMAIN.LONGITUDE_MIN).max(DOMAIN.LONGITUDE_MAX),
 }).unknown(true);
@@ -111,7 +116,7 @@ exports.getDeliveryConfirmationsQuery = Joi.object({
  */
 exports.submitReceiptConfirmation = Joi.object({
   journeyUniqueId: uuidSchema.required(),
-  notes: Joi.string().optional().allow("", null),
+  notes: optionalTextSchema("notes", DOMAIN.MAX_LONG_TEXT_LENGTH),
   latitude: optionalNumber.min(DOMAIN.LATITUDE_MIN).max(DOMAIN.LATITUDE_MAX),
   longitude: optionalNumber.min(DOMAIN.LONGITUDE_MIN).max(DOMAIN.LONGITUDE_MAX),
   deliveredQuantity: optionalNumber.min(0),

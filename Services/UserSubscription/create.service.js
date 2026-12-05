@@ -140,10 +140,11 @@ const createUserSubscriptionInTransaction = async ({
          ON spp.subscriptionPlanUniqueId = sp.subscriptionPlanUniqueId
        WHERE ds.driverUniqueId = ?
          AND sp.isFree = TRUE
+         AND ds.subscriptionPlanPricingUniqueId = ?
          AND ds.userSubscriptionDeletedAt IS NULL
        LIMIT 1
        FOR UPDATE`,
-      [driverUniqueId],
+      [driverUniqueId, subscriptionPlanPricingUniqueId],
     );
     if (previousFreeSubscriptions.length > 0) {
       throw new AppError(

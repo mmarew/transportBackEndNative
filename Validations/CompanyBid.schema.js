@@ -2,6 +2,7 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
 const { PAGINATION, DOMAIN } = require("../Utils/Constants");
+const { moneySchema, dateAfter } = require("./Common.schema");
 
 // ── CompanyBidRequest ─────────────────────────────────────────────────────────
 
@@ -10,10 +11,20 @@ exports.submitBid = Joi.object({
   companyUniqueId: uuidSchema.required(),
   numberOfVehiclesOffered: Joi.number().integer().min(1).optional(),
   vehicleTypeUniqueId: uuidSchema.optional(),
-  proposedCostPerVehicle: Joi.number().greater(0).required(),
-  proposedTotalCost: Joi.number().min(0).optional().allow(null),
+  proposedCostPerVehicle: moneySchema("proposedCostPerVehicle", { min: 0 })
+    .positive()
+    .required(),
+  proposedTotalCost: moneySchema("proposedTotalCost", { min: 0 })
+    .optional()
+    .allow(null),
   proposedShippingDate: Joi.date().iso().optional().allow(null),
-  proposedDeliveryDate: Joi.date().iso().optional().allow(null),
+  proposedDeliveryDate: dateAfter(
+    "proposedDeliveryDate",
+    "proposedShippingDate",
+    "proposedDeliveryDate must be on or after proposedShippingDate",
+  )
+    .optional()
+    .allow(null),
   bidNotes: Joi.string().max(DOMAIN.MAX_LONG_TEXT_LENGTH).optional().allow("", null),
 }).unknown(true);
 

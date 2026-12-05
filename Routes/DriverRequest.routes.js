@@ -42,6 +42,9 @@ const {
   loadCompleted: loadCompletedSchema,
   updateDriverRequest: updateDriverRequestSchema,
   requestIdParams: requestIdParamsSchema,
+  cancelDriverRequestBody: cancelDriverRequestBodySchema,
+  cancelRequestQuery: cancelRequestQuerySchema,
+  noAnswerFromDriver: noAnswerFromDriverSchema,
 } = require("../Validations/DriverRequest.schema");
 const upload = require("../Config/MulterConfig");
 const { DRIVER_REQUEST_ENDPOINTS } = require("./EndPoints/driverRequest.endpoints");
@@ -796,6 +799,7 @@ router.put(
   DRIVER_REQUEST_ENDPOINTS.NO_ANSWER_FROM_DRIVER,
   verifyTokenOfAxios,
   verifyShippersIdentity,
+  validator(noAnswerFromDriverSchema),
   noAnswerFromDriver,
 );
 /**
@@ -1017,6 +1021,8 @@ router.put(
   DRIVER_REQUEST_ENDPOINTS.CANCEL_DRIVER_REQUEST,
   verifyTokenOfAxios,
   verifyDriversIdentity,
+  validator(cancelRequestQuerySchema, "query"),
+  validator(cancelDriverRequestBodySchema),
   cancelDriverRequest,
 );
 /**
@@ -1391,6 +1397,7 @@ router.delete(
   DRIVER_REQUEST_ENDPOINTS.DELETE_DRIVER_REQUEST,
   verifyTokenOfAxios,
   verifyDriversIdentity,
+  validator(requestIdParamsSchema, "params"),
   deleteRequestController,
 );
 

@@ -1,5 +1,11 @@
 const Joi = require("joi");
 const { optionalStrictPhoneSchema } = require("./Phone.schema");
+const { optionalEmailSchema } = require("./Common.schema");
+const { usersRoles } = require("../Utils/ListOfSeedData");
+
+// Highest seeded role id; queue org admins (11) and queue dispatchers (12)
+// were previously rejected by a hard-coded max(10).
+const MAX_ROLE_ID = Math.max(...Object.values(usersRoles));
 
 exports.accountStatusParams = Joi.object({
   ownerUserUniqueId: Joi.alternatives()
@@ -19,19 +25,13 @@ exports.accountStatusParams = Joi.object({
 
   phoneNumber: optionalStrictPhoneSchema("phoneNumber"),
 
-  email: Joi.string().email().optional().messages({
-    "string.email": "email must be a valid email address",
-    "string.base": "email must be a string",
-  }),
+  email: optionalEmailSchema("email"),
 
-  roleId: Joi.number().integer().min(1).max(10).required().messages({
+  roleId: Joi.number().integer().min(1).max(MAX_ROLE_ID).required().messages({
     "number.base": "roleId must be a number",
     "number.integer": "roleId must be an integer",
     "number.min": "roleId must be at least 1",
-    // Number("max(10)") exists only for the validator's default: this bound is
-    // kept because the UI only sends roleIds in [1, 10] today. Remove when
-    // roleIds become dynamic.
-    "number.max": "roleId must be at most 10",
+    "number.max": `roleId must be at most ${MAX_ROLE_ID}`,
     "any.required": "roleId is required",
   }),
 

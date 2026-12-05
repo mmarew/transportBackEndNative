@@ -6,6 +6,7 @@ const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
 const { validator } = require("../../Middleware/Validator");
 const {
   createUserBalance,
+  updateUserBalance,
   balanceParams,
 } = require("../../Validations/UserBalance.schema");
 const { USER_BALANCE_ENDPOINTS: EP } = require("../EndPoints/userBalance.endpoints");
@@ -30,6 +31,7 @@ router.put(
   EP.ROUTER.UPDATE_USER_BALANCE,
   verifyTokenOfAxios,
   validator(balanceParams, "params"),
+  validator(updateUserBalance),
   userBalanceController.updateUserBalance,
 );
 

@@ -5,20 +5,22 @@ const {
   strictPhoneSchema,
   optionalStrictPhoneSchema,
 } = require("./Phone.schema");
+const {
+  locationSchema: commonLocationSchema,
+  moneySchema,
+  optionalTextSchema,
+} = require("./Common.schema");
 
 // Driver request expects a nested currentLocation, not flat originLatitude/originLongitude.
 // description is optional: the app reverse-geocodes when it can, but a raw GPS fix
 // (no place name yet) is still a valid request — the services fall back to the
 // existing originPlace / coordinates string when it's missing.
-// unknown(true): the app sends the whole GPS Position.coords object (speed,
-// heading, altitude, accuracy, altitudeAccuracy, timestamp, ...) — never reject it.
-const locationSchema = Joi.object({
-  latitude: Joi.number().required(),
-  longitude: Joi.number().required(),
-  description: Joi.string().optional(),
-})
-  .unknown(true)
-  .required();
+// The shared validator strips the extra GPS Position.coords keys (speed,
+// heading, altitude, ...) instead of persisting or trusting them.
+const locationSchema = commonLocationSchema({
+  descriptionRequired: false,
+  descriptionMax: DOMAIN.MAX_VARCHAR_LENGTH,
+});
 
 exports.createRequest = Joi.object({
   currentLocation: locationSchema,
@@ -38,7 +40,7 @@ exports.requestIdParams = Joi.object({
 // Generic update driver request - body is the update payload
 exports.updateDriverRequest = Joi.object({
   journeyStatusId: Joi.number().integer().optional(),
-  originPlace: Joi.string().optional(),
+  originPlace: optionalTextSchema("originPlace", DOMAIN.MAX_VARCHAR_LENGTH),
   originLatitude: Joi.number()
     .min(DOMAIN.LATITUDE_MIN)
     .max(DOMAIN.LATITUDE_MAX)
@@ -51,7 +53,26 @@ exports.updateDriverRequest = Joi.object({
 }).unknown(true);
 
 exports.cancelRequestQuery = Joi.object({
-  //
+  // ownerUserUniqueId may be "self" or a UUID; the controller maps missing/self
+  // to the authenticated user. roleId and the cancellation reason are numeric.
+  userUniqueId: Joi.alternatives()
+    .try(uuidSchema, Joi.string().valid("self"))
+    .optional(),
+  roleId: Joi.number().integer().min(1).optional(),
+  cancellationReasonsTypeId: Joi.number().integer().min(1).optional(),
+}).unknown(true);
+
+// Body for the driver cancel/reject action.
+exports.cancelDriverRequestBody = Joi.object({
+  cancellationReasonsTypeId: Joi.number().integer().min(1).optional(),
+}).unknown(true);
+
+// Shipper-triggered "driver did not answer" report. Extra keys are tolerated
+// because the controller overwrites the status fields it owns before the
+// service runs.
+exports.noAnswerFromDriver = Joi.object({
+  shipperRequestUniqueId: uuidSchema.required(),
+  driverRequestUniqueId: uuidSchema.required(),
 }).unknown(true);
 
 exports.getCancellationNotificationsQuery = Joi.object({
@@ -84,7 +105,7 @@ exports.acceptShipperRequest = Joi.object({
   driverRequestUniqueId: uuidSchema.required(),
   shipperRequestUniqueId: uuidSchema.required(),
   journeyDecisionUniqueId: uuidSchema.required(),
-  shippingCostByDriver: Joi.number().min(0).required(),
+  shippingCostByDriver: moneySchema("shippingCostByDriver", { min: 0 }).required(),
 }).unknown(false);
 
 // Send updated driver location to shipper
@@ -248,9 +269,11 @@ exports.createAndAcceptNewRequest = Joi.object({
     "any.required": "shipperRequestUniqueId is required",
     "string.guid": "shipperRequestUniqueId must be a valid UUID",
   }),
-  shippingCostByDriver: Joi.number().min(0).required().messages({
-    "any.required": "shippingCostByDriver is required",
-    "number.min": "shippingCostByDriver must be at least 0",
-  }),
+  shippingCostByDriver: moneySchema("shippingCostByDriver", { min: 0 })
+    .required()
+    .messages({
+      "any.required": "shippingCostByDriver is required",
+      "number.min": "shippingCostByDriver must be at least 0",
+    }),
   currentLocation: locationSchema,
 }).unknown(true);

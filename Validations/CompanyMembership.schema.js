@@ -2,6 +2,7 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
 const { PAGINATION } = require("../Utils/Constants");
+const { dateAfter } = require("./Common.schema");
 
 exports.addMember = Joi.object({
   companyUniqueId: uuidSchema.required(),
@@ -10,7 +11,13 @@ exports.addMember = Joi.object({
     .optional(),
   companyRoleUniqueId: uuidSchema.required(),
   membershipStartDate: Joi.date().iso().required(),
-  membershipEndDate: Joi.date().iso().optional().allow(null),
+  membershipEndDate: dateAfter(
+    "membershipEndDate",
+    "membershipStartDate",
+    "membershipEndDate must be on or after membershipStartDate",
+  )
+    .optional()
+    .allow(null),
 }).unknown(true);
 
 exports.userParam = Joi.object({
@@ -27,7 +34,13 @@ exports.memberParams = Joi.object({
 exports.updateMember = Joi.object({
   companyRoleUniqueId: uuidSchema.optional(),
   membershipStartDate: Joi.date().iso().optional(),
-  membershipEndDate: Joi.date().iso().optional().allow(null),
+  membershipEndDate: dateAfter(
+    "membershipEndDate",
+    "membershipStartDate",
+    "membershipEndDate must be on or after membershipStartDate",
+  )
+    .optional()
+    .allow(null),
 })
   .min(1)
   .unknown(false)

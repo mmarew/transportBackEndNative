@@ -20,9 +20,13 @@ exports.createUserBalance = async (req, res, next) => {
   try {
     const user = req?.user;
     const result = await executeInTransaction(async () => {
-      return await prepareAndCreateNewBalance.createUserBalance({
+      // Never insert a client-supplied netBalance. prepareAndCreateNewBalance
+      // derives it from amount + addOrDeduct (and the current balance), which is
+      // the only trustworthy source for a wallet movement. The creator is the
+      // authenticated caller, not a body field.
+      return await prepareAndCreateNewBalance.prepareAndCreateNewBalance({
         ...req.body,
-        ...user,
+        userBalanceCreatedBy: user?.userUniqueId,
       });
     });
     ServerResponder(res, result);

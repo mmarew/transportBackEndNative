@@ -1,18 +1,38 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
-const { PAGINATION } = require("../Utils/Constants");
+const { PAGINATION, DOMAIN } = require("../Utils/Constants");
+const {
+  requiredTextSchema,
+  optionalTextSchema,
+} = require("./Common.schema");
 
 const nullTokenSchema = Joi.string().valid("null", "notNull");
 
+// DocumentTypes.documentTypeName is VARCHAR(50); the description is TEXT(2000).
+const DOCUMENT_TYPE_NAME_MAX = 50;
+const DOCUMENT_TYPE_DESCRIPTION_MAX = DOMAIN.MAX_LONG_TEXT_LENGTH;
+
 exports.createDocumentType = Joi.object({
-  documentTypeName: Joi.string().required(),
-  documentTypeDescription: Joi.string().optional().allow(""),
+  documentTypeName: requiredTextSchema(
+    "documentTypeName",
+    DOCUMENT_TYPE_NAME_MAX,
+  ),
+  documentTypeDescription: optionalTextSchema(
+    "documentTypeDescription",
+    DOCUMENT_TYPE_DESCRIPTION_MAX,
+  ),
   isRequired: Joi.boolean().optional(),
 }).unknown(true);
 
 exports.updateDocumentType = Joi.object({
-  documentTypeName: Joi.string().optional(),
-  documentTypeDescription: Joi.string().optional().allow(""),
+  documentTypeName: optionalTextSchema(
+    "documentTypeName",
+    DOCUMENT_TYPE_NAME_MAX,
+  ),
+  documentTypeDescription: optionalTextSchema(
+    "documentTypeDescription",
+    DOCUMENT_TYPE_DESCRIPTION_MAX,
+  ),
   isRequired: Joi.boolean().optional(),
   uploadedDocumentName: Joi.string().optional().allow(""),
   uploadedDocumentTypeId: Joi.string().optional().allow(""),

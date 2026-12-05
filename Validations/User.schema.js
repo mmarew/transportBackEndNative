@@ -5,10 +5,16 @@ const {
   strictPhoneSchema,
   phoneSearchSchema,
 } = require("./Phone.schema");
+const {
+  requiredNameSchema,
+  optionalNameSchema,
+  optionalEmailSchema,
+  optionalTextSchema,
+} = require("./Common.schema");
 
 // Helper schemas
 const phoneNumberSchema = strictPhoneSchema("phoneNumber");
-const emailSchema = Joi.string().email().allow("", null).optional();
+const emailSchema = optionalEmailSchema("email");
 const numericOtpMin = Number(`1${"0".repeat(DOMAIN.OTP_LENGTH - 1)}`);
 const numericOtpMax = Number("9".repeat(DOMAIN.OTP_LENGTH));
 const OTPSchema = Joi.alternatives()
@@ -33,10 +39,10 @@ exports.createUser = Joi.object({
     )
     .required(),
   statusId: Joi.number().integer().default(USER_STATUS.ACTIVE),
-  fullName: Joi.string().when("roleId", {
+  fullName: Joi.when("roleId", {
     is: usersRoles.driverRoleId,
-    then: Joi.required(),
-    otherwise: Joi.optional(),
+    then: requiredNameSchema("fullName"),
+    otherwise: optionalNameSchema("fullName"),
   }),
   email: emailSchema.optional(),
   userRoleStatusDescription: Joi.string().optional(),
@@ -45,7 +51,7 @@ exports.createUser = Joi.object({
 }).unknown(true); // Allow unknown for now as User creation might have many fields
 
 exports.createUserByAdmin = Joi.object({
-  fullName: Joi.string().required(),
+  fullName: requiredNameSchema("fullName"),
   email: emailSchema.optional(),
   phoneNumber: phoneNumberSchema.required(),
   roleId: Joi.number()
@@ -63,7 +69,7 @@ exports.createUserByAdmin = Joi.object({
 }).unknown(true);
 
 exports.createUserByQueueAdmin = Joi.object({
-  fullName: Joi.string().required(),
+  fullName: requiredNameSchema("fullName"),
   email: emailSchema.optional(),
   phoneNumber: phoneNumberSchema.required(),
   // A Queue Dispatcher (12) is created by a Queue Organization Admin (11).
@@ -130,14 +136,17 @@ exports.restoreUser = Joi.object({
 
 exports.updateUser = Joi.object({
   // Allows updating fields
-  fullName: Joi.string().optional(),
+  fullName: optionalNameSchema("fullName"),
   email: emailSchema,
   phoneNumber: phoneNumberSchema.optional(),
   // Profile Photo related fields (used in UserController.updateUser)
   profilePhotoTypeId: Joi.alternatives()
     .try(Joi.number().integer(), Joi.string())
     .optional(),
-  ProfilePhotoDescription: Joi.string().optional().allow("", null),
+  ProfilePhotoDescription: optionalTextSchema(
+    "ProfilePhotoDescription",
+    DOMAIN.MAX_VARCHAR_LENGTH,
+  ),
   ProfilePhotoExpirationDate: Joi.alternatives()
     .try(Joi.date(), Joi.string())
     .optional()

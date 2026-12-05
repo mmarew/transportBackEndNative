@@ -70,6 +70,19 @@ All thrown errors flow to `Middleware/GlobalErrorHandler.js` and are rendered as
   characters are rejected. Direct service callers that bypass Joi re-check with
   `assertValidPhoneNumber()` (`Utils/PhoneNumber.js`); invalid values return
   `400` and are never persisted.
+- Other write inputs share `Validations/Common.schema.js`: names and free text
+  are trimmed, capped to the underlying column length, and reject ASCII control
+  characters (Unicode, including Amharic, is preserved); email is
+  `trim().lowercase().email().max(255)`; coordinates are bounded to
+  `[-90, 90]` / `[-180, 180]`; money/quantities are bounded to their `DECIMAL`
+  ranges; and paired dates use `dateAfter()` so an end date cannot precede its
+  start date. These helpers apply to write/identity fields only — search
+  filters stay loose.
+- MySQL client errors (value too long, out of range, truncated, duplicate,
+  missing FK target) are mapped to a safe `400` in
+  `Middleware/GlobalErrorHandler.js` instead of surfacing as a masked `500`.
+- Wallet movements are derived server-side: `POST /api/finance/userBalance`
+  accepts `amount` + `addOrDeduct`, never a client-supplied `netBalance`.
 
 ## 5. Pagination and sorting
 

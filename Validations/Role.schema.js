@@ -1,5 +1,9 @@
 const Joi = require("joi");
-const { PAGINATION } = require("../Utils/Constants");
+const { PAGINATION, DOMAIN } = require("../Utils/Constants");
+const {
+  requiredTextSchema,
+  optionalTextSchema,
+} = require("./Common.schema");
 
 const uuidSchema = Joi.string().pattern(
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
@@ -7,14 +11,18 @@ const uuidSchema = Joi.string().pattern(
 
 const nullTokenSchema = Joi.string().valid("null", "notNull");
 
+// Roles.roleName is VARCHAR(50); roleDescription is VARCHAR(255).
+const ROLE_NAME_MAX = 50;
+const ROLE_DESCRIPTION_MAX = DOMAIN.MAX_VARCHAR_LENGTH;
+
 exports.createRole = Joi.object({
-  roleName: Joi.string().required(),
-  description: Joi.string().optional().allow(""),
+  roleName: requiredTextSchema("roleName", ROLE_NAME_MAX),
+  description: optionalTextSchema("description", ROLE_DESCRIPTION_MAX),
 }).unknown(true);
 
 exports.updateRole = Joi.object({
-  roleName: Joi.string().optional(),
-  description: Joi.string().optional().allow(""),
+  roleName: optionalTextSchema("roleName", ROLE_NAME_MAX),
+  description: optionalTextSchema("description", ROLE_DESCRIPTION_MAX),
 }).unknown(true);
 
 exports.roleParams = Joi.object({

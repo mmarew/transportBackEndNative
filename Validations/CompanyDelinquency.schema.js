@@ -1,12 +1,19 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
-const { PAGINATION } = require("../Utils/Constants");
+const { PAGINATION, DOMAIN } = require("../Utils/Constants");
+const { optionalTextSchema, requiredTextSchema } = require("./Common.schema");
+
+const DELINQUENCY_DESCRIPTION_MAX = DOMAIN.MAX_LONG_TEXT_LENGTH;
+const BAN_REASON_MAX = DOMAIN.MAX_LONG_TEXT_LENGTH;
 
 // POST /api/admin/company-delinquency
 exports.createCompanyDelinquency = Joi.object({
   companyUniqueId:          uuidSchema.required(),
   delinquencyTypeUniqueId:  uuidSchema.required(),
-  delinquencyDescription:   Joi.string().optional(),
+  delinquencyDescription:   optionalTextSchema(
+    "delinquencyDescription",
+    DELINQUENCY_DESCRIPTION_MAX,
+  ),
   journeyDecisionUniqueId:  uuidSchema.optional(),
   companyBidRequestUniqueId: uuidSchema.optional(),
   skipDuplicateCheck:       Joi.boolean().optional(),
@@ -44,7 +51,7 @@ exports.pendingDelinquenciesQuery = Joi.object({
 exports.banCompany = Joi.object({
   companyUniqueId:              uuidSchema.required(),
   companyDelinquencyUniqueId:   uuidSchema.required(),
-  banReason:                    Joi.string().required(),
+  banReason:                    requiredTextSchema("banReason", BAN_REASON_MAX),
   banDurationDays:              Joi.number().integer().min(1).required(),
 }).unknown(true);
 

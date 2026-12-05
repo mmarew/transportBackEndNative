@@ -91,6 +91,11 @@ const DOMAIN = {
   MAX_REQUEST_VEHICLES: 100,
   MAX_PERCENTAGE: 100,
   MAX_MONEY_AMOUNT: 999999.99,
+  // Numeric ceilings for the DECIMAL columns used by shipping/balance and
+  // quantity fields. Values above these would otherwise surface as a MySQL
+  // out-of-range error (HTTP 500) instead of a clean 400.
+  MAX_DECIMAL_10_2: 99999999.99,
+  MAX_DECIMAL_15_2: 9999999999999.99,
   MIN_RESPONSE_LENGTH: 10,
   BCRYPT_SALT_ROUNDS: 10,
 };

@@ -2,6 +2,7 @@ const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
 const { PAGINATION } = require("../Utils/Constants");
 const { phoneSearchSchema } = require("./Phone.schema");
+const { moneySchema } = require("./Common.schema");
 
 exports.createJourney = Joi.object({
   // Add required fields based on Logic (often created via request acceptance, but if manual:)
@@ -11,7 +12,9 @@ exports.createJourney = Joi.object({
 
 exports.updateJourney = Joi.object({
   endTime: Joi.date().optional(),
-  fare: Joi.number().optional(),
+  // Journey.fare is DECIMAL(10,2). A negative fare has no meaning and an
+  // oversized one would fail in MySQL rather than here.
+  fare: moneySchema("fare", { min: 0 }).optional(),
   journeyStatusId: Joi.number().integer().optional(),
 }).unknown(true);
 
