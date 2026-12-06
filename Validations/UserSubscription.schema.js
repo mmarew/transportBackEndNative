@@ -22,6 +22,10 @@ exports.updateUserSubscription = Joi.object({
   driverUniqueId: Joi.alternatives()
     .try(Joi.string().valid("self"), uuidSchema)
     .optional(),
+  userUniqueId: Joi.alternatives()
+    .try(Joi.string().valid("self"), uuidSchema)
+    .optional(),
+  ownerType: Joi.string().valid("DRIVER", "COMPANY").optional(),
 }).unknown(true);
 
 exports.userSubscriptionParams = Joi.object({
@@ -53,6 +57,10 @@ exports.getUserSubscriptionsQuery = Joi.object({
   driverUniqueId: Joi.alternatives()
     .try(Joi.string().valid("self"), uuidSchema)
     .optional(),
+  userUniqueId: Joi.alternatives()
+    .try(Joi.string().valid("self"), uuidSchema)
+    .optional(),
+  ownerType: Joi.string().valid("DRIVER", "COMPANY").optional(),
   subscriptionPlanUniqueId: uuidSchema.optional(),
 
   // Status filters

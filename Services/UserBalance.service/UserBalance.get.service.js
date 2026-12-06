@@ -122,16 +122,26 @@ const getuserBalanceById = async (userBalanceUniqueId) => {
   return { message: "User balance fetched successfully", data: result[0] };
 };
 
-// Get the last driver balance record by userUniqueId
-const getDriverLastBalanceByUserUniqueId = async (userUniqueId) => {
+// Get the last balance record by (ownerType, userUniqueId)
+const getDriverLastBalanceByUserUniqueId = async (
+  userUniqueId,
+  ownerType = "DRIVER",
+) => {
+  const resolvedOwnerType =
+    String(ownerType || "DRIVER").toUpperCase() === "COMPANY"
+      ? "COMPANY"
+      : "DRIVER";
   const sql = `
     SELECT * FROM UserBalance 
-    WHERE userUniqueId = ? 
+    WHERE ownerType = ? AND userUniqueId = ? 
     ORDER BY userBalanceId DESC 
     LIMIT 1
   `;
   const executor = transactionStorage.getStore() || pool;
-  const [results] = await executor.query(sql, [userUniqueId]);
+  const [results] = await executor.query(sql, [
+    resolvedOwnerType,
+    userUniqueId,
+  ]);
 
   if (results.length === 0) {
     throw new AppError("Driver balance not found", AppError.NOT_FOUND);
@@ -211,16 +221,29 @@ const getuserBalanceByDateRange = async ({
   fromDate,
   toDate,
   userUniqueId,
+  ownerType = "DRIVER",
   offset = 0, // Add offset parameter with default 0
 }) => {
+  const resolvedOwnerType =
+    String(ownerType || "DRIVER").toUpperCase() === "COMPANY"
+      ? "COMPANY"
+      : "DRIVER";
   let results = null;
   if (fromDate === "lastTen" && toDate === "lastTen") {
-    const sql = `SELECT * FROM UserBalance WHERE userUniqueId=? ORDER BY userBalanceId DESC LIMIT 10`;
+    const sql = `SELECT * FROM UserBalance WHERE ownerType=? AND userUniqueId=? ORDER BY userBalanceId DESC LIMIT 10`;
     const executor2 = transactionStorage.getStore() || pool;
-    results = (await executor2.query(sql, [userUniqueId]))[0];
+    results = (
+      await executor2.query(sql, [resolvedOwnerType, userUniqueId])
+    )[0];
   } else {
-    const sql2 = `SELECT * FROM UserBalance WHERE transactionTime BETWEEN ? AND ? AND userUniqueId=? ORDER BY userBalanceId DESC LIMIT 30 OFFSET ?`;
-    const values = [fromDate, toDate, userUniqueId, Number(offset)];
+    const sql2 = `SELECT * FROM UserBalance WHERE transactionTime BETWEEN ? AND ? AND ownerType=? AND userUniqueId=? ORDER BY userBalanceId DESC LIMIT 30 OFFSET ?`;
+    const values = [
+      fromDate,
+      toDate,
+      resolvedOwnerType,
+      userUniqueId,
+      Number(offset),
+    ];
     const executor3 = transactionStorage.getStore() || pool;
     results = (await executor3.query(sql2, values))[0];
   }
@@ -292,6 +315,7 @@ const getUserBalanceByFilterServices = async (query, connection) => {
   const {
     userBalanceUniqueId,
     userUniqueId,
+    ownerType,
     transactionType,
     transactionUniqueId,
     startDate,
@@ -314,6 +338,11 @@ const getUserBalanceByFilterServices = async (query, connection) => {
   if (userUniqueId) {
     whereClauses.push(`userUniqueId = ?`);
     params.push(userUniqueId);
+  }
+
+  if (ownerType) {
+    whereClauses.push(`ownerType = ?`);
+    params.push(String(ownerType).toUpperCase());
   }
 
   if (transactionType) {

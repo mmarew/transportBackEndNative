@@ -59,28 +59,35 @@ CREATE TABLE IF NOT EXISTS FinancialInstitutionAccounts (
   FOREIGN KEY (financialInstitutionAccountUpdatedBy) REFERENCES Users(userUniqueId),
   FOREIGN KEY (financialInstitutionAccountDeletedBy) REFERENCES Users(userUniqueId)
 );
---  Main table representing driver subscriptions via deposits
+--  Deposits for drivers AND companies. userUniqueId is either
+--  Users.userUniqueId (ownerType='DRIVER') or
+--  TransportCompany.companyUniqueId (ownerType='COMPANY').
 CREATE TABLE IF NOT EXISTS UserDeposit (
   userDepositId INT AUTO_INCREMENT PRIMARY KEY,
   userDepositUniqueId VARCHAR(36) NOT NULL UNIQUE,
-  driverUniqueId VARCHAR(36) NOT NULL,
+  userUniqueId VARCHAR(36) NOT NULL,  -- Users.userUniqueId or TransportCompany.companyUniqueId
+  ownerType ENUM('DRIVER','COMPANY') NOT NULL DEFAULT 'DRIVER',
   depositAmount DOUBLE NOT NULL,
   depositSourceUniqueId VARCHAR(36) NOT NULL,
   accountUniqueId varchar(36) null, 
   depositStatus enum('requested','approved','rejected','FAILED','PENDING','COMPLETED') default "requested",
-  depositURL text NOT NULL,
+  depositURL text NOT NULL,  -- Original checkout URL (SANTIMPAY) or receipt URL (manual)
+  externalTransactionId VARCHAR(255) NULL,  -- SantimPay txnId / bank reference, kept separate from depositURL
   depositTime DATETIME NOT NULL,
   acceptRejectReason VARCHAR(2000),
-  userDepositCreatedBy VARCHAR(36) NOT NULL,  -- Who created the driver deposit
-  userDepositUpdatedBy VARCHAR(36) NULL,  -- Who updated the driver deposit
-  userDepositDeletedBy VARCHAR(36) NULL,  -- Who deleted the driver deposit
+  userDepositCreatedBy VARCHAR(36) NOT NULL,  -- Human actor (Users.userUniqueId)
+  userDepositUpdatedBy VARCHAR(36) NULL,  -- Human actor (Users.userUniqueId)
+  userDepositDeletedBy VARCHAR(36) NULL,  -- Human actor (Users.userUniqueId)
   userDepositCreatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
-  userDepositUpdatedAt DATETIME NULL,  -- When the driver deposit was updated
-  userDepositDeletedAt DATETIME NULL,  -- When the driver deposit was deleted
+  userDepositUpdatedAt DATETIME NULL,  -- When the deposit was updated
+  userDepositDeletedAt DATETIME NULL,  -- When the deposit was deleted
 
+  UNIQUE KEY uq_userDeposit_externalTransactionId (externalTransactionId),
+  INDEX idx_userDeposit_owner (ownerType, userUniqueId),
+  INDEX idx_userDeposit_owner_status (ownerType, userUniqueId, depositStatus),
   FOREIGN KEY (accountUniqueId) REFERENCES FinancialInstitutionAccounts(accountUniqueId),
-  
-  FOREIGN KEY (driverUniqueId) REFERENCES Users(userUniqueId),
+
+  -- No FK on (ownerType, userUniqueId): the owner may be Users or TransportCompany.
   FOREIGN KEY (depositSourceUniqueId) REFERENCES DepositSource(depositSourceUniqueId),
   FOREIGN KEY (userDepositCreatedBy) REFERENCES Users(userUniqueId),
   FOREIGN KEY (userDepositUpdatedBy) REFERENCES Users(userUniqueId),
@@ -155,20 +162,23 @@ CREATE TABLE IF NOT EXISTS UserRefund (
 
 CREATE TABLE IF NOT EXISTS UserBalance (
     userBalanceId INT AUTO_INCREMENT PRIMARY KEY,
-    userBalanceUniqueId VARCHAR(36) UNIQUE NOT NULL,  -- UUID for driver balance
-    userUniqueId VARCHAR(36) NOT NULL,  -- Foreign key to Users driver
-    transactionType enum('Deposit', 'Commission','Transfer','Refund','Subscription',"freeGift") NOT NULL,  -- Type of transaction
+    userBalanceUniqueId VARCHAR(36) UNIQUE NOT NULL,  -- UUID for the balance row
+    userUniqueId VARCHAR(36) NOT NULL,  -- Users.userUniqueId or TransportCompany.companyUniqueId
+    ownerType ENUM('DRIVER','COMPANY') NOT NULL DEFAULT 'DRIVER',
+    transactionType enum('Deposit', 'Commission','Transfer','Refund','Subscription',"freeGift",'Expense','Adjustment') NOT NULL,  -- Type of transaction
     transactionUniqueId VARCHAR(36) NOT NULL,  -- UUID for 'Deposit', 'Commission','Transfer','Refund','Subscription'
     transactionTime DATETIME NOT NULL,  -- Time of transaction
     userBalanceAdjustmentType enum('reversal','adjustment', 'creation') NOT NULL,  -- Type of adjustment for user balance
     netBalance DECIMAL(10, 2) NOT NULL,  -- Balance which is previous balance + (deposit or - Commission)
-    userBalanceCreatedBy VARCHAR(36) NOT NULL,  -- Who created the driver balance
-    userBalanceUpdatedBy VARCHAR(36) NULL,  -- Who updated the driver balance
-    userBalanceDeletedBy VARCHAR(36) NULL,  -- Who deleted the driver balance
-    userBalanceCreatedAt DATETIME NOT NULL,  -- When the driver balance was created
-    userBalanceUpdatedAt DATETIME NULL,  -- When the driver balance was updated
-    userBalanceDeletedAt DATETIME NULL,  -- When the driver balance was deleted
-    FOREIGN KEY (userUniqueId) REFERENCES Users(userUniqueId),
+    userBalanceCreatedBy VARCHAR(36) NOT NULL,  -- Human actor (Users.userUniqueId)
+    userBalanceUpdatedBy VARCHAR(36) NULL,  -- Human actor (Users.userUniqueId)
+    userBalanceDeletedBy VARCHAR(36) NULL,  -- Human actor (Users.userUniqueId)
+    userBalanceCreatedAt DATETIME NOT NULL,  -- When the balance row was created
+    userBalanceUpdatedAt DATETIME NULL,  -- When the balance row was updated
+    userBalanceDeletedAt DATETIME NULL,  -- When the balance row was deleted
+
+    INDEX idx_userBalance_owner (ownerType, userUniqueId, userBalanceId),
+    -- No FK on (ownerType, userUniqueId): the owner may be Users or TransportCompany.
     FOREIGN KEY (userBalanceCreatedBy) REFERENCES Users(userUniqueId),
     FOREIGN KEY (userBalanceUpdatedBy) REFERENCES Users(userUniqueId),
     FOREIGN KEY (userBalanceDeletedBy) REFERENCES Users(userUniqueId)

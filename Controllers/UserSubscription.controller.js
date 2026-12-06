@@ -8,14 +8,17 @@ exports.createUserSubscription = async (req, res, next) => {
     const { subscriptionPlanPricingUniqueId, startDate, endDate } = req.body;
     const user = req.user;
 
-    let driverUniqueId = req?.params?.driverUniqueId;
-    if (driverUniqueId === "self") {
-      driverUniqueId = user?.userUniqueId;
+    let userUniqueId =
+      req?.params?.userUniqueId || req?.params?.driverUniqueId;
+    if (userUniqueId === "self") {
+      userUniqueId = user?.userUniqueId;
     }
 
     const result = await executeInTransaction(async () => {
       return await service.createUserSubscription({
-        driverUniqueId,
+        ownerType: "DRIVER",
+        userUniqueId,
+        driverUniqueId: userUniqueId,
         subscriptionPlanPricingUniqueId,
         startDate,
         endDate,
@@ -93,18 +96,24 @@ exports.getUserSubscriptions = async (req, res, next) => {
       sortOrder = "DESC",
     } = req.query;
 
-    // Handle 'self' pattern for driverUniqueId or userUniqueId
-    let driverUniqueId = req.query.driverUniqueId || req.query.userUniqueId;
-    if (driverUniqueId === "self") {
-      driverUniqueId = user?.userUniqueId;
+    // Handle 'self' pattern for userUniqueId or the deprecated driverUniqueId
+    let userUniqueId = req.query.userUniqueId || req.query.driverUniqueId;
+    const isSelf = userUniqueId === "self";
+    if (isSelf) {
+      userUniqueId = user?.userUniqueId;
     }
+    const ownerType =
+      req.query.ownerType ||
+      (isSelf || req.query.driverUniqueId ? "DRIVER" : undefined);
 
     // Build filter object
     const filters = {
       page: parseInt(page),
       limit: parseInt(limit),
       userSubscriptionUniqueId,
-      driverUniqueId,
+      ownerType,
+      userUniqueId,
+      driverUniqueId: req.query.driverUniqueId,
       subscriptionPlanUniqueId,
       isActive:
         isActive !== undefined

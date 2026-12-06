@@ -20,6 +20,8 @@ const getUserSubscriptionsWithFilters = async (filters = {}, connection) => {
     limit = 10,
     // ID filters
     userSubscriptionUniqueId,
+    userUniqueId,
+    ownerType,
     driverUniqueId,
     subscriptionPlanPricingUniqueId,
     // Status filters
@@ -58,9 +60,17 @@ const getUserSubscriptionsWithFilters = async (filters = {}, connection) => {
     whereClauses.push("ds.userSubscriptionUniqueId = ?");
     queryParams.push(userSubscriptionUniqueId);
   }
-  if (driverUniqueId) {
-    whereClauses.push("ds.driverUniqueId = ?");
-    queryParams.push(driverUniqueId);
+  const ownerId = userUniqueId || driverUniqueId;
+  if (ownerType) {
+    whereClauses.push("ds.ownerType = ?");
+    queryParams.push(String(ownerType).toUpperCase());
+  } else if (driverUniqueId && !userUniqueId) {
+    whereClauses.push("ds.ownerType = ?");
+    queryParams.push("DRIVER");
+  }
+  if (ownerId) {
+    whereClauses.push("ds.userUniqueId = ?");
+    queryParams.push(ownerId);
   }
   if (subscriptionPlanPricingUniqueId) {
     whereClauses.push("spp.subscriptionPlanPricingUniqueId = ?");
@@ -240,27 +250,39 @@ const getUnassignedFreePlans = async (filters = {}, connection) => {
   const {
     page = 1,
     limit = 10,
+    userUniqueId,
+    ownerType,
     driverUniqueId,
-    // MANDATORY: need to know which driver to check for
+    // MANDATORY: need to know which owner to check for
     planName,
     planDescription,
     sortBy = "planName",
     sortOrder = "ASC"
   } = filters;
-  if (!driverUniqueId) {
-    throw new AppError("driverUniqueId is required to check unassigned free plans", AppError.BAD_REQUEST);
+  const ownerId = userUniqueId || driverUniqueId;
+  const resolvedOwnerType = ownerType
+    ? String(ownerType).toUpperCase()
+    : "DRIVER";
+  if (!ownerId) {
+    throw new AppError("userUniqueId is required to check unassigned free plans", AppError.BAD_REQUEST);
   }
   const safeLimit = Math.max(1, parseInt(limit));
   const offset = (page - 1) * safeLimit;
-  const whereClauses = ["sp.isFree = TRUE"];
-  const params = [driverUniqueId];
+  const whereClauses = [
+    "sp.isFree = TRUE",
+    resolvedOwnerType === "COMPANY"
+      ? "(sp.audience = 'COMPANY' OR sp.audience = 'BOTH')"
+      : "(sp.audience = 'DRIVER' OR sp.audience = 'BOTH')",
+  ];
+  const params = [resolvedOwnerType, ownerId];
   whereClauses.push(`
     NOT EXISTS (
       SELECT 1 
       FROM UserSubscription ds 
       JOIN SubscriptionPlanPricing spp2 ON ds.subscriptionPlanPricingUniqueId = spp2.subscriptionPlanPricingUniqueId
       WHERE spp2.subscriptionPlanUniqueId = sp.subscriptionPlanUniqueId
-        AND ds.driverUniqueId = ?
+        AND ds.ownerType = ?
+        AND ds.userUniqueId = ?
     )
   `);
   if (planName) {
@@ -284,7 +306,8 @@ const getUnassignedFreePlans = async (filters = {}, connection) => {
         FROM UserSubscription ds
         JOIN SubscriptionPlanPricing spp2 ON ds.subscriptionPlanPricingUniqueId = spp2.subscriptionPlanPricingUniqueId
         WHERE spp2.subscriptionPlanUniqueId = sp.subscriptionPlanUniqueId
-          AND ds.driverUniqueId = ?
+          AND ds.ownerType = ?
+          AND ds.userUniqueId = ?
       ) as hasEverHadPlan
     FROM SubscriptionPlan sp
     INNER JOIN SubscriptionPlanPricing spp
@@ -303,7 +326,13 @@ const getUnassignedFreePlans = async (filters = {}, connection) => {
     ${whereClause}
   `;
   const executor = transactionStorage.getStore() || connection || pool;
-  const [rows] = await executor.query(sql, [driverUniqueId, ...params, safeLimit, offset]);
+  const [rows] = await executor.query(sql, [
+    resolvedOwnerType,
+    ownerId,
+    ...params,
+    safeLimit,
+    offset,
+  ]);
   const [countRes] = await executor.query(countSql, params);
   const total = countRes[0]?.total || 0;
   return {

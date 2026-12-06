@@ -24,7 +24,13 @@ const updateUserSubscriptionByUniqueId = async (userSubscriptionUniqueId, data) 
   }
 
   // Exclude fields that should never be updated
-  const excludedFields = ["userSubscriptionUniqueId", "userSubscriptionId"];
+  const excludedFields = [
+    "userSubscriptionUniqueId",
+    "userSubscriptionId",
+    "driverUniqueId",
+    "userUniqueId",
+    "ownerType",
+  ];
 
   // Build dynamic SET clause
   const updates = [];

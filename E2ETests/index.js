@@ -79,6 +79,7 @@ const {
   testUpdateUserSubscription,
   testDeleteUserSubscription,
   testFreeSubscriptionPostponesPaidPlans,
+  runCompanyFinanceTests,
 } = require("./Finance");
 const {
   testReportWrongEmail,
@@ -295,6 +296,7 @@ const initiateTest = async () => {
     await safe("testUpdateUserWithFileUpload", testUpdateUserWithFileUpload)();
     await safe("runCompanyFlow", runCompanyFlow)();
     await safe("runCompanyEndpointTests", runCompanyEndpointTests)();
+    await safe("runCompanyFinanceTests", runCompanyFinanceTests)();
     await safe("testCompanyTargetLazyCreationWorkflow", testCompanyTargetLazyCreationWorkflow)();
     // Driver/vehicle assignment must run BEFORE the cancel-rules phase: the
     // shipper-accepted bid it needs is cancelled there, so scheduling it after

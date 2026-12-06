@@ -4,17 +4,30 @@ const { pool } = require("../../Middleware/Database.config");
 const { transactionStorage } = require("../../Utils/TransactionContext");
 const { currentDate } = require("../../Utils/CurrentDate");
 const AppError = require("../../Utils/AppError");
+const { resolvePaymentOwner } = require("../PaymentOwner.service");
 
-const getDriverLastBalance = async (driverUniqueId, connection = null) => {
+const db = (connection) =>
+  transactionStorage.getStore() || connection || pool;
+
+const getDriverLastBalance = async (owner, connection = null) => {
+  // Backwards compatible with the old `getDriverLastBalance(driverUniqueId)`.
+  const resolvedOwner =
+    typeof owner === "string"
+      ? resolvePaymentOwner({ driverUniqueId: owner })
+      : resolvePaymentOwner(owner || {});
+
   const sql = `
     SELECT *
     FROM UserBalance
-    WHERE userUniqueId = ?
+    WHERE ownerType = ? AND userUniqueId = ?
     ORDER BY userBalanceId DESC
     LIMIT 1
   `;
-  const executor = transactionStorage.getStore() || connection || pool;
-  const [result] = await executor.query(sql, [driverUniqueId]);
+  const executor = db(connection);
+  const [result] = await executor.query(sql, [
+    resolvedOwner.ownerType,
+    resolvedOwner.userUniqueId,
+  ]);
 
   if (result.length === 0) {
     throw new AppError("No balance record found", AppError.NOT_FOUND);
@@ -27,17 +40,24 @@ const getDriverLastBalance = async (driverUniqueId, connection = null) => {
 const prepareAndCreateNewBalance = async ({
   amount,
   addOrDeduct,
+  userUniqueId,
+  ownerType,
   driverUniqueId,
   transactionUniqueId,
   transactionType,
-  isFree,
   userBalanceCreatedBy,
 }) => {
+  const owner = resolvePaymentOwner({
+    ownerType,
+    userUniqueId,
+    driverUniqueId,
+  });
+
   //  validation to all incoming args
   if (
-    !amount ||
+    amount === undefined ||
+    amount === null ||
     !addOrDeduct ||
-    !driverUniqueId ||
     !transactionUniqueId ||
     !transactionType
   ) {
@@ -46,7 +66,7 @@ const prepareAndCreateNewBalance = async ({
 
   let netBalance = 0;
   try {
-    const currentBalance = await getDriverLastBalance(driverUniqueId);
+    const currentBalance = await getDriverLastBalance(owner);
     logger.debug(
       "prepareAndCreateNewBalance ~ currentBalance:",
       currentBalance,
@@ -58,18 +78,22 @@ const prepareAndCreateNewBalance = async ({
 
   // Deductions are allowed to drive the net balance negative (debt): 0 or
   // insufficient balance does NOT block a deduction (e.g. a commission). The
-  // resulting deficit is a driver debt against the platform.
+  // resulting deficit is a driver/company debt against the platform.
   const newBalance =
     addOrDeduct === "add"
       ? netBalance + Number(amount)
       : netBalance - Number(amount);
 
   if (addOrDeduct === "add" && newBalance <= 0 && Number(amount) > 0) {
-    throw new AppError("User balance overflow or incorrect addition", AppError.BAD_REQUEST);
+    throw new AppError(
+      "User balance overflow or incorrect addition",
+      AppError.BAD_REQUEST,
+    );
   }
 
   const newNetBalanceData = {
-    userUniqueId: driverUniqueId,
+    ownerType: owner.ownerType,
+    userUniqueId: owner.userUniqueId,
     transactionType,
     transactionUniqueId,
     netBalance: newBalance,
@@ -80,12 +104,31 @@ const prepareAndCreateNewBalance = async ({
 
 const createUserBalance = async (data, connection = null) => {
   logger.debug("createUserBalance ~ data:", data);
-  const executor = transactionStorage.getStore() || connection || pool;
+  const executor = db(connection);
+
+  const owner = resolvePaymentOwner({
+    ownerType: data?.ownerType,
+    userUniqueId: data?.userUniqueId,
+    driverUniqueId: data?.driverUniqueId,
+  });
+
+  // *CreatedBy keeps its FK to Users. A company id must never be written here;
+  // company writes must pass the acting member's Users.userUniqueId.
+  const userBalanceCreatedBy =
+    data?.userBalanceCreatedBy ||
+    (owner.ownerType === "DRIVER" ? owner.userUniqueId : null);
+  if (!userBalanceCreatedBy) {
+    throw new AppError(
+      "userBalanceCreatedBy is required for company balances",
+      AppError.BAD_REQUEST,
+    );
+  }
+
   // Verify existence of data transactionUniqueId in userBalance
   const transactionTime = currentDate();
   const sqlToGetData = `
     SELECT * FROM UserBalance 
-    WHERE transactionUniqueId = ? AND transactionType = ?
+    WHERE transactionUniqueId = ? AND transactionType = ? AND ownerType = ?
   `;
   const targetedTransactionType = data?.transactionType;
   // transactionUniqueId is the business transaction's OWN unique id (deposit,
@@ -99,6 +142,7 @@ const createUserBalance = async (data, connection = null) => {
   const [existingRecords] = await executor.query(sqlToGetData, [
     data.transactionUniqueId,
     targetedTransactionType,
+    owner.ownerType,
   ]);
 
   const adjustmentType = data?.userBalanceAdjustmentType || "creation";
@@ -113,20 +157,19 @@ const createUserBalance = async (data, connection = null) => {
 
   const sqlInsert = `
     INSERT INTO UserBalance (
-      userBalanceUniqueId, userUniqueId, transactionType, 
+      userBalanceUniqueId, userUniqueId, ownerType, transactionType, 
       transactionUniqueId, transactionTime, netBalance,
       userBalanceAdjustmentType, userBalanceCreatedBy, userBalanceCreatedAt
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `;
   const userBalanceUniqueId = uuidv4();
-  const userUniqueId = data?.userUniqueId;
   const transactionType = data?.transactionType;
   const transactionUniqueId = data?.transactionUniqueId;
   const netBalance = data?.netBalance;
-  const userBalanceCreatedBy = data?.userBalanceCreatedBy || userUniqueId;
   const values = [
     userBalanceUniqueId,
-    userUniqueId,
+    owner.userUniqueId,
+    owner.ownerType,
     transactionType,
     transactionUniqueId,
     transactionTime,
@@ -140,7 +183,8 @@ const createUserBalance = async (data, connection = null) => {
 
   return {
     userBalanceUniqueId,
-    userUniqueId,
+    ownerType: owner.ownerType,
+    userUniqueId: owner.userUniqueId,
     transactionType,
     transactionUniqueId,
     transactionTime,

@@ -8,9 +8,12 @@ const { HTTP_STATUS, PAGINATION, DOMAIN } = require("../Utils/Constants");
 exports.createUserDeposit = async (req, res, next) => {
   try {
     const result = await executeInTransaction(async () => {
-      const driverUniqueId = req?.user?.userUniqueId;
-      req.body.driverUniqueId = driverUniqueId;
-      req.body.userDepositCreatedBy = driverUniqueId;
+      const userUniqueId = req?.user?.userUniqueId;
+      // Driver route: the owner is always the authenticated user.
+      req.body.ownerType = "DRIVER";
+      req.body.userUniqueId = userUniqueId;
+      req.body.driverUniqueId = userUniqueId;
+      req.body.userDepositCreatedBy = userUniqueId;
       const depositTime = currentDate();
       req.body.depositTime = depositTime;
       return await service.createUserDeposit(req.body);
@@ -25,13 +28,17 @@ exports.getUserDeposit = async (req, res, next) => {
   try {
     const query = req.query;
 
-    let driverUniqueId = req?.query?.userUniqueId;
-    if (driverUniqueId === "self") {
-      driverUniqueId = req?.user?.userUniqueId;
+    let userUniqueId = req?.query?.userUniqueId || req?.query?.driverUniqueId;
+    const isSelf = userUniqueId === "self";
+    if (isSelf) {
+      userUniqueId = req?.user?.userUniqueId;
     }
+    const ownerType =
+      query?.ownerType || (isSelf || query?.driverUniqueId ? "DRIVER" : undefined);
     const filter = {
       ...query,
-      driverUniqueId,
+      ownerType,
+      userUniqueId,
       page: parseInt(query?.page) || 1,
       limit: parseInt(query?.limit) || PAGINATION.DEFAULT_PAGE_SIZE,
       sortBy: query?.sortBy || "depositTime",
@@ -88,7 +95,7 @@ exports.deleteUserDepositByUniqueId = async (req, res, next) => {
 exports.initiateSantimPayPayment = async (req, res, next) => {
   try {
     const result = await executeInTransaction(async () => {
-      const driverUniqueId = req?.user?.userUniqueId;
+      const userUniqueId = req?.user?.userUniqueId;
       const phoneNumber = req?.user?.phoneNumber;
       const { depositAmount } = req.body;
 
@@ -109,9 +116,12 @@ exports.initiateSantimPayPayment = async (req, res, next) => {
       }
 
       return await service.initiateSantimPayPaymentService({
-        driverUniqueId,
+        ownerType: "DRIVER",
+        userUniqueId,
+        driverUniqueId: userUniqueId,
         depositAmount,
         phoneNumber: phoneNumber || "",
+        userDepositCreatedBy: userUniqueId,
       });
     });
 

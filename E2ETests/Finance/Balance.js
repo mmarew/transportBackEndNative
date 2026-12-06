@@ -1,8 +1,16 @@
 const axios = require("axios");
+const jwt = require("jsonwebtoken");
 const { v4: uuidv4 } = require("uuid");
+const { pool } = require("../../Middleware/Database.config");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
 const { report } = require("../Reporter");
+
+const santimPayConfigured = [
+  process.env.SANTIMPAY_MERCHANT_ID,
+  process.env.SANTIMPAY_PRIVATE_KEY,
+  process.env.SANTIMPAY_BASE_URL,
+].every(Boolean);
 
 const errMsg = (err) => {
   const data = err?.response?.data;
@@ -475,10 +483,10 @@ const testInitiateSantimPay = async () => {
       "POST /api/finance/userDeposit/initiateSantimPay",
       "no driver token",
     );
-  if (!process.env.SANTIMPAY_MERCHANT_ID || !process.env.SANTIMPAY_API_KEY) {
+  if (!santimPayConfigured) {
     return report.skip(
       "POST /api/finance/userDeposit/initiateSantimPay",
-      "SantimPay gateway not configured (SANTIMPAY_MERCHANT_ID/API_KEY missing)",
+      "SantimPay gateway not configured (SANTIMPAY_MERCHANT_ID/PRIVATE_KEY/BASE_URL missing)",
     );
   }
   console.log("\n── POST /api/finance/userDeposit/initiateSantimPay ──");
@@ -493,52 +501,282 @@ const testInitiateSantimPay = async () => {
     );
   } catch (err) {
     const msg = errMsg(err);
+    const status = err?.response?.status;
+    // 502 is the masked upstream-credential failure; the body is
+    // deliberately generic, so branch on the status code.
     if (
-      msg.includes("400") ||
-      msg.includes("config") ||
-      msg.includes("santim") ||
-      msg.includes("invalid key")
+      status === 400 ||
+      status === 502 ||
+      /config|santim|invalid key|temporarily unavailable/i.test(msg)
     )
       return report.skip(
         "POST /api/finance/userDeposit/initiateSantimPay",
-        `endpoint reachable — external gateway config (${msg.slice(0, 80)})`,
+        `endpoint reachable — external gateway config (${status || msg.slice(0, 80)})`,
       );
     report.fail("POST /api/finance/userDeposit/initiateSantimPay", msg);
   }
 };
 
+const signSantimPayWebhookPayload = (body) =>
+  jwt.sign(
+    JSON.stringify({
+      txnId: body.txnId,
+      amount: body.amount,
+      status: body.Status,
+    }),
+    String(process.env.SANTIMPAY_PRIVATE_KEY || "")
+      .replace(/[`"]/g, "")
+      .trim(),
+    { algorithm: "ES256" },
+  );
+
 const testSantimPayWebhook = async () => {
-  if (!process.env.SANTIMPAY_MERCHANT_ID || !process.env.SANTIMPAY_API_KEY) {
+  if (!santimPayConfigured) {
     return report.skip(
       "POST /api/finance/userDeposit/santimPay/webhook",
-      "SantimPay gateway not configured (SANTIMPAY_MERCHANT_ID/API_KEY missing)",
+      "SantimPay gateway not configured (SANTIMPAY_MERCHANT_ID/PRIVATE_KEY/BASE_URL missing)",
     );
   }
   console.log("\n── POST /api/finance/userDeposit/santimPay/webhook ──");
+
+  // 1. Unsigned requests must be rejected before any lookup/update.
   try {
     const res = await axios.post(
       backendURL + "/api/finance/userDeposit/santimPay/webhook",
       {
-        TransactionCode: "E2E-TEST",
-        Amount: 1000,
-        PhoneNumber: "+251911111111",
+        txnId: `E2E-UNSIGNED-${uuidv4()}`,
+        thirdPartyId: uuidv4(),
+        Status: "COMPLETED",
+        amount: 1000,
       },
     );
-    report.pass(
-      `POST /api/finance/userDeposit/santimPay/webhook — ${res.data?.message || "ok"}`,
-    );
-  } catch (err) {
-    const msg = errMsg(err);
-    if (
-      msg.includes("400") ||
-      msg.includes("invalid") ||
-      msg.includes("signature")
-    )
-      return report.skip(
-        "POST /api/finance/userDeposit/santimPay/webhook",
-        `endpoint reachable — ${msg.slice(0, 80)}`,
+    const rejected =
+      res.data?.status === "error" &&
+      /signed-token|signature/i.test(String(res.data?.error || ""));
+    if (rejected) {
+      report.pass(
+        "POST /api/finance/userDeposit/santimPay/webhook — unsigned request rejected",
       );
-    report.fail("POST /api/finance/userDeposit/santimPay/webhook", msg);
+    } else {
+      report.fail(
+        "POST /api/finance/userDeposit/santimPay/webhook — unsigned request rejected",
+        `unexpected response: ${JSON.stringify(res.data).slice(0, 120)}`,
+      );
+    }
+  } catch (err) {
+    report.fail(
+      "POST /api/finance/userDeposit/santimPay/webhook — unsigned request rejected",
+      errMsg(err),
+    );
+  }
+
+  // 2. Signed lifecycle: success, duplicate, mismatch, and manual-deposit guard.
+  const driverId = usersData?.driver?.accountData?.userData?.userUniqueId;
+  if (!driverId) {
+    return report.skip(
+      "POST /api/finance/userDeposit/santimPay/webhook — signed lifecycle",
+      "no driver id",
+    );
+  }
+
+  const createdDepositIds = [];
+  try {
+    const [sourceRows] = await pool.query(
+      `SELECT depositSourceUniqueId FROM DepositSource WHERE sourceKey = 'santimpay' LIMIT 1`,
+    );
+    let depositSourceUniqueId = sourceRows[0]?.depositSourceUniqueId;
+    if (!depositSourceUniqueId) {
+      depositSourceUniqueId = uuidv4();
+      await pool.query(
+        `INSERT INTO DepositSource
+           (depositSourceUniqueId, sourceKey, sourceLabel, depositSourceCreatedBy)
+         VALUES (?, 'santimpay', 'SantimPay Automatic Payment', ?)`,
+        [depositSourceUniqueId, driverId],
+      );
+    }
+
+    const insertDeposit = async (amount, depositStatus = "PENDING") => {
+      const userDepositUniqueId = uuidv4();
+      const checkoutUrl = `https://checkout.e2e.local/${userDepositUniqueId}`;
+      await pool.query(
+        `INSERT INTO UserDeposit
+           (userDepositUniqueId, userUniqueId, ownerType, depositAmount,
+            depositSourceUniqueId, depositURL, depositStatus, depositTime,
+            userDepositCreatedBy)
+         VALUES (?, ?, 'DRIVER', ?, ?, ?, ?, NOW(), ?)`,
+        [
+          userDepositUniqueId,
+          driverId,
+          amount,
+          depositSourceUniqueId,
+          checkoutUrl,
+          depositStatus,
+          driverId,
+        ],
+      );
+      createdDepositIds.push(userDepositUniqueId);
+      return { userDepositUniqueId, checkoutUrl };
+    };
+
+    const lastBalance = async () => {
+      const [rows] = await pool.query(
+        `SELECT netBalance FROM UserBalance
+         WHERE ownerType = 'DRIVER' AND userUniqueId = ?
+         ORDER BY userBalanceId DESC LIMIT 1`,
+        [driverId],
+      );
+      return Number(rows[0]?.netBalance || 0);
+    };
+
+    const postSigned = (body) =>
+      axios.post(
+        backendURL + "/api/finance/userDeposit/santimPay/webhook",
+        body,
+        { headers: { "Signed-Token": signSantimPayWebhookPayload(body) } },
+      );
+
+    const readDeposit = async (userDepositUniqueId) => {
+      const [rows] = await pool.query(
+        `SELECT depositStatus, externalTransactionId, depositURL
+         FROM UserDeposit WHERE userDepositUniqueId = ?`,
+        [userDepositUniqueId],
+      );
+      return rows[0] || {};
+    };
+
+    // Success + duplicate
+    const successDeposit = await insertDeposit(25.5);
+    const balanceBefore = await lastBalance();
+    const successTxnId = `E2E-TXN-${uuidv4()}`;
+    const successPayload = {
+      txnId: successTxnId,
+      thirdPartyId: successDeposit.userDepositUniqueId,
+      Status: "COMPLETED",
+      amount: 25.5,
+      paymentVia: "telebirr",
+      message: "e2e success",
+    };
+
+    const successRes = await postSigned(successPayload);
+    const successRow = await readDeposit(successDeposit.userDepositUniqueId);
+    const balanceAfter = await lastBalance();
+    const successOk =
+      successRes.status === 200 &&
+      successRow.depositStatus === "COMPLETED" &&
+      successRow.externalTransactionId === successTxnId &&
+      successRow.depositURL === successDeposit.checkoutUrl &&
+      Math.round(balanceAfter * 100) ===
+        Math.round((balanceBefore + 25.5) * 100);
+    if (successOk) {
+      report.pass(
+        "SantimPay webhook — valid signature credits once and preserves checkout URL",
+      );
+    } else {
+      report.fail(
+        "SantimPay webhook — valid signature credits once and preserves checkout URL",
+        `status=${successRow.depositStatus} txn=${successRow.externalTransactionId} url=${successRow.depositURL} balance=${balanceAfter}`,
+      );
+    }
+
+    const duplicateRes = await postSigned(successPayload);
+    const duplicateBalance = await lastBalance();
+    const [creditRows] = await pool.query(
+      `SELECT COUNT(*) AS cnt FROM UserBalance
+       WHERE transactionType = 'Deposit'
+         AND transactionUniqueId = ? AND userBalanceAdjustmentType = 'creation'`,
+      [successDeposit.userDepositUniqueId],
+    );
+    const duplicateOk =
+      duplicateRes.status === 200 &&
+      Math.round(duplicateBalance * 100) === Math.round(balanceAfter * 100) &&
+      Number(creditRows[0]?.cnt) === 1;
+    if (duplicateOk) {
+      report.pass("SantimPay webhook — duplicate delivery is idempotent");
+    } else {
+      report.fail(
+        "SantimPay webhook — duplicate delivery is idempotent",
+        `balance=${duplicateBalance} credits=${creditRows[0]?.cnt}`,
+      );
+    }
+
+    // Amount mismatch must fail closed and never credit.
+    const mismatchDeposit = await insertDeposit(30);
+    const mismatchBalanceBefore = await lastBalance();
+    const mismatchRes = await postSigned({
+      txnId: `E2E-TXN-${uuidv4()}`,
+      thirdPartyId: mismatchDeposit.userDepositUniqueId,
+      Status: "COMPLETED",
+      amount: 1,
+      paymentVia: "telebirr",
+      message: "e2e mismatch",
+    });
+    const mismatchRow = await readDeposit(mismatchDeposit.userDepositUniqueId);
+    const mismatchBalance = await lastBalance();
+    const [mismatchCredits] = await pool.query(
+      `SELECT COUNT(*) AS cnt FROM UserBalance
+       WHERE transactionType = 'Deposit' AND transactionUniqueId = ?`,
+      [mismatchDeposit.userDepositUniqueId],
+    );
+    const mismatchOk =
+      mismatchRes.status === 200 &&
+      mismatchRow.depositStatus === "FAILED" &&
+      mismatchRow.depositURL === mismatchDeposit.checkoutUrl &&
+      Math.round(mismatchBalance * 100) ===
+        Math.round(mismatchBalanceBefore * 100) &&
+      Number(mismatchCredits[0]?.cnt) === 0;
+    if (mismatchOk) {
+      report.pass(
+        "SantimPay webhook — amount mismatch fails closed without crediting",
+      );
+    } else {
+      report.fail(
+        "SantimPay webhook — amount mismatch fails closed without crediting",
+        `status=${mismatchRow.depositStatus} url=${mismatchRow.depositURL} balance=${mismatchBalance}`,
+      );
+    }
+
+    // Manual deposits must never be completed by a SantimPay webhook.
+    const manualDeposit = await insertDeposit(40, "requested");
+    const manualRes = await postSigned({
+      txnId: `E2E-TXN-${uuidv4()}`,
+      thirdPartyId: manualDeposit.userDepositUniqueId,
+      Status: "COMPLETED",
+      amount: 40,
+    });
+    const manualRow = await readDeposit(manualDeposit.userDepositUniqueId);
+    const manualOk =
+      manualRes.status === 200 &&
+      manualRow.depositStatus === "requested" &&
+      !manualRow.externalTransactionId;
+    if (manualOk) {
+      report.pass("SantimPay webhook — ignores manual deposit statuses");
+    } else {
+      report.fail(
+        "SantimPay webhook — ignores manual deposit statuses",
+        `status=${manualRow.depositStatus} txn=${manualRow.externalTransactionId}`,
+      );
+    }
+  } catch (err) {
+    report.fail("POST /api/finance/userDeposit/santimPay/webhook", errMsg(err));
+  } finally {
+    try {
+      if (createdDepositIds.length > 0) {
+        await pool.query(
+          `DELETE FROM UserBalance
+           WHERE transactionType = 'Deposit' AND transactionUniqueId IN (?)`,
+          [createdDepositIds],
+        );
+        await pool.query(
+          `DELETE FROM UserDeposit WHERE userDepositUniqueId IN (?)`,
+          [createdDepositIds],
+        );
+      }
+    } catch (cleanupError) {
+      console.error(
+        "SantimPay webhook test cleanup failed:",
+        cleanupError.message,
+      );
+    }
   }
 };
 

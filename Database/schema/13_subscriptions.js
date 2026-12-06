@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS SubscriptionPlan (
   planName VARCHAR(100) NOT NULL UNIQUE,
   description TEXT,
   isFree BOOLEAN DEFAULT FALSE,
+  audience ENUM('DRIVER','COMPANY','BOTH') NOT NULL DEFAULT 'DRIVER',
   durationInDays INT NOT NULL,
   subscriptionPlanCreatedBy VARCHAR(36) NOT NULL,  -- Who created the subscription plan
   subscriptionPlanUpdatedBy VARCHAR(36) NULL,  -- Who updated the subscription plan
@@ -56,18 +57,20 @@ CREATE TABLE IF NOT EXISTS SubscriptionPlanPricing (
 CREATE TABLE IF NOT EXISTS UserSubscription (
   userSubscriptionId INT AUTO_INCREMENT PRIMARY KEY,
   userSubscriptionUniqueId VARCHAR(36) NOT NULL UNIQUE,
-  driverUniqueId VARCHAR(36) NOT NULL,
+  userUniqueId VARCHAR(36) NOT NULL,  -- Users.userUniqueId or TransportCompany.companyUniqueId
+  ownerType ENUM('DRIVER','COMPANY') NOT NULL DEFAULT 'DRIVER',
   -- subscriptionPlanUniqueId varchar(36) NOT NULL,
   subscriptionPlanPricingUniqueId VARCHAR(36) NOT NULL,  -- Exact pricing tier at time of subscription
   startDate DATETIME NOT NULL,
   endDate DATETIME NOT NULL,
-  userSubscriptionCreatedBy VARCHAR(36) NOT NULL,  -- Who created the driver subscription
-  userSubscriptionUpdatedBy VARCHAR(36) NULL,  -- Who updated the driver subscription
-  userSubscriptionDeletedBy VARCHAR(36) NULL,  -- Who deleted the driver subscription
+  userSubscriptionCreatedBy VARCHAR(36) NOT NULL,  -- Human actor (Users.userUniqueId)
+  userSubscriptionUpdatedBy VARCHAR(36) NULL,  -- Human actor (Users.userUniqueId)
+  userSubscriptionDeletedBy VARCHAR(36) NULL,  -- Human actor (Users.userUniqueId)
   userSubscriptionCreatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
-  userSubscriptionUpdatedAt DATETIME NULL,  -- When the driver subscription was updated
-  userSubscriptionDeletedAt DATETIME NULL,  -- When the driver subscription was deleted
-  FOREIGN KEY (driverUniqueId) REFERENCES Users(userUniqueId),
+  userSubscriptionUpdatedAt DATETIME NULL,  -- When the subscription was updated
+  userSubscriptionDeletedAt DATETIME NULL,  -- When the subscription was deleted
+  INDEX idx_userSubscription_owner (ownerType, userUniqueId, endDate),
+  -- No FK on (ownerType, userUniqueId): the owner may be Users or TransportCompany.
   -- FOREIGN KEY (subscriptionPlanUniqueId) REFERENCES SubscriptionPlan(subscriptionPlanUniqueId),
   FOREIGN KEY (subscriptionPlanPricingUniqueId) REFERENCES SubscriptionPlanPricing(subscriptionPlanPricingUniqueId),
   FOREIGN KEY (userSubscriptionCreatedBy) REFERENCES Users(userUniqueId),

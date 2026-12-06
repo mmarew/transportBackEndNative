@@ -7,6 +7,21 @@ const { insertData } = require("../../CRUD/Create/CreateData");
 const { transactionStorage } = require("../../Utils/TransactionContext");
 const AppError = require("../../Utils/AppError");
 
+// Column sets of the snapshot tables, cached per process. A source column that
+// has not been mirrored yet is skipped instead of failing the mutation; the
+// migration in tableManage.service.js keeps both sides in sync.
+const historyColumnCache = new Map();
+
+const getHistoryColumns = async (executor, historyTable) => {
+  if (historyColumnCache.has(historyTable)) {
+    return historyColumnCache.get(historyTable);
+  }
+  const [rows] = await executor.query(`SHOW COLUMNS FROM \`${historyTable}\``);
+  const columns = new Set(rows.map((row) => row.Field ?? row.field));
+  historyColumnCache.set(historyTable, columns);
+  return columns;
+};
+
 // Registry of audit-trail entities.
 // entityPrefix -> column-name prefix used by the generated <Source>History
 // tables (<prefix>HistoryId, <prefix>HistoryUniqueId, <prefix>Version).
@@ -80,9 +95,16 @@ const insertHistoryRecord = async ({
 
   delete insertDataValues[`${cfg.entityPrefix}HistoryId`];
 
+  const historyColumns = await getHistoryColumns(executor, historyTable);
+  const colAndVal = Object.fromEntries(
+    Object.entries(insertDataValues).filter(([column]) =>
+      historyColumns.has(column),
+    ),
+  );
+
   await insertData({
     tableName: historyTable,
-    colAndVal: insertDataValues,
+    colAndVal,
   });
 };
 

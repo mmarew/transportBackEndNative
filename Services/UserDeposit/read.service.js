@@ -21,6 +21,8 @@ const { PAGINATION } = require("../../Utils/Constants");
 // Removed specialized GET helpers in favor of consolidated getUserDeposit
 const getUserDeposit = async (filters = {}) => {
   const {
+    userUniqueId,
+    ownerType,
     driverUniqueId,
     depositStatus,
     includeNullStatus,
@@ -46,9 +48,18 @@ const getUserDeposit = async (filters = {}) => {
   } = filters;
   const whereConditions = ["dd.userDepositDeletedAt IS NULL", "dd.userDepositDeletedBy IS NULL"];
   const params = [];
-  if (driverUniqueId) {
-    whereConditions.push("dd.driverUniqueId = ?");
-    params.push(driverUniqueId);
+  const ownerId = userUniqueId || driverUniqueId;
+  if (ownerType) {
+    whereConditions.push("dd.ownerType = ?");
+    params.push(String(ownerType).toUpperCase());
+  } else if (driverUniqueId && !userUniqueId) {
+    // Deprecated driver alias: a driver id can only mean a DRIVER owner.
+    whereConditions.push("dd.ownerType = ?");
+    params.push("DRIVER");
+  }
+  if (ownerId) {
+    whereConditions.push("dd.userUniqueId = ?");
+    params.push(ownerId);
   }
   if (userDepositUniqueId) {
     whereConditions.push("dd.userDepositUniqueId = ?");
@@ -132,9 +143,17 @@ const getUserDeposit = async (filters = {}) => {
   if (search) {
     const searchTerm = `%${search}%`;
     whereConditions.push(`
-      (u.phoneNumber LIKE ? OR u.email LIKE ? OR u.fullName LIKE ?)
+      (u.phoneNumber LIKE ? OR u.email LIKE ? OR u.fullName LIKE ?
+       OR c.companyPhone LIKE ? OR c.companyEmail LIKE ? OR c.companyName LIKE ?)
     `);
-    params.push(searchTerm, searchTerm, searchTerm);
+    params.push(
+      searchTerm,
+      searchTerm,
+      searchTerm,
+      searchTerm,
+      searchTerm,
+      searchTerm,
+    );
   }
   const whereClause = whereConditions.length > 0 ? `WHERE ${whereConditions.join(" AND ")}` : "";
   const numPage = Math.max(1, Number(page) || 1);
@@ -148,23 +167,27 @@ const getUserDeposit = async (filters = {}) => {
     createdAt: "dd.userDepositCreatedAt",
     userDepositId: "dd.userDepositId",
     userDepositUniqueId: "dd.userDepositUniqueId",
-    fullName: "u.fullName",
-    phoneNumber: "u.phoneNumber",
-    email: "u.email"
+    fullName: "COALESCE(u.fullName, c.companyName)",
+    phoneNumber: "COALESCE(u.phoneNumber, c.companyPhone)",
+    email: "COALESCE(u.email, c.companyEmail)"
   };
   const safeSortBy = sortableMap[sortBy] || sortableMap["depositTime"];
   const safeSortOrder = String(sortOrder).toUpperCase() === "ASC" ? "ASC" : "DESC";
   const sql = `
     SELECT 
       dd.*, 
-      u.fullName,
-      u.phoneNumber,
-      u.email,
+      COALESCE(u.fullName, c.companyName) AS fullName,
+      COALESCE(u.phoneNumber, c.companyPhone) AS phoneNumber,
+      COALESCE(u.email, c.companyEmail) AS email,
+      c.companyName,
       ds.sourceLabel as depositSourceLabel,
       fia.institutionName,
       fia.accountNumber
     FROM UserDeposit dd
-    LEFT JOIN Users u ON dd.driverUniqueId = u.userUniqueId
+    LEFT JOIN Users u
+      ON dd.ownerType = 'DRIVER' AND dd.userUniqueId = u.userUniqueId
+    LEFT JOIN TransportCompany c
+      ON dd.ownerType = 'COMPANY' AND dd.userUniqueId = c.companyUniqueId
     LEFT JOIN DepositSource ds ON dd.depositSourceUniqueId = ds.depositSourceUniqueId
     LEFT JOIN FinancialInstitutionAccounts fia ON dd.accountUniqueId = fia.accountUniqueId
     ${whereClause}
@@ -174,7 +197,10 @@ const getUserDeposit = async (filters = {}) => {
   const countSql = `
     SELECT COUNT(*) as total 
     FROM UserDeposit dd
-    LEFT JOIN Users u ON dd.driverUniqueId = u.userUniqueId
+    LEFT JOIN Users u
+      ON dd.ownerType = 'DRIVER' AND dd.userUniqueId = u.userUniqueId
+    LEFT JOIN TransportCompany c
+      ON dd.ownerType = 'COMPANY' AND dd.userUniqueId = c.companyUniqueId
     ${whereClause}
   `;
   const executor = transactionStorage.getStore() || pool;
@@ -193,6 +219,8 @@ const getUserDeposit = async (filters = {}) => {
     },
     filters: {
       search: search || null,
+      ownerType: ownerType ? String(ownerType).toUpperCase() : null,
+      userUniqueId: ownerId || null,
       driverUniqueId: driverUniqueId || null,
       depositStatus: depositStatus || null
     }

@@ -1,0 +1,65 @@
+"use strict";
+
+const express = require("express");
+const router = express.Router();
+const controller = require("../../Controllers/CompanyFinance.controller");
+const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
+const { validator } = require("../../Middleware/Validator");
+const schema = require("../../Validations/CompanyFinance.schema");
+const {
+  COMPANY_FINANCE_ENDPOINTS: EP,
+} = require("../EndPoints/companyFinance.endpoints");
+
+// Every company finance route requires an authenticated member of the company.
+router.use(verifyTokenOfAxios);
+
+router.post(
+  EP.ROUTER.CREATE_COMPANY_DEPOSIT,
+  validator(schema.companyParams, "params"),
+  validator(schema.createCompanyDeposit),
+  controller.createCompanyDeposit,
+);
+
+router.get(
+  EP.ROUTER.GET_COMPANY_DEPOSITS,
+  validator(schema.companyParams, "params"),
+  validator(schema.companyListQuery, "query"),
+  controller.getCompanyDeposits,
+);
+
+router.post(
+  EP.ROUTER.INITIATE_COMPANY_SANTIM_PAY,
+  validator(schema.companyParams, "params"),
+  validator(schema.initiateCompanySantimPay),
+  controller.initiateCompanySantimPay,
+);
+
+router.get(
+  EP.ROUTER.GET_COMPANY_BALANCE,
+  validator(schema.companyParams, "params"),
+  validator(schema.companyListQuery, "query"),
+  controller.getCompanyBalance,
+);
+
+router.post(
+  EP.ROUTER.CREATE_COMPANY_SUBSCRIPTION,
+  validator(schema.companyParams, "params"),
+  validator(schema.createCompanySubscription),
+  controller.createCompanySubscription,
+);
+
+router.get(
+  EP.ROUTER.GET_COMPANY_SUBSCRIPTIONS,
+  validator(schema.companyParams, "params"),
+  validator(schema.companyListQuery, "query"),
+  controller.getCompanySubscriptions,
+);
+
+router.get(
+  EP.ROUTER.GET_COMPANY_SUBSCRIPTION_HISTORY,
+  validator(schema.companyParams, "params"),
+  validator(schema.companyListQuery, "query"),
+  controller.getCompanySubscriptionHistory,
+);
+
+module.exports = router;

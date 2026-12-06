@@ -284,9 +284,10 @@ const testFreeSubscriptionPostponesPaidPlans = async () => {
     for (let index = 0; index < paidSubscriptionIds.length; index++) {
       await pool.query(
         `INSERT INTO UserSubscription
-           (userSubscriptionUniqueId, driverUniqueId, subscriptionPlanPricingUniqueId,
-            startDate, endDate, userSubscriptionCreatedBy, userSubscriptionCreatedAt)
-         VALUES (?, ?, ?, ${paidDates[index][0]}, ${paidDates[index][1]}, ?, NOW())`,
+           (userSubscriptionUniqueId, userUniqueId, ownerType,
+            subscriptionPlanPricingUniqueId, startDate, endDate,
+            userSubscriptionCreatedBy, userSubscriptionCreatedAt)
+         VALUES (?, ?, 'DRIVER', ?, ${paidDates[index][0]}, ${paidDates[index][1]}, ?, NOW())`,
         [
           paidSubscriptionIds[index],
           driverUniqueId,
@@ -317,7 +318,8 @@ const testFreeSubscriptionPostponesPaidPlans = async () => {
          ON spp.subscriptionPlanPricingUniqueId = ds.subscriptionPlanPricingUniqueId
        JOIN SubscriptionPlan sp
          ON sp.subscriptionPlanUniqueId = spp.subscriptionPlanUniqueId
-       WHERE ds.driverUniqueId = ?
+       WHERE ds.ownerType = 'DRIVER'
+         AND ds.userUniqueId = ?
          AND ds.userSubscriptionDeletedAt IS NULL`,
       [driverUniqueId],
     );
@@ -397,11 +399,11 @@ const testFreeSubscriptionPostponesPaidPlans = async () => {
     if (driverUniqueId) {
       try {
         await pool.query(
-          "DELETE FROM UserBalance WHERE userUniqueId = ? AND transactionType = 'Subscription'",
+          "DELETE FROM UserBalance WHERE ownerType = 'DRIVER' AND userUniqueId = ? AND transactionType = 'Subscription'",
           [driverUniqueId],
         );
         await pool.query(
-          "DELETE FROM UserSubscription WHERE driverUniqueId = ?",
+          "DELETE FROM UserSubscription WHERE ownerType = 'DRIVER' AND userUniqueId = ?",
           [driverUniqueId],
         );
       } catch (error) {

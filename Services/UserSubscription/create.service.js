@@ -14,9 +14,14 @@ const { getUserSubscriptionsWithFilters } = require("./read.service");
 const { getDaysBetweenDates, addDays } = require("./helpers.service");
 const { executeInTransaction } = require("../../Utils/DatabaseTransaction");
 const { insertHistoryRecord } = require("../History/History.service");
+const {
+  resolvePaymentOwner,
+  assertOwnerExists,
+} = require("../PaymentOwner.service");
 
 const shiftPaidSubscriptionsForFreeGrant = async ({
-  driverUniqueId,
+  userUniqueId,
+  ownerType,
   freeEndDate,
   durationInDays,
   updatedBy,
@@ -29,13 +34,13 @@ const shiftPaidSubscriptionsForFreeGrant = async ({
        ON ds.subscriptionPlanPricingUniqueId = spp.subscriptionPlanPricingUniqueId
      JOIN SubscriptionPlan sp
        ON spp.subscriptionPlanUniqueId = sp.subscriptionPlanUniqueId
-     WHERE ds.driverUniqueId = ?
+     WHERE ds.ownerType = ? AND ds.userUniqueId = ?
        AND sp.isFree = FALSE
        AND ds.userSubscriptionDeletedAt IS NULL
        AND DATE(ds.endDate) >= CURDATE()
      ORDER BY ds.startDate ASC, ds.userSubscriptionId ASC
      FOR UPDATE`,
-    [driverUniqueId],
+    [ownerType, userUniqueId],
   );
 
   for (const subscription of paidSubscriptions) {
@@ -61,7 +66,7 @@ const shiftPaidSubscriptionsForFreeGrant = async ({
            startDate = CASE
              WHEN DATE(startDate) <= CURDATE()
                THEN DATE_ADD(?, INTERVAL 1 DAY)
-             ELSE DATE_ADD(startDate, INTERVAL ? DAY)
+               ELSE DATE_ADD(startDate, INTERVAL ? DAY)
            END,
            userSubscriptionUpdatedBy = ?,
            userSubscriptionUpdatedAt = ?
@@ -81,10 +86,19 @@ const shiftPaidSubscriptionsForFreeGrant = async ({
 };
 
 const createUserSubscriptionInTransaction = async ({
+  userUniqueId,
+  ownerType,
   driverUniqueId,
   subscriptionPlanPricingUniqueId,
   userSubscriptionCreatedBy,
 }) => {
+  const owner = resolvePaymentOwner({
+    ownerType,
+    userUniqueId,
+    driverUniqueId,
+  });
+  await assertOwnerExists(owner);
+
   const userSubscriptionUniqueId = uuidv4();
   const today = currentDate();
   const activePricing = await getPricingWithFilters({
@@ -102,6 +116,31 @@ const createUserSubscriptionInTransaction = async ({
       AppError.BAD_REQUEST,
     );
   }
+
+  // A company cannot buy a driver-only plan (and vice versa). Existing plans
+  // default to DRIVER, so driver behaviour is unchanged.
+  const audience = activePricingData?.audience || "DRIVER";
+  if (
+    owner.ownerType === "COMPANY" &&
+    audience !== "COMPANY" &&
+    audience !== "BOTH"
+  ) {
+    throw new AppError(
+      "This plan is not available for companies.",
+      AppError.BAD_REQUEST,
+    );
+  }
+  if (
+    owner.ownerType === "DRIVER" &&
+    audience !== "DRIVER" &&
+    audience !== "BOTH"
+  ) {
+    throw new AppError(
+      "This plan is not available for drivers.",
+      AppError.BAD_REQUEST,
+    );
+  }
+
   const isFree = activePricingData?.isFree;
   const price = activePricingData?.price;
   const effectiveFrom = activePricingData?.effectiveFrom;
@@ -126,11 +165,36 @@ const createUserSubscriptionInTransaction = async ({
   let savedEndDate = null,
     savedStartDate = null;
   const executor = transactionStorage.getStore() || pool;
+
+  // Decision: one active subscription per company. Drivers keep the legacy
+  // queued/overlap behaviour so the current free-trial flow is unchanged.
+  if (owner.ownerType === "COMPANY") {
+    const activeSubscription = await getUserSubscriptionsWithFilters({
+      ownerType: owner.ownerType,
+      userUniqueId: owner.userUniqueId,
+      isActive: true,
+      limit: 1,
+    });
+    if (activeSubscription?.data?.[0]) {
+      throw new AppError(
+        "An active subscription already exists for this company",
+        AppError.CONFLICT,
+      );
+    }
+  }
+
   if (isFree) {
-    await executor.query(
-      "SELECT userUniqueId FROM Users WHERE userUniqueId = ? FOR UPDATE",
-      [driverUniqueId],
-    );
+    if (owner.ownerType === "COMPANY") {
+      await executor.query(
+        "SELECT companyUniqueId FROM TransportCompany WHERE companyUniqueId = ? FOR UPDATE",
+        [owner.userUniqueId],
+      );
+    } else {
+      await executor.query(
+        "SELECT userUniqueId FROM Users WHERE userUniqueId = ? FOR UPDATE",
+        [owner.userUniqueId],
+      );
+    }
     const [previousFreeSubscriptions] = await executor.query(
       `SELECT ds.userSubscriptionUniqueId
        FROM UserSubscription ds
@@ -138,13 +202,13 @@ const createUserSubscriptionInTransaction = async ({
          ON ds.subscriptionPlanPricingUniqueId = spp.subscriptionPlanPricingUniqueId
        JOIN SubscriptionPlan sp
          ON spp.subscriptionPlanUniqueId = sp.subscriptionPlanUniqueId
-       WHERE ds.driverUniqueId = ?
+       WHERE ds.ownerType = ? AND ds.userUniqueId = ?
          AND sp.isFree = TRUE
          AND ds.subscriptionPlanPricingUniqueId = ?
          AND ds.userSubscriptionDeletedAt IS NULL
        LIMIT 1
        FOR UPDATE`,
-      [driverUniqueId, subscriptionPlanPricingUniqueId],
+      [owner.ownerType, owner.userUniqueId, subscriptionPlanPricingUniqueId],
     );
     if (previousFreeSubscriptions.length > 0) {
       throw new AppError(
@@ -155,15 +219,21 @@ const createUserSubscriptionInTransaction = async ({
 
     const freeEndDate = addDays(today, durationInDays);
     await shiftPaidSubscriptionsForFreeGrant({
-      driverUniqueId,
+      userUniqueId: owner.userUniqueId,
+      ownerType: owner.ownerType,
       freeEndDate,
       durationInDays,
-      updatedBy: userSubscriptionCreatedBy || driverUniqueId,
+      updatedBy:
+        userSubscriptionCreatedBy ||
+        (owner.ownerType === "DRIVER" ? owner.userUniqueId : null),
       executor,
     });
-  } else {
+  } else if (owner.ownerType !== "COMPANY") {
+    // Drivers keep the legacy "chain after the latest subscription" behaviour.
+    // A company is limited to one active subscription and starts immediately.
     const activeSubscription = await getUserSubscriptionsWithFilters({
-      driverUniqueId,
+      ownerType: owner.ownerType,
+      userUniqueId: owner.userUniqueId,
       limit: 1,
     });
     const activeSubscriptionData = activeSubscription?.data?.[0];
@@ -173,14 +243,44 @@ const createUserSubscriptionInTransaction = async ({
     }
   }
 
+  const balanceCreatedBy =
+    userSubscriptionCreatedBy ||
+    (owner.ownerType === "DRIVER" ? owner.userUniqueId : null);
+  if (!balanceCreatedBy) {
+    throw new AppError(
+      "userSubscriptionCreatedBy is required for company subscriptions",
+      AppError.BAD_REQUEST,
+    );
+  }
+
+  // Decision: company charges are deducted automatically from the prepaid
+  // wallet. Unlike driver debt, a company subscription requires enough
+  // balance to cover the plan price.
+  if (!isFree && owner.ownerType === "COMPANY") {
+    const [balanceRows] = await executor.query(
+      `SELECT netBalance FROM UserBalance
+       WHERE ownerType = ? AND userUniqueId = ?
+       ORDER BY userBalanceId DESC LIMIT 1`,
+      [owner.ownerType, owner.userUniqueId],
+    );
+    const currentBalance = Number(balanceRows?.[0]?.netBalance || 0);
+    if (currentBalance < Number(price || 0)) {
+      throw new AppError(
+        "Insufficient company balance for this subscription",
+        AppError.BAD_REQUEST,
+      );
+    }
+  }
+
   const payLoadOfSubscription = {
     addOrDeduct: activePricingData?.isFree ? "add" : "deduct",
     amount: price,
-    driverUniqueId,
+    userUniqueId: owner.userUniqueId,
+    ownerType: owner.ownerType,
     transactionUniqueId: userSubscriptionUniqueId,
     transactionType: "Subscription",
     isFree,
-    userBalanceCreatedBy: driverUniqueId,
+    userBalanceCreatedBy: balanceCreatedBy,
   };
   logger.debug(
     "createUserSubscription ~ payLoadOfSubscription:",
@@ -196,16 +296,17 @@ const createUserSubscriptionInTransaction = async ({
   const nextDate = addDays(isFree ? today : savedEndDate || today, durationInDays);
   const sql = `
     INSERT INTO UserSubscription 
-    (userSubscriptionUniqueId, driverUniqueId, subscriptionPlanPricingUniqueId, startDate, endDate, userSubscriptionCreatedBy, userSubscriptionCreatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    (userSubscriptionUniqueId, userUniqueId, ownerType, subscriptionPlanPricingUniqueId, startDate, endDate, userSubscriptionCreatedBy, userSubscriptionCreatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `;
   const values = [
     userSubscriptionUniqueId,
-    driverUniqueId,
+    owner.userUniqueId,
+    owner.ownerType,
     subscriptionPlanPricingUniqueId,
     startDate,
     nextDate,
-    userSubscriptionCreatedBy || driverUniqueId,
+    balanceCreatedBy,
     currentDate(),
   ];
   const [insertResult] = await executor.query(sql, values);
@@ -217,7 +318,8 @@ const createUserSubscriptionInTransaction = async ({
   }
   const result = {
     userSubscriptionUniqueId,
-    driverUniqueId,
+    ownerType: owner.ownerType,
+    userUniqueId: owner.userUniqueId,
     subscriptionPlanPricingUniqueId,
   };
 
@@ -237,7 +339,8 @@ const createUserSubscriptionInTransaction = async ({
     },
     filters: {
       userSubscriptionUniqueId,
-      driverUniqueId,
+      ownerType: owner.ownerType,
+      userUniqueId: owner.userUniqueId,
     },
   };
 };

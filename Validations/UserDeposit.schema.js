@@ -5,6 +5,10 @@ const { PAGINATION, DOMAIN } = require("../Utils/Constants");
 exports.createUserDeposit = Joi.object({
   depositAmount: Joi.number().min(0).required(),
   accountUniqueId: uuidSchema.required(),
+  ownerType: Joi.string().valid("DRIVER", "COMPANY").optional(),
+  userUniqueId: uuidSchema.optional(),
+  driverUniqueId: uuidSchema.optional(),
+  externalTransactionId: Joi.string().trim().max(255).optional().allow(null, ""),
   // depositURL
   depositURL: Joi.string().optional(),
   // others
@@ -12,11 +16,14 @@ exports.createUserDeposit = Joi.object({
 
 exports.updateUserDeposit = Joi.object({
   driverUniqueId: uuidSchema.optional(),
+  ownerType: Joi.string().valid("DRIVER", "COMPANY").optional(),
+  userUniqueId: uuidSchema.optional(),
   depositAmount: Joi.number().min(0).optional(),
   depositSourceUniqueId: uuidSchema.optional(),
   accountUniqueId: uuidSchema.optional(),
   depositTime: Joi.date().iso().optional(),
   depositURL: Joi.string().optional(),
+  externalTransactionId: Joi.string().trim().max(255).optional().allow(null, ""),
   depositStatus: Joi.string()
     .valid(
       "requested",
@@ -59,6 +66,10 @@ exports.getDepositQuery = Joi.object({
   driverUniqueId: Joi.alternatives()
     .try(Joi.string().valid("self"), uuidSchema)
     .optional(),
+  userUniqueId: Joi.alternatives()
+    .try(Joi.string().valid("self"), uuidSchema)
+    .optional(),
+  ownerType: Joi.string().valid("DRIVER", "COMPANY").optional(),
   depositStatus: Joi.string().optional(),
   fromDate: Joi.date().iso().optional(),
   toDate: Joi.date().iso().optional(),

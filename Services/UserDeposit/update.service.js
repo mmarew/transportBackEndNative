@@ -49,10 +49,11 @@ const updateUserDepositByUniqueId = async (userDepositUniqueId, data) => {
     throw new AppError("Deposit not found", AppError.NOT_FOUND);
   }
   const oldDepositAmount = depositData?.depositAmount;
-  const driverUniqueId = depositData?.driverUniqueId;
+  const ownerType = depositData?.ownerType || "DRIVER";
+  const userUniqueId = depositData?.userUniqueId;
   const depositStatus = depositData?.depositStatus;
   const applyDepositUpdate = async (executor, updateData, uniqueId) => {
-    const excludedFields = ["userDepositUniqueId", "userDepositId", "userDepositCreatedBy", "userDepositCreatedAt", "userDepositCreatedOrUpdatedBy" // not a DB column; used only for balance userBalanceCreatedBy
+    const excludedFields = ["userDepositUniqueId", "userDepositId", "userDepositCreatedBy", "userDepositCreatedAt", "userDepositCreatedOrUpdatedBy", "ownerType", "userUniqueId", "driverUniqueId" // not a DB column; used only for balance userBalanceCreatedBy
     ];
     const allowedFields = Object.keys(updateData).filter(key => !excludedFields.includes(key));
     if (allowedFields.length === 0) {
@@ -77,7 +78,8 @@ const updateUserDepositByUniqueId = async (userDepositUniqueId, data) => {
     await prepareAndCreateNewBalance({
       addOrDeduct: "add",
       amount: amountToAdd,
-      driverUniqueId,
+      userUniqueId,
+      ownerType,
       transactionType: "Deposit",
       transactionUniqueId: userDepositUniqueId,
       userBalanceCreatedBy: userDepositCreatedOrUpdatedBy
@@ -107,7 +109,8 @@ const updateUserDepositByUniqueId = async (userDepositUniqueId, data) => {
     await prepareAndCreateNewBalance({
       addOrDeduct: "deduct",
       amount: oldDepositAmount,
-      driverUniqueId,
+      userUniqueId,
+      ownerType,
       transactionType: "Deposit",
       transactionUniqueId: userDepositUniqueId,
       userBalanceAdjustmentType: "reversal",
@@ -116,7 +119,8 @@ const updateUserDepositByUniqueId = async (userDepositUniqueId, data) => {
     await prepareAndCreateNewBalance({
       addOrDeduct: "add",
       amount: newDepositAmount,
-      driverUniqueId,
+      userUniqueId,
+      ownerType,
       transactionType: "Deposit",
       transactionUniqueId: userDepositUniqueId,
       userBalanceAdjustmentType: "adjustment",
@@ -146,7 +150,8 @@ const updateUserDepositStatusService = async (userDepositUniqueId, data) => {
   const oldDepositData = await fetchDepositData(userDepositUniqueId);
   const {
     depositAmount,
-    driverUniqueId,
+    ownerType = "DRIVER",
+    userUniqueId,
     depositStatus
   } = oldDepositData;
   let oldDepositStatus = depositStatus;
@@ -176,7 +181,8 @@ const updateUserDepositStatusService = async (userDepositUniqueId, data) => {
     await prepareAndCreateNewBalance({
       addOrDeduct: "add",
       amount: amountToAdd,
-      driverUniqueId,
+      userUniqueId,
+      ownerType,
       transactionType: "Deposit",
       transactionUniqueId: userDepositUniqueId,
       userBalanceCreatedBy: userDepositCreatedOrUpdatedBy
@@ -189,7 +195,8 @@ const updateUserDepositStatusService = async (userDepositUniqueId, data) => {
     await prepareAndCreateNewBalance({
       addOrDeduct: "deduct",
       amount: oldDepositAmount,
-      driverUniqueId,
+      userUniqueId,
+      ownerType,
       transactionType: "Deposit",
       transactionUniqueId: userDepositUniqueId,
       userBalanceAdjustmentType: "reversal",
@@ -198,7 +205,8 @@ const updateUserDepositStatusService = async (userDepositUniqueId, data) => {
     await prepareAndCreateNewBalance({
       addOrDeduct: "add",
       amount: newDepositAmount,
-      driverUniqueId,
+      userUniqueId,
+      ownerType,
       transactionType: "Deposit",
       transactionUniqueId: userDepositUniqueId,
       userBalanceAdjustmentType: "adjustment",
@@ -235,5 +243,4 @@ module.exports = {
 
 
 const { getUserDeposit } = require("./read.service");
-const { fetchDepositData } = require("./read.service");
-const { getUpdateFields } = require("./helpers.service");
+const { fetchDepositData, getUpdateFields } = require("./helpers.service");

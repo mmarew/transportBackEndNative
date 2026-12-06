@@ -1,0 +1,501 @@
+"use strict";
+
+const axios = require("axios");
+const { v4: uuidv4 } = require("uuid");
+const { pool } = require("../../Middleware/Database.config");
+const { backendURL, usersData } = require("../constants");
+const { authConfig } = require("../Utils");
+const { report } = require("../Reporter");
+
+const errMsg = (err) => {
+  const data = err?.response?.data;
+  const e = data?.error;
+  if (typeof e === "object") return JSON.stringify(e).slice(0, 300);
+  if (typeof e === "string") return e;
+  if (data?.message) {
+    return typeof data.message === "string"
+      ? data.message
+      : JSON.stringify(data.message).slice(0, 200);
+  }
+  return err?.message || "unknown error";
+};
+
+const statusOf = (err) => err?.response?.status;
+
+// ServerResponder wraps the service result, so the balance record can sit at
+// either `body.data` or `body.data[0]`. Accept both shapes defensively.
+const readNetBalance = (res) => {
+  const body = res?.data;
+  const payload = body?.data;
+  const record = Array.isArray(payload) ? payload[0] : payload;
+  return Number(record?.netBalance);
+};
+
+const companyContext = () => {
+  const token = usersData?.companyAdmin?.token;
+  const companyUniqueId =
+    usersData?.companyAdmin?.companies?.[0]?.companyUniqueId;
+  return { token, companyUniqueId };
+};
+
+// Admin account data is not fetched by the E2E flow, so resolve the actor id
+// from the database by the known test phone number.
+const getAdminUserId = async () => {
+  const phoneNumber = usersData?.admin?.phoneNumber;
+  if (!phoneNumber) return null;
+  const [[row]] = await pool.query(
+    "SELECT userUniqueId FROM Users WHERE phoneNumber = ? LIMIT 1",
+    [phoneNumber],
+  );
+  return row?.userUniqueId || null;
+};
+
+const ensureDepositSource = async () => {
+  const [[existing]] = await pool.query(
+    `SELECT depositSourceUniqueId FROM DepositSource
+     WHERE sourceKey <> 'santimpay'
+     ORDER BY depositSourceId ASC LIMIT 1`,
+  );
+  if (existing?.depositSourceUniqueId) return existing.depositSourceUniqueId;
+
+  const adminId = await getAdminUserId();
+  if (!adminId) return null;
+  const depositSourceUniqueId = uuidv4();
+  await pool.query(
+    `INSERT INTO DepositSource
+       (depositSourceUniqueId, sourceKey, sourceLabel, depositSourceCreatedBy)
+     VALUES (?, 'manual_bank_transfer', 'Manual Bank Transfer', ?)`,
+    [depositSourceUniqueId, adminId],
+  );
+  return depositSourceUniqueId;
+};
+
+const ensureInstitutionAccount = async () => {
+  const [[existing]] = await pool.query(
+    `SELECT accountUniqueId FROM FinancialInstitutionAccounts
+     WHERE isActive = TRUE AND financialInstitutionAccountDeletedAt IS NULL
+     ORDER BY accountId ASC LIMIT 1`,
+  );
+  if (existing?.accountUniqueId) return existing.accountUniqueId;
+
+  const adminId = await getAdminUserId();
+  if (!adminId) return null;
+  const accountUniqueId = uuidv4();
+  await pool.query(
+    `INSERT INTO FinancialInstitutionAccounts
+       (accountUniqueId, institutionName, accountHolderName, accountNumber,
+        accountType, isActive, financialInstitutionAccountsCreatedBy)
+     VALUES (?, 'E2E Bank', 'E2E Holder', ?, 'bank', TRUE, ?)`,
+    [accountUniqueId, `E2E-${Date.now()}`, adminId],
+  );
+  return accountUniqueId;
+};
+
+const companyDepositUrl = (companyUniqueId) =>
+  `/api/finance/company/${companyUniqueId}/userDeposit`;
+
+// ── Access control ────────────────────────────────────────────────────────────
+const testCompanyFinanceAccessControl = async () => {
+  const { companyUniqueId } = companyContext();
+  const driverToken = usersData?.driver?.token;
+  const adminToken = usersData?.admin?.token;
+
+  if (!companyUniqueId) {
+    return report.skip(
+      "Company finance authz",
+      "no company created by runCompanyFlow",
+    );
+  }
+
+  if (driverToken) {
+    try {
+      await axios.get(
+        backendURL + companyDepositUrl(companyUniqueId),
+        authConfig(driverToken),
+      );
+      report.fail(
+        "GET company deposits as non-member driver",
+        "expected 403, request succeeded",
+      );
+    } catch (err) {
+      if (statusOf(err) === 403) {
+        report.guard(
+          "GET company deposits as non-member driver",
+          statusOf(err),
+        );
+      } else {
+        report.fail(
+          "GET company deposits as non-member driver",
+          `expected 403, got ${statusOf(err)} (${errMsg(err)})`,
+        );
+      }
+    }
+  } else {
+    report.skip(
+      "GET company deposits as non-member driver",
+      "no driver token",
+    );
+  }
+
+  if (adminToken) {
+    try {
+      await axios.get(
+        backendURL + companyDepositUrl(uuidv4()),
+        authConfig(adminToken),
+      );
+      report.fail(
+        "GET unknown company deposits as admin",
+        "expected 404, request succeeded",
+      );
+    } catch (err) {
+      if (statusOf(err) === 404) {
+        report.guard(
+          "GET unknown company deposits as admin",
+          statusOf(err),
+        );
+      } else {
+        report.fail(
+          "GET unknown company deposits as admin",
+          `expected 404, got ${statusOf(err)} (${errMsg(err)})`,
+        );
+      }
+    }
+  } else {
+    report.skip(
+      "GET unknown company deposits as admin",
+      "no admin token",
+    );
+  }
+};
+
+// ── Manual deposit + admin approval + balance ─────────────────────────────────
+const testCompanyDepositLifecycle = async () => {
+  const { token, companyUniqueId } = companyContext();
+  const adminToken = usersData?.admin?.token;
+  const label = "Company deposit lifecycle";
+
+  if (!token || !companyUniqueId) {
+    return report.skip(label, "no company token/companyUniqueId");
+  }
+  if (!adminToken) {
+    return report.skip(label, "no admin token to approve the deposit");
+  }
+
+  const accountUniqueId = await ensureInstitutionAccount();
+  if (!accountUniqueId) {
+    return report.skip(label, "no FinancialInstitutionAccounts row available");
+  }
+  const depositSourceUniqueId = await ensureDepositSource();
+  if (!depositSourceUniqueId) {
+    return report.skip(label, "no DepositSource row available");
+  }
+
+  const depositAmount = 500;
+  const externalTransactionId = `E2E-CO-${Date.now()}-${uuidv4().slice(0, 8)}`;
+  const depositURL = `https://receipts.example.com/${uuidv4()}`;
+  let userDepositUniqueId = null;
+
+  try {
+    const created = await axios.post(
+      backendURL + companyDepositUrl(companyUniqueId),
+      {
+        depositAmount,
+        depositSourceUniqueId,
+        accountUniqueId,
+        depositURL,
+        externalTransactionId,
+      },
+      authConfig(token),
+    );
+    const data = created?.data?.data;
+    userDepositUniqueId = data?.userDepositUniqueId;
+
+    if (!userDepositUniqueId) {
+      report.fail(`${label} — create`, "response missing deposit id");
+      return;
+    }
+    if (data?.ownerType !== "COMPANY" || data?.userUniqueId !== companyUniqueId) {
+      report.fail(
+        `${label} — create`,
+        `wrong owner: ownerType=${data?.ownerType} userUniqueId=${data?.userUniqueId}`,
+      );
+      return;
+    }
+    report.pass(
+      `${label} — manual deposit created with COMPANY owner (${userDepositUniqueId})`,
+    );
+
+    // A gateway/bank reference may settle at most one deposit.
+    try {
+      await axios.post(
+        backendURL + companyDepositUrl(companyUniqueId),
+        {
+          depositAmount,
+          depositSourceUniqueId,
+          accountUniqueId,
+          depositURL: `https://receipts.example.com/${uuidv4()}`,
+          externalTransactionId,
+        },
+        authConfig(token),
+      );
+      report.fail(
+        `${label} — duplicate externalTransactionId`,
+        "expected 409, request succeeded",
+      );
+    } catch (err) {
+      if (statusOf(err) === 409) {
+        report.guard(
+          `${label} — duplicate externalTransactionId`,
+          statusOf(err),
+        );
+      } else {
+        report.fail(
+          `${label} — duplicate externalTransactionId`,
+          `expected 409, got ${statusOf(err)} (${errMsg(err)})`,
+        );
+      }
+    }
+
+    const list = await axios.get(
+      backendURL + companyDepositUrl(companyUniqueId),
+      authConfig(token),
+    );
+    const rows = list?.data?.data || [];
+    if (Array.isArray(rows) && rows.some((r) => r.userDepositUniqueId === userDepositUniqueId)) {
+      report.pass(`${label} — company can list its own deposit`);
+    } else {
+      report.fail(`${label} — company can list its own deposit`, "not found in list");
+    }
+
+    await axios.put(
+      backendURL + `/api/finance/userDeposit/${userDepositUniqueId}`,
+      { depositStatus: "approved" },
+      authConfig(adminToken),
+    );
+    report.pass(`${label} — admin approved the company deposit`);
+
+    const balance = await axios.get(
+      backendURL + `/api/finance/company/${companyUniqueId}/userBalance`,
+      authConfig(token),
+    );
+    const netBalance = readNetBalance(balance);
+    if (Number.isFinite(netBalance) && netBalance >= depositAmount) {
+      report.pass(
+        `${label} — balance credited (${netBalance} ETB)`,
+      );
+    } else {
+      report.fail(
+        `${label} — balance credited`,
+        `expected >= ${depositAmount}, got ${netBalance}`,
+      );
+    }
+  } catch (err) {
+    report.fail(label, errMsg(err));
+  } finally {
+    // Keep the deposit until the subscription test has a funded wallet.
+    if (userDepositUniqueId) {
+      usersData.companyAdmin.__e2eDeposit = {
+        userDepositUniqueId,
+        amount: depositAmount,
+        accountUniqueId,
+      };
+    }
+  }
+};
+
+// ── One active company subscription, auto-deducted from the wallet ────────────
+const testCompanySubscriptionLifecycle = async () => {
+  const { token, companyUniqueId } = companyContext();
+  const adminId = await getAdminUserId();
+  const label = "Company subscription lifecycle";
+
+  if (!token || !companyUniqueId) {
+    return report.skip(label, "no company token/companyUniqueId");
+  }
+  if (!adminId) {
+    return report.skip(label, "no admin id for plan fixtures");
+  }
+
+  const planUniqueId = uuidv4();
+  const pricingUniqueId = uuidv4();
+  const driverPlanUniqueId = uuidv4();
+  const driverPricingUniqueId = uuidv4();
+  let subscriptionId = null;
+
+  try {
+    await pool.query(
+      `INSERT INTO SubscriptionPlan
+         (subscriptionPlanUniqueId, planName, description, isFree, audience,
+          durationInDays, subscriptionPlanCreatedBy)
+       VALUES (?, ?, 'E2E company plan', FALSE, 'COMPANY', 30, ?)`,
+      [planUniqueId, `E2E Company ${Date.now()}`, adminId],
+    );
+    await pool.query(
+      `INSERT INTO SubscriptionPlanPricing
+         (subscriptionPlanPricingUniqueId, subscriptionPlanUniqueId, price,
+          effectiveFrom, effectiveTo, subscriptionPlanPricingCreatedBy)
+       VALUES (?, ?, 100, CURDATE(), NULL, ?)`,
+      [pricingUniqueId, planUniqueId, adminId],
+    );
+
+    const created = await axios.post(
+      backendURL + `/api/finance/company/${companyUniqueId}/userSubscription`,
+      { subscriptionPlanPricingUniqueId: pricingUniqueId },
+      authConfig(token),
+    );
+    subscriptionId =
+      created?.data?.data?.userSubscriptionUniqueId ||
+      created?.data?.data?.[0]?.userSubscriptionUniqueId ||
+      null;
+    if (subscriptionId) {
+      report.pass(`${label} — company subscription created (${subscriptionId})`);
+    } else {
+      report.fail(`${label} — create`, "response missing subscription id");
+    }
+
+    const list = await axios.get(
+      backendURL + `/api/finance/company/${companyUniqueId}/userSubscription?isActive=true`,
+      authConfig(token),
+    );
+    const rows = list?.data?.data || [];
+    if (Array.isArray(rows) && rows.length === 1) {
+      report.pass(`${label} — one active company subscription`);
+    } else {
+      report.fail(
+        `${label} — one active company subscription`,
+        `expected 1 active row, got ${rows?.length}`,
+      );
+    }
+
+    // Second purchase must be rejected while the first is active.
+    try {
+      await axios.post(
+        backendURL + `/api/finance/company/${companyUniqueId}/userSubscription`,
+        { subscriptionPlanPricingUniqueId: pricingUniqueId },
+        authConfig(token),
+      );
+      report.fail(
+        `${label} — second active subscription`,
+        "expected 409, request succeeded",
+      );
+    } catch (err) {
+      if (statusOf(err) === 409) {
+        report.guard(`${label} — second active subscription`, statusOf(err));
+      } else {
+        report.fail(
+          `${label} — second active subscription`,
+          `expected 409, got ${statusOf(err)} (${errMsg(err)})`,
+        );
+      }
+    }
+
+    // A driver-only plan is not purchasable by a company.
+    await pool.query(
+      `INSERT INTO SubscriptionPlan
+         (subscriptionPlanUniqueId, planName, description, isFree, audience,
+          durationInDays, subscriptionPlanCreatedBy)
+       VALUES (?, ?, 'E2E driver-only plan', FALSE, 'DRIVER', 30, ?)`,
+      [driverPlanUniqueId, `E2E Driver Only ${Date.now()}`, adminId],
+    );
+    await pool.query(
+      `INSERT INTO SubscriptionPlanPricing
+         (subscriptionPlanPricingUniqueId, subscriptionPlanUniqueId, price,
+          effectiveFrom, effectiveTo, subscriptionPlanPricingCreatedBy)
+       VALUES (?, ?, 100, CURDATE(), NULL, ?)`,
+      [driverPricingUniqueId, driverPlanUniqueId, adminId],
+    );
+    try {
+      await axios.post(
+        backendURL + `/api/finance/company/${companyUniqueId}/userSubscription`,
+        { subscriptionPlanPricingUniqueId: driverPricingUniqueId },
+        authConfig(token),
+      );
+      report.fail(
+        `${label} — driver-only plan rejected`,
+        "expected 400, request succeeded",
+      );
+    } catch (err) {
+      if (statusOf(err) === 400) {
+        report.guard(`${label} — driver-only plan rejected`, statusOf(err));
+      } else {
+        report.fail(
+          `${label} — driver-only plan rejected`,
+          `expected 400, got ${statusOf(err)} (${errMsg(err)})`,
+        );
+      }
+    }
+
+    const balance = await axios.get(
+      backendURL + `/api/finance/company/${companyUniqueId}/userBalance`,
+      authConfig(token),
+    );
+    const netBalance = readNetBalance(balance);
+    if (Number.isFinite(netBalance) && netBalance <= 400) {
+      report.pass(`${label} — plan price auto-deducted (${netBalance} ETB left)`);
+    } else {
+      report.fail(
+        `${label} — plan price auto-deducted`,
+        `expected balance <= 400, got ${netBalance}`,
+      );
+    }
+  } catch (err) {
+    report.fail(label, errMsg(err));
+  } finally {
+    const deposit = usersData.companyAdmin?.__e2eDeposit;
+    try {
+      if (subscriptionId) {
+        await pool.query(
+          `DELETE FROM UserBalance
+           WHERE ownerType = 'COMPANY' AND userUniqueId = ?
+             AND transactionType = 'Subscription' AND transactionUniqueId = ?`,
+          [companyUniqueId, subscriptionId],
+        );
+        await pool.query(
+          `DELETE FROM UserSubscription WHERE userSubscriptionUniqueId = ?`,
+          [subscriptionId],
+        );
+      }
+      if (deposit?.userDepositUniqueId) {
+        await pool.query(
+          `DELETE FROM UserBalance
+           WHERE ownerType = 'COMPANY' AND userUniqueId = ?
+             AND transactionType = 'Deposit' AND transactionUniqueId = ?`,
+          [companyUniqueId, deposit.userDepositUniqueId],
+        );
+        await pool.query(
+          `DELETE FROM UserDeposit WHERE userDepositUniqueId = ?`,
+          [deposit.userDepositUniqueId],
+        );
+      }
+      await pool.query(
+        `DELETE FROM SubscriptionPlanPricing
+         WHERE subscriptionPlanPricingUniqueId IN (?, ?)`,
+        [pricingUniqueId, driverPricingUniqueId],
+      );
+      await pool.query(
+        `DELETE FROM SubscriptionPlan
+         WHERE subscriptionPlanUniqueId IN (?, ?)`,
+        [planUniqueId, driverPlanUniqueId],
+      );
+      if (usersData.companyAdmin) {
+        delete usersData.companyAdmin.__e2eDeposit;
+      }
+    } catch (cleanupError) {
+      report.fail(`${label} — fixture cleanup`, errMsg(cleanupError));
+    }
+  }
+};
+
+const runCompanyFinanceTests = async () => {
+  console.log("\n── Finance: Company payments (unified owner) ──");
+  await testCompanyFinanceAccessControl();
+  await testCompanyDepositLifecycle();
+  await testCompanySubscriptionLifecycle();
+};
+
+module.exports = {
+  runCompanyFinanceTests,
+  testCompanyFinanceAccessControl,
+  testCompanyDepositLifecycle,
+  testCompanySubscriptionLifecycle,
+};

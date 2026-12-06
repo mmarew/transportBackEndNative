@@ -12,6 +12,10 @@ const AppError = require("../../Utils/AppError");
 
 const { transactionStorage } = require("../../Utils/TransactionContext");
 const messageTypes = require("../../Utils/MessageTypes");
+const {
+  resolvePaymentOwner,
+  assertOwnerExists,
+} = require("../PaymentOwner.service");
 
 // Create
 
@@ -19,22 +23,27 @@ const messageTypes = require("../../Utils/MessageTypes");
 const createUserDeposit = async (data) => {
   const {
     userDepositUniqueId: provideduserDepositUniqueId,
+    userUniqueId,
+    ownerType,
     driverUniqueId,
     depositAmount,
     depositSourceUniqueId,
     accountUniqueId,
     depositTime,
     depositURL,
+    externalTransactionId,
     depositStatus,
     userDepositCreatedBy,
   } = data;
+
+  const owner = resolvePaymentOwner({ ownerType, userUniqueId, driverUniqueId });
 
   // Use provided userDepositUniqueId if available, otherwise generate a new one
   const userDepositUniqueId = provideduserDepositUniqueId || uuidv4();
   const isAutomatic = depositStatus === "PENDING";
 
   // Check if required fields are provided
-  if (!driverUniqueId || !depositAmount || !depositSourceUniqueId) {
+  if (!depositAmount || !depositSourceUniqueId) {
     throw new AppError("Missing required fields to create deposit", AppError.BAD_REQUEST);
   }
 
@@ -64,9 +73,15 @@ const createUserDeposit = async (data) => {
   if (depositURL && typeof depositURL !== "string") {
     throw new AppError("Invalid deposit URL", AppError.BAD_REQUEST);
   }
-  // Validate driverUniqueId
-  if (typeof driverUniqueId !== "string" || driverUniqueId.length === 0) {
-    throw new AppError("Invalid driver unique ID", AppError.BAD_REQUEST);
+  // Validate externalTransactionId (SantimPay txnId / bank reference)
+  if (
+    externalTransactionId !== undefined &&
+    externalTransactionId !== null &&
+    (typeof externalTransactionId !== "string" ||
+      externalTransactionId.length === 0 ||
+      externalTransactionId.length > 255)
+  ) {
+    throw new AppError("Invalid external transaction ID", AppError.BAD_REQUEST);
   }
   // Validate depositSourceUniqueId
   if (
@@ -81,6 +96,24 @@ const createUserDeposit = async (data) => {
     (typeof accountUniqueId !== "string" || accountUniqueId.length === 0)
   ) {
     throw new AppError("Invalid account unique ID", AppError.BAD_REQUEST);
+  }
+
+  // The owner must exist and, for companies, be approved.
+  await assertOwnerExists(owner);
+
+  // An external proof of payment may settle at most one deposit.
+  if (externalTransactionId) {
+    const [existingExternal] = await (transactionStorage.getStore() || pool).query(
+      `SELECT userDepositUniqueId FROM UserDeposit
+       WHERE externalTransactionId = ? LIMIT 1`,
+      [externalTransactionId],
+    );
+    if (existingExternal.length > 0) {
+      throw new AppError(
+        "External transaction ID already exists",
+        AppError.CONFLICT,
+      );
+    }
   }
 
   // check if depositURL existed before
@@ -110,27 +143,44 @@ const createUserDeposit = async (data) => {
   const sql = `
     INSERT INTO UserDeposit (
       userDepositUniqueId,
-      driverUniqueId,
+      userUniqueId,
+      ownerType,
       depositAmount,
       depositSourceUniqueId,
       accountUniqueId,
       depositTime,
       depositURL,
+      externalTransactionId,
       depositStatus,
       userDepositCreatedBy
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `;
   const executor = transactionStorage.getStore() || pool;
+
+  // *CreatedBy is a human actor with a FK to Users. A company must pass the
+  // acting member; it must never fall back to companyUniqueId.
+  const createdBy =
+    userDepositCreatedBy ||
+    (owner.ownerType === "DRIVER" ? owner.userUniqueId : null);
+  if (!createdBy) {
+    throw new AppError(
+      "userDepositCreatedBy is required for company deposits",
+      AppError.BAD_REQUEST,
+    );
+  }
+
   const [insertResult] = await executor.query(sql, [
     userDepositUniqueId,
-    driverUniqueId,
+    owner.userUniqueId,
+    owner.ownerType,
     depositAmount,
     depositSourceUniqueId,
     finalAccountUniqueId,
     finalDepositTime,
     depositURL,
+    externalTransactionId || null,
     finalDepositStatus,
-    userDepositCreatedBy || driverUniqueId,
+    createdBy,
   ]);
   if (!insertResult.affectedRows) {
     throw new AppError("Failed to insert deposit data", AppError.INTERNAL_SERVER_ERROR);
@@ -139,7 +189,8 @@ const createUserDeposit = async (data) => {
   // Fetch inserted row via consolidated getter
   const fullData = await getUserDeposit({
     userDepositUniqueId,
-    driverUniqueId,
+    ownerType: owner.ownerType,
+    userUniqueId: owner.userUniqueId,
     limit: 1,
   });
   const result = Array.isArray(fullData?.data)
@@ -147,7 +198,10 @@ const createUserDeposit = async (data) => {
     : fullData?.data;
   sendSocketIONotificationToAdmin({
     message: {
-      message: "Deposit created by driver",
+      message:
+        owner.ownerType === "COMPANY"
+          ? "Deposit created by company"
+          : "Deposit created by driver",
       messageType: messageTypes?.create_deposit_By_driver,
       data: result,
     },

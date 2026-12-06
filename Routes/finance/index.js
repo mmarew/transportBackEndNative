@@ -6,6 +6,7 @@ const userBalanceTransferRoutes = require("./UserBalanceTransfer.routes");
 const userDepositRoutes = require("./UserDeposit.routes");
 const userRefundRoutes = require("./UserRefund.routes");
 const userSubscriptionRoutes = require("./UserSubscription.routes");
+const companyFinanceRoutes = require("./CompanyFinance.routes");
 
 // Commission and earnings
 const commissionRoutes = require("./Commission.routes");
@@ -43,6 +44,9 @@ const { USER_REFUND_ENDPOINTS } = require("../EndPoints/userRefund.endpoints");
 const {
   USER_SUBSCRIPTION_ENDPOINTS,
 } = require("../EndPoints/userSubscription.endpoints");
+const {
+  COMPANY_FINANCE_ENDPOINTS,
+} = require("../EndPoints/companyFinance.endpoints");
 const { COMMISSION_ENDPOINTS } = require("../EndPoints/commission.endpoints");
 const {
   COMMISSION_RATES_ENDPOINTS,
@@ -83,6 +87,9 @@ router.use(USER_BALANCE_TRANSFER_ENDPOINTS.MOUNT, userBalanceTransferRoutes);
 router.use(USER_DEPOSIT_ENDPOINTS.MOUNT, userDepositRoutes);
 router.use(USER_REFUND_ENDPOINTS.MOUNT, userRefundRoutes);
 router.use(USER_SUBSCRIPTION_ENDPOINTS.MOUNT, userSubscriptionRoutes);
+
+// Company-scoped payments reuse the same deposit/balance/subscription services.
+router.use(COMPANY_FINANCE_ENDPOINTS.MOUNT, companyFinanceRoutes);
 
 // Commission and earnings
 router.use(COMMISSION_ENDPOINTS.MOUNT, commissionRoutes);

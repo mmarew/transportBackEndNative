@@ -14,7 +14,12 @@ const seedDriverBalance = async () => {
     const driverId = usersData?.driver?.accountData?.userData?.userUniqueId;
     if (!driverId) return false;
     const result = await axios.post(backendURL + "/api/finance/userBalance", {
-      amount: 50000, driverUniqueId: driverId, netBalance: 50000, transactionType: "deposit", transactionUniqueId: uuidv4(),
+      amount: 50000,
+      driverUniqueId: driverId,
+      userUniqueId: driverId,
+      addOrDeduct: "add",
+      transactionType: "Deposit",
+      transactionUniqueId: uuidv4(),
     }, authConfig(token));
     return result.data;
   } catch (error) {

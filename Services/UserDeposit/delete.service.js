@@ -22,7 +22,12 @@ const deleteUserDepositByUniqueId = async (
     throw new AppError("Missing deposit ID or deleted by", AppError.BAD_REQUEST);
   }
   const depositData = await fetchDepositData(userDepositUniqueId);
-  const { depositAmount, driverUniqueId, depositStatus } = depositData;
+  const {
+    depositAmount,
+    ownerType = "DRIVER",
+    userUniqueId,
+    depositStatus,
+  } = depositData;
   const oldDepositAmount = Number(depositAmount);
   //use soft delete to delete the deposit. The `IS NULL` guard makes the delete
   // idempotent: a second call cannot re-run the balance reversal (same pattern
@@ -47,7 +52,8 @@ const deleteUserDepositByUniqueId = async (
     await prepareAndCreateNewBalance({
       addOrDeduct: "deduct",
       amount: oldDepositAmount,
-      driverUniqueId,
+      userUniqueId,
+      ownerType,
       transactionType: "Deposit",
       transactionUniqueId: userDepositUniqueId,
       userBalanceAdjustmentType: "reversal",

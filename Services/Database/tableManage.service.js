@@ -978,6 +978,267 @@ const ensureSchemaColumnCompleteness = async (connection) => {
 };
 
 /**
+ * Add UserDeposit.externalTransactionId on existing deployments.
+ *
+ * SantimPay's txnId used to be written into `depositURL`, destroying the
+ * original checkout reference. The webhook now keeps `depositURL` and stores
+ * the gateway reference separately. A unique index makes the same gateway
+ * transaction impossible to attach to two deposits. Idempotent — checks
+ * information_schema before each ALTER and no-ops when the table is absent.
+ */
+const ensureUserDepositExternalTransactionId = async (connection) => {
+  const dbName = dbConfig.database;
+
+  const [tableRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.tables
+     WHERE table_schema = ? AND table_name = 'UserDeposit'`,
+    [dbName],
+  );
+  if (Number(tableRows[0].cnt) === 0) return;
+
+  const [columnRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.columns
+     WHERE table_schema = ? AND table_name = 'UserDeposit'
+       AND column_name = 'externalTransactionId'`,
+    [dbName],
+  );
+  if (Number(columnRows[0].cnt) === 0) {
+    await connection.query(
+      `ALTER TABLE UserDeposit
+       ADD COLUMN externalTransactionId VARCHAR(255) NULL`,
+    );
+    logger.info("Migration: added UserDeposit.externalTransactionId column");
+  }
+
+  const [indexRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.statistics
+     WHERE table_schema = ? AND table_name = 'UserDeposit'
+       AND index_name = 'uq_userDeposit_externalTransactionId'`,
+    [dbName],
+  );
+  if (Number(indexRows[0].cnt) === 0) {
+    await connection.query(
+      `ALTER TABLE UserDeposit
+       ADD UNIQUE KEY uq_userDeposit_externalTransactionId (externalTransactionId)`,
+    );
+    logger.info(
+      "Migration: added UserDeposit.externalTransactionId unique index",
+    );
+  }
+};
+
+/**
+ * Unify driver and company money on the existing payment/ledger tables.
+ *
+ * `UserDeposit`, `UserBalance`, and `UserSubscription` now support two owner
+ * types: DRIVER (Users.userUniqueId) and COMPANY
+ * (TransportCompany.companyUniqueId). The owner column is `userUniqueId` and
+ * is paired with `ownerType`; it intentionally has no FK because it may point
+ * at either table. Every *CreatedBy/*UpdatedBy/*DeletedBy column stays a
+ * human actor with its Users FK.
+ *
+ * Idempotent: checks information_schema before every rename/ALTER and no-ops
+ * when a table is absent (fresh DBs created from Database/schema already have
+ * the final shape).
+ */
+const ensureUnifiedPaymentOwnerColumns = async (connection) => {
+  const dbName = dbConfig.database;
+
+  const tableExists = async (tableName) => {
+    const [rows] = await connection.query(
+      `SELECT COUNT(*) AS cnt FROM information_schema.tables
+       WHERE table_schema = ? AND table_name = ?`,
+      [dbName, tableName],
+    );
+    return Number(rows[0].cnt) > 0;
+  };
+
+  const columnExists = async (tableName, columnName) => {
+    const [rows] = await connection.query(
+      `SELECT COUNT(*) AS cnt FROM information_schema.columns
+       WHERE table_schema = ? AND table_name = ? AND column_name = ?`,
+      [dbName, tableName, columnName],
+    );
+    return Number(rows[0].cnt) > 0;
+  };
+
+  const indexExists = async (tableName, indexName) => {
+    const [rows] = await connection.query(
+      `SELECT COUNT(*) AS cnt FROM information_schema.statistics
+       WHERE table_schema = ? AND table_name = ? AND index_name = ?`,
+      [dbName, tableName, indexName],
+    );
+    return Number(rows[0].cnt) > 0;
+  };
+
+  const dropUsersForeignKeyOnColumn = async (tableName, columnName) => {
+    const [rows] = await connection.query(
+      `SELECT CONSTRAINT_NAME AS constraintName
+       FROM information_schema.KEY_COLUMN_USAGE
+       WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
+         AND COLUMN_NAME = ? AND REFERENCED_TABLE_NAME = 'Users'`,
+      [dbName, tableName, columnName],
+    );
+    for (const row of rows) {
+      const name = row.constraintName ?? row.CONSTRAINT_NAME;
+      if (!name) continue;
+      await connection.query(
+        `ALTER TABLE \`${tableName}\` DROP FOREIGN KEY \`${name}\``,
+      );
+      logger.info(
+        `Migration: dropped FK ${name} on ${tableName}.${columnName}`,
+      );
+    }
+  };
+
+  const renameOwnerColumn = async (tableName) => {
+    if (!(await columnExists(tableName, "driverUniqueId"))) return;
+    if (await columnExists(tableName, "userUniqueId")) return;
+    await dropUsersForeignKeyOnColumn(tableName, "driverUniqueId");
+    await connection.query(
+      `ALTER TABLE \`${tableName}\`
+       CHANGE COLUMN driverUniqueId userUniqueId VARCHAR(36) NOT NULL`,
+    );
+    logger.info(
+      `Migration: renamed ${tableName}.driverUniqueId to userUniqueId`,
+    );
+  };
+
+  const ensureOwnerType = async (tableName) => {
+    if (await columnExists(tableName, "ownerType")) return;
+    await connection.query(
+      `ALTER TABLE \`${tableName}\`
+       ADD COLUMN ownerType ENUM('DRIVER','COMPANY') NOT NULL DEFAULT 'DRIVER'`,
+    );
+    logger.info(`Migration: added ${tableName}.ownerType column`);
+  };
+
+  const ensureIndex = async (tableName, indexName, ddl) => {
+    if (await indexExists(tableName, indexName)) return;
+    await connection.query(ddl);
+    logger.info(`Migration: added index ${indexName} on ${tableName}`);
+  };
+
+  if (await tableExists("UserDeposit")) {
+    await renameOwnerColumn("UserDeposit");
+    await dropUsersForeignKeyOnColumn("UserDeposit", "userUniqueId");
+    await ensureOwnerType("UserDeposit");
+    await ensureIndex(
+      "UserDeposit",
+      "idx_userDeposit_owner",
+      `ALTER TABLE UserDeposit
+       ADD INDEX idx_userDeposit_owner (ownerType, userUniqueId)`,
+    );
+    await ensureIndex(
+      "UserDeposit",
+      "idx_userDeposit_owner_status",
+      `ALTER TABLE UserDeposit
+       ADD INDEX idx_userDeposit_owner_status (ownerType, userUniqueId, depositStatus)`,
+    );
+  }
+
+  if (await tableExists("UserBalance")) {
+    await dropUsersForeignKeyOnColumn("UserBalance", "userUniqueId");
+    await ensureOwnerType("UserBalance");
+    await ensureIndex(
+      "UserBalance",
+      "idx_userBalance_owner",
+      `ALTER TABLE UserBalance
+       ADD INDEX idx_userBalance_owner (ownerType, userUniqueId, userBalanceId)`,
+    );
+
+    const [typeRows] = await connection.query(
+      `SELECT COLUMN_TYPE AS columnType FROM information_schema.columns
+       WHERE table_schema = ? AND table_name = 'UserBalance'
+         AND column_name = 'transactionType'`,
+      [dbName],
+    );
+    const columnType = String(
+      typeRows[0]?.columnType ?? typeRows[0]?.COLUMN_TYPE ?? "",
+    );
+    if (!columnType.includes("Expense")) {
+      await connection.query(
+        `ALTER TABLE UserBalance MODIFY COLUMN transactionType
+         ENUM('Deposit','Commission','Transfer','Refund','Subscription',
+              'freeGift','Expense','Adjustment') NOT NULL`,
+      );
+      logger.info("Migration: extended UserBalance.transactionType enum");
+    }
+  }
+
+  if (await tableExists("UserSubscription")) {
+    await renameOwnerColumn("UserSubscription");
+    await dropUsersForeignKeyOnColumn("UserSubscription", "userUniqueId");
+    await ensureOwnerType("UserSubscription");
+    await ensureIndex(
+      "UserSubscription",
+      "idx_userSubscription_owner",
+      `ALTER TABLE UserSubscription
+       ADD INDEX idx_userSubscription_owner (ownerType, userUniqueId, endDate)`,
+    );
+  }
+
+  if (await tableExists("SubscriptionPlan")) {
+    if (!(await columnExists("SubscriptionPlan", "audience"))) {
+      await connection.query(
+        `ALTER TABLE SubscriptionPlan
+         ADD COLUMN audience ENUM('DRIVER','COMPANY','BOTH')
+         NOT NULL DEFAULT 'DRIVER'`,
+      );
+      logger.info("Migration: added SubscriptionPlan.audience column");
+    }
+  }
+
+  // Audit snapshots copy the source row verbatim, so their column set has to
+  // keep pace with the source schema. These are idempotent no-ops once done.
+  if (
+    (await tableExists("SubscriptionPlanHistory")) &&
+    !(await columnExists("SubscriptionPlanHistory", "audience"))
+  ) {
+    await connection.query(
+      `ALTER TABLE SubscriptionPlanHistory
+       ADD COLUMN audience ENUM('DRIVER','COMPANY','BOTH')
+       NOT NULL DEFAULT 'DRIVER'`,
+    );
+    logger.info("Migration: added SubscriptionPlanHistory.audience column");
+  }
+
+  if (await tableExists("UserSubscriptionHistory")) {
+    await renameOwnerColumn("UserSubscriptionHistory");
+    if (!(await columnExists("UserSubscriptionHistory", "userUniqueId"))) {
+      await connection.query(
+        `ALTER TABLE UserSubscriptionHistory
+         ADD COLUMN userUniqueId VARCHAR(36) NULL`,
+      );
+      logger.info("Migration: added UserSubscriptionHistory.userUniqueId column");
+    }
+    await ensureOwnerType("UserSubscriptionHistory");
+  }
+
+  if (await tableExists("UserBalanceHistory")) {
+    await ensureOwnerType("UserBalanceHistory");
+
+    const [historyTypeRows] = await connection.query(
+      `SELECT COLUMN_TYPE AS columnType FROM information_schema.columns
+       WHERE table_schema = ? AND table_name = 'UserBalanceHistory'
+         AND column_name = 'transactionType'`,
+      [dbName],
+    );
+    const historyColumnType = String(
+      historyTypeRows[0]?.columnType ?? historyTypeRows[0]?.COLUMN_TYPE ?? "",
+    );
+    if (!historyColumnType.includes("Expense")) {
+      await connection.query(
+        `ALTER TABLE UserBalanceHistory MODIFY COLUMN transactionType
+         ENUM('Deposit','Commission','Transfer','Refund','Subscription',
+              'freeGift','Expense','Adjustment') NOT NULL`,
+      );
+      logger.info("Migration: extended UserBalanceHistory.transactionType enum");
+    }
+  }
+};
+
+/**
  * Rebuild DriverQueueHistory as a SNAPSHOT mirror of DriverQueue (equal column
  * number) when the table still has the legacy columnName/oldValue/newValue
  * pivot shape. The pivot layout is replaced wholesale because restructuring
@@ -1072,6 +1333,8 @@ const runSchemaMigrations = async () => {
     await ensureCompanyBidRequestBatchColumn(adminConnection);
     await ensureDeliveryConfirmationDriverSignatureColumn(adminConnection);
     await ensureSchemaColumnCompleteness(adminConnection);
+    await ensureUserDepositExternalTransactionId(adminConnection);
+    await ensureUnifiedPaymentOwnerColumns(adminConnection);
     await ensureDriverQueueHistorySnapshotShape(adminConnection);
     await ensureNoLegacyShipperRequestBatchId(adminConnection);
     await ensureSchemaEnums(adminConnection);
@@ -1390,6 +1653,8 @@ module.exports = {
   ensureCompanyBidRequestBatchColumn,
   ensureDeliveryConfirmationDriverSignatureColumn,
   ensureSchemaColumnCompleteness,
+  ensureUserDepositExternalTransactionId,
+  ensureUnifiedPaymentOwnerColumns,
   ensureNoLegacyShipperRequestBatchId,
   ensureOtpIssuanceThrottleTable,
   ensureSchemaEnums,

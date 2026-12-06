@@ -92,6 +92,13 @@ const {
 } = require("./UserRefund");
 
 const {
+  runCompanyFinanceTests,
+  testCompanyFinanceAccessControl,
+  testCompanyDepositLifecycle,
+  testCompanySubscriptionLifecycle,
+} = require("./CompanyFinance");
+
+const {
   testDepositSourceWorkflow,
   testGetDepositSources,
   testGetDepositSourceById,
@@ -197,6 +204,10 @@ module.exports = {
   testCreateUserRefund,
   testUpdateUserRefund,
   testDeleteUserRefund,
+  runCompanyFinanceTests,
+  testCompanyFinanceAccessControl,
+  testCompanyDepositLifecycle,
+  testCompanySubscriptionLifecycle,
   testDepositSourceWorkflow,
   testGetDepositSources,
   testGetDepositSourceById,

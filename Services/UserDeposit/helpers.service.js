@@ -112,7 +112,16 @@ async function fetchDepositData(userDepositUniqueId) {
  * Extract allowed update fields and build the SET clause. Throws if no updatable fields.
  */
 function getUpdateFields(data) {
-  const excludedFields = ["userDepositUniqueId", "userDepositId", "userDepositCreatedBy", "userDepositCreatedAt"];
+  const excludedFields = [
+    "userDepositUniqueId",
+    "userDepositId",
+    "userDepositCreatedBy",
+    "userDepositCreatedAt",
+    "userDepositCreatedOrUpdatedBy",
+    "ownerType",
+    "userUniqueId",
+    "driverUniqueId",
+  ];
   const allowedFields = Object.keys(data).filter(key => !excludedFields.includes(key));
   if (allowedFields.length === 0) {
     throw new AppError("No valid fields to update", AppError.BAD_REQUEST);
