@@ -348,16 +348,25 @@ const installPreDefinedData = async req => {
     ...status,
     user
   }), commissionStatusSuccess, commissionStatusErrors, "commissionStatusList");
-  const planMapping = ["One month Free", "One month", "Three Months", "One Year"];
   const updatedSubscriptionPlanPricingLists = [];
   for (let index = 0; index < (subscriptionPlanPricingLists?.length || 0); index += 1) {
     const item = subscriptionPlanPricingLists[index];
-    const planName = planMapping[index];
-    const plansResult = await getSubscriptionPlans({ planName });
+    const planDefinition = subscriptionPlanLists[index];
+    if (!planDefinition) {
+      throw new Error(
+        `No subscription plan definition found for pricing entry at index ${index}`,
+      );
+    }
+
+    const { planName, audience } = planDefinition;
+    const plansResult = await getSubscriptionPlans({ planName, audience });
     const matchedPlan = (plansResult?.data || []).find(p => p.planName === planName);
+    if (!matchedPlan) {
+      throw new Error(`Cannot seed pricing: subscription plan '${planName}' was not found`);
+    }
     updatedSubscriptionPlanPricingLists.push({
       ...item,
-      subscriptionPlanUniqueId: matchedPlan?.subscriptionPlanUniqueId
+      subscriptionPlanUniqueId: matchedPlan.subscriptionPlanUniqueId
     });
   }
   await processDataSequentially(updatedSubscriptionPlanPricingLists, pricing => createPricing({
