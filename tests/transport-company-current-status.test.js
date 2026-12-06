@@ -2,6 +2,10 @@
 
 const mockQuery = jest.fn();
 const mockResolveOwnerUserUniqueIds = jest.fn();
+const mockGrantCompanyTrialAtApproval = jest.fn();
+const mockSyncCompanyStatus = jest.fn();
+const mockGetCompanyStatus = jest.fn();
+const mockGetData = jest.fn();
 
 jest.mock("../Services/CompanyHelper.service", () => ({
   db: () => ({ query: mockQuery }),
@@ -9,7 +13,7 @@ jest.mock("../Services/CompanyHelper.service", () => ({
   resolveOwnerUserUniqueIds: mockResolveOwnerUserUniqueIds,
 }));
 
-jest.mock("../CRUD/Read/ReadData", () => ({ getData: jest.fn() }));
+jest.mock("../CRUD/Read/ReadData", () => ({ getData: mockGetData }));
 jest.mock("../Services/CompanyMembership.service", () => ({
   addMember: jest.fn(),
 }));
@@ -22,15 +26,26 @@ jest.mock("../Utils/CompanyProfileHistory", () => ({
 }));
 jest.mock("../Services/CompanyStatus.service", () => ({
   initializeCompanyStatus: jest.fn(),
-  syncCompanyStatus: jest.fn(),
+  syncCompanyStatus: mockSyncCompanyStatus,
+  getCompanyStatus: mockGetCompanyStatus,
+}));
+jest.mock("../Services/CompanySubscription.service", () => ({
+  grantCompanyTrialAtApproval: mockGrantCompanyTrialAtApproval,
 }));
 
-const { getCompanies } = require("../Services/TransportCompany.service");
+const {
+  getCompanies,
+  approveCompany,
+} = require("../Services/TransportCompany.service");
 
 describe("TransportCompany list current status", () => {
   beforeEach(() => {
     mockQuery.mockReset();
     mockResolveOwnerUserUniqueIds.mockResolvedValue({});
+    mockGrantCompanyTrialAtApproval.mockReset();
+    mockSyncCompanyStatus.mockReset();
+    mockGetCompanyStatus.mockReset();
+    mockGetData.mockReset();
   });
 
   test("includes CompanyStatusCurrent while retaining approvalStatus filtering", async () => {
@@ -101,5 +116,79 @@ describe("TransportCompany list current status", () => {
     const result = await getCompanies({}, { roleId: 2 });
 
     expect(result.data[0].companyStatusCurrent).toBeNull();
+  });
+
+  test("grants the free company plan and refreshes current status for status id 3", async () => {
+    mockQuery.mockImplementation(async (sql) => {
+      if (sql.includes("SELECT TransportCompany.*")) {
+        return [[
+          {
+            companyUniqueId: "company-uuid",
+            approvalStatus: "approved",
+            currentStatusUniqueId: "status-current-uuid",
+            currentStatusId: 3,
+            currentStatusName: "inactive",
+            currentStatusDescription: "No active subscription or balance",
+            currentStatusVersion: 1,
+          },
+        ], []];
+      }
+      if (sql.includes("COUNT(*) AS total")) {
+        return [[{ total: 1 }], []];
+      }
+      throw new Error(`Unexpected query: ${sql}`);
+    });
+    mockGrantCompanyTrialAtApproval.mockResolvedValue({ granted: true });
+    mockSyncCompanyStatus.mockResolvedValue({ status: "active" });
+    mockGetCompanyStatus.mockResolvedValue({
+      companyStatusUniqueId: "updated-status-uuid",
+      statusId: 1,
+      status: "active",
+      reason: "Active subscription",
+      version: 2,
+      changedAt: "2026-12-06T10:00:00.000Z",
+    });
+
+    const result = await getCompanies(
+      { approvalStatus: "approved" },
+      { roleId: 2, userUniqueId: "actor-uuid" },
+    );
+
+    expect(mockGrantCompanyTrialAtApproval).toHaveBeenCalledWith(
+      "company-uuid",
+      "actor-uuid",
+    );
+    expect(result.data[0].companyStatusCurrent).toMatchObject({
+      statusId: 1,
+      statusName: "active",
+      currentVersion: 2,
+    });
+  });
+
+  test("grants the free company plan when approval succeeds", async () => {
+    mockGetData.mockResolvedValueOnce([
+      { companyUniqueId: "company-uuid", approvalStatus: "pending" },
+    ]);
+    mockQuery
+      .mockResolvedValueOnce([[{ userUniqueId: "owner-uuid" }], []])
+      .mockResolvedValueOnce([[], []])
+      .mockResolvedValueOnce([[{ memberCount: 1 }], []])
+      .mockResolvedValueOnce([{ affectedRows: 1 }, []]);
+
+    await approveCompany(
+      "company-uuid",
+      "approved",
+      undefined,
+      "admin-uuid",
+    );
+
+    expect(mockGrantCompanyTrialAtApproval).toHaveBeenCalledWith(
+      "company-uuid",
+      "admin-uuid",
+    );
+    expect(mockSyncCompanyStatus).toHaveBeenCalledWith(
+      "company-uuid",
+      "admin-uuid",
+    );
   });
 });

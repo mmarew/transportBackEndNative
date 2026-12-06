@@ -19,7 +19,12 @@ const {
 const {
   initializeCompanyStatus,
   syncCompanyStatus,
+  getCompanyStatus,
 } = require("./CompanyStatus.service");
+const {
+  grantCompanyTrialAtApproval,
+} = require("./CompanySubscription.service");
+const COMPANY_STATUS_FREE_TRIAL_ID = 3;
 
 /**
  * Creates a new transport company and auto-assigns the creator as owner.
@@ -259,6 +264,26 @@ exports.getCompanies = async (filters = {}, user = {}) => {
      LIMIT ? OFFSET ?`,
     [...params, limit, offset],
   );
+  for (const company of companies) {
+    if (
+      Number(company.currentStatusId) === COMPANY_STATUS_FREE_TRIAL_ID &&
+      company.approvalStatus === "approved" &&
+      user.userUniqueId
+    ) {
+      await grantCompanyTrialAtApproval(
+        company.companyUniqueId,
+        user.userUniqueId,
+      );
+      await syncCompanyStatus(company.companyUniqueId, user.userUniqueId);
+      const currentStatus = await getCompanyStatus(company.companyUniqueId);
+      company.currentStatusUniqueId = currentStatus?.companyStatusUniqueId;
+      company.currentStatusId = currentStatus?.statusId;
+      company.currentStatusName = currentStatus?.status;
+      company.currentStatusDescription = currentStatus?.reason;
+      company.currentStatusVersion = currentStatus?.version;
+      company.currentStatusChangedAt = currentStatus?.changedAt;
+    }
+  }
   const [[{ total }]] = await executor.query(
     `SELECT COUNT(*) AS total FROM TransportCompany ${where}`,
     params,
@@ -745,6 +770,9 @@ exports.approveCompany = async (
     source: "document_approval",
     reason: approvalReason || null,
   });
+  if (approvalStatus === "approved") {
+    await grantCompanyTrialAtApproval(companyUniqueId, approvedBy);
+  }
   await syncCompanyStatus(companyUniqueId, approvedBy);
 
   return { message: `Company ${approvalStatus}`, data: null };

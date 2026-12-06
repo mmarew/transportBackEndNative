@@ -40,6 +40,7 @@ Allows admins to manage the actual transporting company entities.
 - **Method**: `GET` | **Endpoint**: `/api/company/companies`
 - **Query Params**: `?page=1&limit=10&companyName=Ethio&approvalStatus=approved`
 - Each company includes a `companyStatusCurrent` object (status name, reason, version, and change time), or `null` if it has no current status record.
+- For approved companies whose current status ID is `3`, this GET also attempts the one-time free company trial grant and refreshes the returned current status.
 
 ### Update Company
 

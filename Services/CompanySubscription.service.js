@@ -7,7 +7,9 @@ const AppError = require("../Utils/AppError");
 const logger = require("../Utils/logger");
 const { transactionStorage } = require("../Utils/TransactionContext");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
-const { getUserSubscriptionsWithFilters } = require("./UserSubscription/read.service");
+const {
+  getUnassignedFreePlans,
+} = require("./UserSubscription/read.service");
 
 /**
  * Grant a free trial to a company at approval time.
@@ -18,49 +20,79 @@ const { getUserSubscriptionsWithFilters } = require("./UserSubscription/read.ser
  * @returns {Promise<Object>} { granted, subscription } or error
  */
 async function grantCompanyTrialAtApproval(companyUniqueId, approvedByUserId) {
-  const connection = transactionStorage.getStore() || pool;
-
-  // 1. Check for an already-active company subscription
-  const [[activeSub]] = await connection.query(
-    `SELECT userSubscriptionUniqueId
-     FROM UserSubscription
-     WHERE ownerType = 'COMPANY' AND userUniqueId = ?
-       AND userSubscriptionDeletedAt IS NULL
-       AND CURDATE() BETWEEN DATE(startDate) AND DATE(endDate)
-     LIMIT 1`,
-    [companyUniqueId],
-  );
-  if (activeSub) {
-    return { granted: false, subscription: null, reason: "alreadyHasActiveSubscription" };
+  if (!approvedByUserId) {
+    throw new AppError("Approving user is required to grant a company trial", AppError.BAD_REQUEST);
   }
 
-  // 2. Find an unused free company plan (COMPANY or BOTH audience)
-  const unassignedFreePlans = await getUserSubscriptionsWithFilters({
-    ownerType: "COMPANY",
-    userUniqueId: companyUniqueId,
-    isFree: true,
-    limit: 1,
-  });
+  return executeInTransaction(async (conn) => {
+    const [[company]] = await conn.query(
+      `SELECT approvalStatus
+       FROM TransportCompany
+       WHERE companyUniqueId = ? AND isDeleted = FALSE
+       FOR UPDATE`,
+      [companyUniqueId],
+    );
+    if (!company) {
+      throw new AppError("Company not found", AppError.NOT_FOUND);
+    }
+    if (company.approvalStatus !== "approved") {
+      return {
+        granted: false,
+        subscription: null,
+        reason: "companyNotApproved",
+      };
+    }
 
-  if (!unassignedFreePlans?.data?.length) {
-    logger.warn("No free COMPANY/BOTH plan available for trial grant", {
-      companyUniqueId,
-    });
-    return { granted: false, subscription: null, reason: "noFreePlanAvailable" };
-  }
+    const [[activeSub]] = await conn.query(
+      `SELECT userSubscriptionUniqueId
+       FROM UserSubscription
+       WHERE ownerType = 'COMPANY' AND userUniqueId = ?
+         AND userSubscriptionDeletedAt IS NULL
+         AND CURDATE() BETWEEN DATE(startDate) AND DATE(endDate)
+       LIMIT 1`,
+      [companyUniqueId],
+    );
+    if (activeSub) {
+      return {
+        granted: false,
+        subscription: null,
+        reason: "alreadyHasActiveSubscription",
+      };
+    }
 
-  const plan = unassignedFreePlans.data[0];
-  const { subscriptionPlanPricingUniqueId, durationInDays } = plan;
+    const unassignedFreePlans = await getUnassignedFreePlans(
+      {
+        ownerType: "COMPANY",
+        userUniqueId: companyUniqueId,
+        limit: 1,
+      },
+      conn,
+    );
+    const plan = unassignedFreePlans?.data?.[0];
+    if (!plan) {
+      logger.warn("No free COMPANY/BOTH plan available for trial grant", {
+        companyUniqueId,
+      });
+      return {
+        granted: false,
+        subscription: null,
+        reason: "noFreePlanAvailable",
+      };
+    }
 
-  // 3. Grant the subscription
-  const userSubscriptionUniqueId = uuidv4();
-  const today = currentDate();
-  const startDate = today;
-  const nextDate = new Date(today);
-  nextDate.setDate(nextDate.getDate() + durationInDays);
+    if (!plan.durationInDays || Number(plan.durationInDays) <= 0) {
+      throw new AppError(
+        "Free company plan has no valid duration",
+        AppError.INTERNAL_SERVER_ERROR,
+      );
+    }
 
-  const result = await executeInTransaction(async (conn) => {
-    // Insert the subscription
+    const userSubscriptionUniqueId = uuidv4();
+    const today = currentDate();
+    const startDate = today;
+    const endDate = new Date(today);
+    endDate.setDate(endDate.getDate() + Number(plan.durationInDays));
+
     await conn.query(
       `INSERT INTO UserSubscription
         (userSubscriptionUniqueId, userUniqueId, ownerType,
@@ -71,18 +103,20 @@ async function grantCompanyTrialAtApproval(companyUniqueId, approvedByUserId) {
         userSubscriptionUniqueId,
         companyUniqueId,
         "COMPANY",
-        subscriptionPlanPricingUniqueId,
+        plan.subscriptionPlanPricingUniqueId,
         startDate,
-        nextDate,
+        endDate,
         approvedByUserId,
         currentDate(),
       ],
     );
 
-    return { granted: true, subscriptionUniqueId: userSubscriptionUniqueId };
+    return {
+      granted: true,
+      subscription: { userSubscriptionUniqueId },
+      subscriptionUniqueId: userSubscriptionUniqueId,
+    };
   });
-
-  return result;
 }
 
 /**

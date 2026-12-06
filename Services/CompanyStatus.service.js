@@ -128,7 +128,8 @@ async function syncCompanyStatus(companyUniqueId, changedBy) {
 
 async function getCompanyStatus(companyUniqueId) {
   const [[status]] = await exec().query(
-    `SELECT csc.companyUniqueId, cs.statusName AS status,
+    `SELECT csc.companyUniqueId, csc.statusId, cs.statusName AS status,
+            csc.companyStatusUniqueId,
             csc.companyStatusDescription AS reason,
             csc.companyStatusCurrentVersion AS version, csc.changedAt
      FROM CompanyStatusCurrent csc
