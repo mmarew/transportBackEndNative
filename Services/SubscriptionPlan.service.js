@@ -4,6 +4,7 @@ const { currentDate } = require("../Utils/CurrentDate");
 const AppError = require("../Utils/AppError");
 const { transactionStorage } = require("../Utils/TransactionContext");
 const { insertHistoryRecord } = require("./History/History.service");
+const { pickSortColumn, pickSortOrder } = require("../Utils/SafeSort");
 
 // Create
 const createSubscriptionPlan = async ({
@@ -11,6 +12,7 @@ const createSubscriptionPlan = async ({
   description,
   isFree = false,
   durationInDays,
+  audience = "DRIVER",
   user,
 }) => {
   const checkSql = `SELECT * FROM SubscriptionPlan WHERE planName = ?`;
@@ -23,14 +25,15 @@ const createSubscriptionPlan = async ({
   const subscriptionPlanUniqueId = uuidv4();
   const createdBy = user?.userUniqueId || subscriptionPlanUniqueId;
   const insertSql = `
-    INSERT INTO SubscriptionPlan (subscriptionPlanUniqueId, planName, description, isFree, durationInDays, subscriptionPlanCreatedBy, subscriptionPlanCreatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO SubscriptionPlan (subscriptionPlanUniqueId, planName, description, isFree, audience, durationInDays, subscriptionPlanCreatedBy, subscriptionPlanCreatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `;
   await executor.query(insertSql, [
     subscriptionPlanUniqueId,
     planName,
     description,
     isFree,
+    audience,
     durationInDays,
     createdBy,
     currentDate(),
@@ -50,11 +53,31 @@ const getSubscriptionPlans = async (filters = {}) => {
     subscriptionPlanUniqueId,
     planName,
     isFree,
+    audience,
     page = 1,
     limit = 10,
     sortBy = "subscriptionPlanCreatedAt",
     sortOrder = "DESC",
   } = filters;
+
+  const safeSortBy = pickSortColumn(
+    sortBy,
+    [
+      "subscriptionPlanId",
+      "subscriptionPlanUniqueId",
+      "planName",
+      "description",
+      "isFree",
+      "audience",
+      "durationInDays",
+      "subscriptionPlanCreatedAt",
+      "subscriptionPlanUpdatedAt",
+      "createdAt",
+      "updatedAt",
+    ],
+    "subscriptionPlanCreatedAt",
+  );
+  const safeSortOrder = pickSortOrder(sortOrder, "DESC");
 
   let whereConditions = [];
   let queryParams = [];
@@ -73,6 +96,11 @@ const getSubscriptionPlans = async (filters = {}) => {
   if (isFree !== undefined) {
     whereConditions.push("isFree = ?");
     queryParams.push(isFree);
+  }
+
+  if (audience) {
+    whereConditions.push("audience = ?");
+    queryParams.push(audience);
   }
 
   const whereClause =
@@ -113,7 +141,7 @@ const getSubscriptionPlans = async (filters = {}) => {
   const sql = `
     SELECT * FROM SubscriptionPlan
     ${whereClause}
-    ORDER BY ${sortBy} ${sortOrder}
+    ORDER BY ${safeSortBy === "createdAt" ? "subscriptionPlanCreatedAt" : safeSortBy === "updatedAt" ? "subscriptionPlanUpdatedAt" : safeSortBy} ${safeSortOrder}
     LIMIT ? OFFSET ?
   `;
 
@@ -139,6 +167,7 @@ const updateSubscriptionPlan = async (
   description,
   isFree,
   durationInDays,
+  audience,
   updatedBy,
 ) => {
   // Validate that uniqueId is provided
@@ -150,6 +179,7 @@ const updateSubscriptionPlan = async (
     description,
     isFree,
     durationInDays,
+    audience,
     subscriptionPlanUpdatedBy: updatedBy,
   };
   // Validate that updateData is provided and not empty
@@ -163,6 +193,7 @@ const updateSubscriptionPlan = async (
     "description",
     "isFree",
     "durationInDays",
+    "audience",
     "subscriptionPlanUpdatedBy",
   ];
 

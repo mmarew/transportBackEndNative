@@ -7,7 +7,7 @@ const {
   db,
   paginate,
   paginatedQuery,
-  assertCompanyAccess,
+  assertCompanyManageAccess,
 } = require("./CompanyHelper.service");
 const { getData } = require("../CRUD/Read/ReadData");
 const { usersRoles } = require("../Utils/ListOfSeedData");
@@ -35,7 +35,15 @@ exports.addMember = async (data) => {
     membershipEndDate,
     createdByUserUniqueId,
     skipApprovalCheck = false,
+    actor,
+    systemInitiated = false,
   } = data;
+
+  // Only the company's owner/manager (or a platform admin) may add members.
+  // Internal callers (company provisioning) pass systemInitiated: true.
+  if (!systemInitiated) {
+    await assertCompanyManageAccess(actor, companyUniqueId);
+  }
 
   // Verify company exists
   const [companyRow] = await getData({
@@ -156,7 +164,7 @@ exports.activateMember = async (membershipUniqueId, updatedBy, user = {}) => {
     [membershipUniqueId],
   );
   if (existing.length === 0) {throw new AppError("Membership not found", AppError.NOT_FOUND);}
-  await assertCompanyAccess(user, existing[0].companyUniqueId);
+  await assertCompanyManageAccess(user, existing[0].companyUniqueId);
 
   await insertHistoryRecord({
     sourceTable: "CompanyMembership",
@@ -180,7 +188,7 @@ exports.deactivateMember = async (membershipUniqueId, updatedBy, user = {}) => {
     [membershipUniqueId],
   );
   if (existing.length === 0) {throw new AppError("Membership not found", AppError.NOT_FOUND);}
-  await assertCompanyAccess(user, existing[0].companyUniqueId);
+  await assertCompanyManageAccess(user, existing[0].companyUniqueId);
 
   await insertHistoryRecord({
     sourceTable: "CompanyMembership",
@@ -204,7 +212,7 @@ exports.deleteMember = async (membershipUniqueId, deletedBy, user = {}) => {
     [membershipUniqueId],
   );
   if (existing.length === 0) {throw new AppError("Membership not found", AppError.NOT_FOUND);}
-  await assertCompanyAccess(user, existing[0].companyUniqueId);
+  await assertCompanyManageAccess(user, existing[0].companyUniqueId);
 
   await insertHistoryRecord({
     sourceTable: "CompanyMembership",
@@ -245,7 +253,7 @@ exports.updateMember = async (membershipUniqueId, changes = {}, user = {}) => {
   if (existing.length === 0) {
     throw new AppError("Membership not found", AppError.NOT_FOUND);
   }
-  await assertCompanyAccess(user, existing[0].companyUniqueId);
+  await assertCompanyManageAccess(user, existing[0].companyUniqueId);
 
   const setParts = [];
   const values = [];

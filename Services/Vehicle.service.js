@@ -16,6 +16,7 @@ const { transactionStorage } = require("../Utils/TransactionContext");
 const { sendSocketIONotificationToAdmin } = require("../Utils/Notifications");
 const messageTypes = require("../Utils/MessageTypes");
 const { performJoinSelect } = require("../CRUD/Read/ReadData");
+const { pickSortColumn, pickSortOrder } = require("../Utils/SafeSort");
 const { insertHistoryRecord } = require("./History/History.service");
 
 // create vehicle and create ownership based on status of vehicle.
@@ -307,6 +308,23 @@ const getVehicles = async (query) => {
   const limitNum = parseInt(limit);
   const offset = (pageNum - 1) * limitNum;
 
+  const safeSortBy = pickSortColumn(
+    sortBy,
+    [
+      "vehicleId",
+      "vehicleUniqueId",
+      "vehicleCreatedAt",
+      "vehicleUpdatedAt",
+      "licensePlate",
+      "color",
+      "vehicleTypeUniqueId",
+      "createdAt",
+      "updatedAt",
+    ],
+    "vehicleCreatedAt",
+  );
+  const safeSortOrder = pickSortOrder(sortOrder, "DESC");
+
   const whereConditions = ["v.vehicleDeletedAt IS NULL"];
   const params = [];
 
@@ -381,7 +399,7 @@ const getVehicles = async (query) => {
       AND vst.VehicleStatusTypeDeletedAt IS NULL
     ${whereClause}
     GROUP BY v.vehicleId
-    ORDER BY v.${sortBy} ${sortOrder}
+    ORDER BY v.${safeSortBy === "createdAt" ? "vehicleCreatedAt" : safeSortBy === "updatedAt" ? "vehicleUpdatedAt" : safeSortBy} ${safeSortOrder}
     LIMIT ? OFFSET ?
   `;
 

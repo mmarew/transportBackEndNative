@@ -24,6 +24,7 @@ const AppError = require("../../Utils/AppError");
 const {
   transactionStorage
 } = require("../../Utils/TransactionContext");
+const { pickSortColumn, pickSortOrder } = require("../../Utils/SafeSort");
 
 
 /**
@@ -102,6 +103,26 @@ const getAttachedDocumentsByFilter = async ({
       order = "DESC"
     } = sort || {};
 
+    const safeBy = pickSortColumn(
+      by,
+      [
+        "attachedDocumentId",
+        "attachedDocumentUniqueId",
+        "attachedDocumentCreatedAt",
+        "attachedDocumentUpdatedAt",
+        "attachedDocumentName",
+        "attachedDocumentAcceptance",
+        "documentTypeId",
+        "documentExpirationDate",
+        "ownerType",
+        "ownerUniqueId",
+        "createdAt",
+        "updatedAt",
+      ],
+      "attachedDocumentCreatedAt",
+    );
+    const safeOrder = pickSortOrder(order, "DESC");
+
     // If specific document ID is provided, return only that document
     if (attachedDocumentUniqueId) {
       const sql = `
@@ -176,7 +197,7 @@ const getAttachedDocumentsByFilter = async ({
       JOIN DocumentTypes dt ON ad.documentTypeId = dt.documentTypeId
       ${userJoin}
       ${whereClause}
-      ORDER BY ad.${by} ${order}
+      ORDER BY ad.${safeBy === "createdAt" ? "attachedDocumentCreatedAt" : safeBy === "updatedAt" ? "attachedDocumentUpdatedAt" : safeBy} ${safeOrder}
       LIMIT ? OFFSET ?
     `;
     const [documents] = await executor.query(sql, [...params, limit, offset]);

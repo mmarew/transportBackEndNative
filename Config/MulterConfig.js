@@ -5,12 +5,15 @@ const AppError = require("../Utils/AppError");
 // SECURITY: Restrict file types for INSA Ethiopia technical compliance.
 // Use exact extension/MIME allow-lists instead of a substring regex: the old
 // /jpeg|jpg|png|pdf|svg/ test accepted any MIME containing those characters.
-const ALLOWED_EXTENSIONS = new Set([".jpeg", ".jpg", ".png", ".pdf", ".svg"]);
+// SECURITY: SVG is deliberately NOT allowed. SVG is an active (XML) document
+// that can carry scripts/handlers and external references; stored SVGs become a
+// same-origin XSS vector when served from /uploads. Only passive raster images
+// and PDFs are accepted. Keep this list and the message below in sync.
+const ALLOWED_EXTENSIONS = new Set([".jpeg", ".jpg", ".png", ".pdf"]);
 const ALLOWED_MIME_TYPES = new Set([
   "image/jpeg",
   "image/jpg",
   "image/png",
-  "image/svg+xml",
   "application/pdf",
 ]);
 
@@ -30,7 +33,7 @@ const fileFilter = (req, file, cb) => {
     // generic — no paths, stack, or middleware names.
     cb(
       new AppError(
-        "Only JPEG, PNG, PDF, and SVG files are allowed.",
+        "Only JPEG, PNG and PDF files are allowed.",
         AppError.BAD_REQUEST,
       ),
       false,

@@ -5,6 +5,7 @@ const { currentDate } = require("../Utils/CurrentDate");
 const AppError = require("../Utils/AppError");
 const { transactionStorage } = require("../Utils/TransactionContext");
 const { TIME } = require("../Utils/Constants");
+const { pickSortColumn, pickSortOrder } = require("../Utils/SafeSort");
 
 const query = async (sql, values = []) => {
   const executor = transactionStorage.getStore() || pool;
@@ -143,6 +144,21 @@ const getBannedUsers = async (filters = {}) => {
 
   const offset = (page - 1) * limit;
 
+  const safeSortBy = pickSortColumn(
+    sortBy,
+    [
+      "banId",
+      "banUniqueId",
+      "userUniqueId",
+      "roleId",
+      "banAt",
+      "banExpiresAt",
+      "isActive",
+    ],
+    "banAt",
+  );
+  const safeSortOrder = pickSortOrder(sortOrder, "DESC");
+
   let whereConditions = ["1 = 1"];
   let queryParams = [];
 
@@ -259,7 +275,7 @@ const getBannedUsers = async (filters = {}) => {
   const countQuery = `SELECT COUNT(*) as total ${baseFromClause}`;
   const dataQuery = `
     ${baseQuery}
-    ORDER BY bu.${sortBy} ${sortOrder === "DESC" ? "DESC" : "ASC"}
+    ORDER BY bu.${safeSortBy} ${safeSortOrder}
     LIMIT ? OFFSET ?
   `;
 

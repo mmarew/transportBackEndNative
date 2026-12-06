@@ -16,6 +16,8 @@ const COMPANY_FINANCE_ENDPOINTS = {
     "/api/finance/company/:companyUniqueId/userSubscription",
   GET_COMPANY_SUBSCRIPTION_HISTORY:
     "/api/finance/company/:companyUniqueId/userSubscription/history",
+  GET_COMPANY_ACCOUNT_STATUS:
+    "/api/finance/company/:companyUniqueId/accountStatus",
 
   // Relative paths — used by the finance leaf router
   ROUTER: {
@@ -29,6 +31,7 @@ const COMPANY_FINANCE_ENDPOINTS = {
     GET_COMPANY_SUBSCRIPTIONS: "/:companyUniqueId/userSubscription",
     GET_COMPANY_SUBSCRIPTION_HISTORY:
       "/:companyUniqueId/userSubscription/history",
+    GET_COMPANY_ACCOUNT_STATUS: "/:companyUniqueId/accountStatus",
   },
 
   // Mount prefix — used by finance/index.js

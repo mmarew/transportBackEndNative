@@ -141,6 +141,9 @@ exports.createCompany = async (data) => {
     membershipStartDate: currentDate(),
     createdByUserUniqueId,
     skipApprovalCheck: true,
+    // Provisioning runs inside the authenticated company-creation flow; there
+    // is no membership yet to check, so the ownership link is system-created.
+    systemInitiated: true,
   });
 
   // Best-effort Telegram alert so the owner can confirm a newly created

@@ -8,6 +8,7 @@ const { journeyStatusMap } = require("../../Utils/ListOfSeedData");
 const logger = require("../../Utils/logger");
 const AppError = require("../../Utils/AppError");
 const { decodePolyline } = require("../../Utils/polyline");
+const { pickSortColumn, pickSortOrder } = require("../../Utils/SafeSort");
 
 // Mean kilometres per degree of latitude. Longitude degrees shrink as cosine of
 // the latitude, which is why boxes are widened differently per axis — a square in
@@ -576,8 +577,20 @@ const getAllActiveRequests = async (filters = {}) => {
     sortOrder,
   } = filters;
 
-  const effectiveSortBy = sortBy || "shipperRequestCreatedAt";
-  const effectiveSortOrder = String(sortOrder || "DESC").toUpperCase();
+  const effectiveSortBy = pickSortColumn(
+    sortBy,
+    [
+      "shipperRequestCreatedAt",
+      "shipperRequestId",
+      "shippingDate",
+      "deliveryDate",
+      "originPlace",
+      "destinationPlace",
+      "journeyStatusId",
+    ],
+    "shipperRequestCreatedAt",
+  );
+  const effectiveSortOrder = pickSortOrder(sortOrder, "DESC");
 
   const activeStatusIds = [
     journeyStatusMap.requested,

@@ -12,6 +12,7 @@ const AppError = require("../../Utils/AppError");
 const {
   transactionStorage
 } = require("../../Utils/TransactionContext");
+const { pickSortColumn, pickSortOrder } = require("../../Utils/SafeSort");
 
 // Consolidated service method for filtering
 const getUserSubscriptionsWithFilters = async (filters = {}, connection) => {
@@ -259,6 +260,24 @@ const getUnassignedFreePlans = async (filters = {}, connection) => {
     sortBy = "planName",
     sortOrder = "ASC"
   } = filters;
+  const safeSortBy = pickSortColumn(
+    sortBy,
+    [
+      "subscriptionPlanId",
+      "subscriptionPlanUniqueId",
+      "planName",
+      "description",
+      "isFree",
+      "audience",
+      "durationInDays",
+      "subscriptionPlanCreatedAt",
+      "subscriptionPlanUpdatedAt",
+      "createdAt",
+      "updatedAt",
+    ],
+    "planName",
+  );
+  const safeSortOrder = pickSortOrder(sortOrder, "ASC");
   const ownerId = userUniqueId || driverUniqueId;
   const resolvedOwnerType = ownerType
     ? String(ownerType).toUpperCase()
@@ -314,7 +333,7 @@ const getUnassignedFreePlans = async (filters = {}, connection) => {
       ON sp.subscriptionPlanUniqueId = spp.subscriptionPlanUniqueId
       AND CURDATE() BETWEEN DATE(spp.effectiveFrom) AND COALESCE(DATE(spp.effectiveTo), '9999-12-31')
     ${whereClause}
-    ORDER BY sp.${sortBy} ${sortOrder}
+    ORDER BY sp.${safeSortBy === "createdAt" ? "subscriptionPlanCreatedAt" : safeSortBy === "updatedAt" ? "subscriptionPlanUpdatedAt" : safeSortBy} ${safeSortOrder}
     LIMIT ? OFFSET ?
   `;
   const countSql = `

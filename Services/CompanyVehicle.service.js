@@ -8,13 +8,23 @@ const {
   paginate,
   paginatedQuery,
   assertCompanyAccess,
+  assertCompanyManageAccess,
 } = require("./CompanyHelper.service");
 const { getData } = require("../CRUD/Read/ReadData");
 const {
   usersRoles,
+  companyRoles,
   USER_STATUS,
   VEHICLE_STATUS_TYPES,
 } = require("../Utils/ListOfSeedData");
+
+// Fleet assignment is a dispatch action: owner, manager and dispatcher are
+// allowed; ordinary driver members are not.
+const FLEET_MANAGER_ROLE_IDS = [
+  companyRoles.ownerUniqueId,
+  companyRoles.managerUniqueId,
+  companyRoles.dispatcherUniqueId,
+];
 const { insertHistoryRecord } = require("./History/History.service");
 
 const FLEET_AVAILABILITY_STATUSES = ["active", "inactive"];
@@ -127,6 +137,7 @@ exports.assignVehicle = async (data) => {
     assignmentStartDate,
     assignmentEndDate,
     createdByUserUniqueId,
+    actor,
   } = data;
 
   const [companyCheck] = await getData({
@@ -134,6 +145,17 @@ exports.assignVehicle = async (data) => {
     conditions: { companyUniqueId, isDeleted: 0 },
   });
   if (!companyCheck) throw new AppError("Company not found", AppError.NOT_FOUND);
+
+  // HTTP callers must own/manage the target company. Trusted internal callers
+  // (vehicle registration) have already performed the ownership check and do
+  // not pass `actor`.
+  if (actor) {
+    await assertCompanyManageAccess(
+      actor,
+      companyUniqueId,
+      FLEET_MANAGER_ROLE_IDS,
+    );
+  }
 
   // A vehicle can only be in ONE company's active fleet
   const [dup] = await db().query(
@@ -188,6 +210,7 @@ exports.moveVehicle = async (data) => {
     assignmentStartDate,
     assignmentEndDate,
     createdByUserUniqueId,
+    actor,
   } = data;
 
   const [companyCheck] = await getData({
@@ -195,6 +218,17 @@ exports.moveVehicle = async (data) => {
     conditions: { companyUniqueId, isDeleted: 0 },
   });
   if (!companyCheck) throw new AppError("Company not found", AppError.NOT_FOUND);
+
+  // Moving a vehicle affects both the target fleet and the fleet it currently
+  // belongs to, so HTTP callers need management access to both. Platform admins
+  // short-circuit inside assertCompanyManageAccess.
+  if (actor) {
+    await assertCompanyManageAccess(
+      actor,
+      companyUniqueId,
+      FLEET_MANAGER_ROLE_IDS,
+    );
+  }
 
   const [existing] = await db().query(
     `SELECT cv.companyVehicleUniqueId, cv.companyUniqueId, tc.companyName
@@ -210,6 +244,14 @@ exports.moveVehicle = async (data) => {
         message: "Vehicle already assigned to this company",
         data: { message: "Vehicle is already assigned to this company" },
       };
+    }
+
+    if (actor) {
+      await assertCompanyManageAccess(
+        actor,
+        existing[0].companyUniqueId,
+        FLEET_MANAGER_ROLE_IDS,
+      );
     }
     await insertHistoryRecord({
       sourceTable: "CompanyVehicle",

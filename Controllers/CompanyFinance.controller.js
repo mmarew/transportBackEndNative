@@ -196,3 +196,32 @@ exports.getCompanySubscriptionHistory = async (req, res, next) => {
     next(error);
   }
 };
+
+async function resolveCompanyAccessStatus(companyUniqueId, actor) {
+  const { grantCompanyTrialAtApproval, resolveCompanyAccessStatus: external } =
+    require("../Services/CompanySubscription.service");
+  return external(companyUniqueId, actor);
+}
+
+exports.getCompanyAccountStatus = async (req, res, next) => {
+  try {
+    const companyUniqueId = req?.params?.companyUniqueId;
+    if (!companyUniqueId) {
+      return next(new AppError("Company ID is required", AppError.BAD_REQUEST));
+    }
+    const actor = req?.user;
+    const status = await resolveCompanyAccessStatus(companyUniqueId, actor);
+    ServerResponder(res, {
+      companyUniqueId,
+      status: status.status,
+      canOperate: status.canOperate,
+      canManageAccount: status.canManageAccount,
+      reason: status.reason,
+      subscription: status.subscription,
+      gracePeriod: status.gracePeriod,
+      balance: status.balance,
+    });
+  } catch (error) {
+    next(error);
+  }
+};

@@ -1058,6 +1058,7 @@ const financialInstitutionAccount = [
   },
 ];
 const subscriptionPlanLists = [
+  // Driver plans (audience not set here; defaults to DRIVER in schema)
   {
     planName: "One month Free",
     isFree: true,
@@ -1079,9 +1080,39 @@ const subscriptionPlanLists = [
     isFree: false,
     durationInDays: 365,
   },
+  // Company plans
+  {
+    planName: "Company One Month Free",
+    isFree: true,
+    description: "Free trial for new companies",
+    durationInDays: 30,
+    audience: "COMPANY",
+  },
+  {
+    planName: "Company One Month",
+    isFree: false,
+    description: "One month subscription for companies",
+    durationInDays: 30,
+    audience: "COMPANY",
+  },
+  {
+    planName: "Company Three Months",
+    isFree: false,
+    description: "Three month subscription for companies",
+    durationInDays: 90,
+    audience: "COMPANY",
+  },
+  {
+    planName: "Company One Year",
+    isFree: false,
+    description: "One year subscription for companies",
+    durationInDays: 365,
+    audience: "COMPANY",
+  },
 ];
 const savedSubscriptionPlanLists = {};
 const subscriptionPlanPricingLists = [
+  // Driver pricing (index-matched to driver plans above)
   {
     subscriptionPlanUniqueId:
       savedSubscriptionPlanLists?.[0]?.subscriptionPlanUniqueId,
@@ -1106,6 +1137,35 @@ const subscriptionPlanPricingLists = [
   {
     subscriptionPlanUniqueId:
       savedSubscriptionPlanLists?.[3]?.subscriptionPlanUniqueId,
+    price: 6000,
+    durationInDays: 365,
+    effectiveFrom: currentDate(),
+  },
+  // Company pricing (index-matched to company plans above)
+  {
+    subscriptionPlanUniqueId:
+      savedSubscriptionPlanLists?.[4]?.subscriptionPlanUniqueId,
+    price: 0,
+    durationInDays: 30,
+    effectiveFrom: currentDate(),
+  },
+  {
+    subscriptionPlanUniqueId:
+      savedSubscriptionPlanLists?.[5]?.subscriptionPlanUniqueId,
+    price: 700,
+    durationInDays: 30,
+    effectiveFrom: currentDate(),
+  },
+  {
+    subscriptionPlanUniqueId:
+      savedSubscriptionPlanLists?.[6]?.subscriptionPlanUniqueId,
+    price: 1800,
+    durationInDays: 90,
+    effectiveFrom: currentDate(),
+  },
+  {
+    subscriptionPlanUniqueId:
+      savedSubscriptionPlanLists?.[7]?.subscriptionPlanUniqueId,
     price: 6000,
     durationInDays: 365,
     effectiveFrom: currentDate(),

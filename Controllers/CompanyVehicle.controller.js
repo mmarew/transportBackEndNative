@@ -10,6 +10,8 @@ exports.assignVehicle = async (req, res, next) => {
       service.assignVehicle({
         ...req.body,
         createdByUserUniqueId: req.user.userUniqueId,
+        // Set after the body spread so a client cannot spoof the caller.
+        actor: req.user,
       }),
     );
     ServerResponder(res, result, HTTP_STATUS.CREATED);
@@ -38,6 +40,8 @@ exports.moveVehicle = async (req, res, next) => {
         userUniqueId,
         assignmentStartDate: req.body.assignmentStartDate || new Date(),
         createdByUserUniqueId: req.user.userUniqueId,
+        // Set after the body spread so a client cannot spoof the caller.
+        actor: req.user,
       }),
     );
     ServerResponder(res, result);

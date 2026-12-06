@@ -14,6 +14,9 @@ exports.createSubscriptionPlan = Joi.object({
   description: optionalTextSchema("description", DOMAIN.MAX_LONG_TEXT_LENGTH),
   isFree: Joi.boolean().optional(),
   durationInDays: Joi.number().integer().min(1).required(),
+  audience: Joi.string()
+    .valid("DRIVER", "COMPANY", "BOTH")
+    .default("DRIVER"),
 
   // Add other plan details
 }).unknown(true);
@@ -23,6 +26,8 @@ exports.updateSubscriptionPlan = Joi.object({
   description: optionalTextSchema("description", DOMAIN.MAX_LONG_TEXT_LENGTH),
   isFree: Joi.boolean().optional(),
   durationInDays: Joi.number().integer().min(1).optional(),
+  audience: Joi.string().valid("DRIVER", "COMPANY", "BOTH").optional(),
+
 }).unknown(true);
 
 exports.subscriptionPlanParams = Joi.object({
@@ -32,4 +37,6 @@ exports.subscriptionPlanParams = Joi.object({
 exports.getSubscriptionPlansQuery = Joi.object({
   page: Joi.number().integer().min(1).default(1),
   limit: Joi.number().integer().min(1).max(PAGINATION.MAX_PAGE_SIZE).default(PAGINATION.DEFAULT_PAGE_SIZE),
+  audience: Joi.string().valid("DRIVER", "COMPANY", "BOTH").optional(),
+
 }).unknown(true);

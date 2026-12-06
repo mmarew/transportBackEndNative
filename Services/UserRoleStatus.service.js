@@ -12,6 +12,7 @@ const messageTypes = require("../Utils/MessageTypes");
 const AppError = require("../Utils/AppError");
 const { usersRoles, USER_STATUS } = require("../Utils/ListOfSeedData");
 const { transactionStorage } = require("../Utils/TransactionContext");
+const { pickSortColumn, pickSortOrder } = require("../Utils/SafeSort");
 // Create UserRoleStatus
 const createUserRoleStatus = async (body) => {
   const { statusId, userRoleId, userRoleStatusDescription, createdByUserId } =
@@ -318,11 +319,23 @@ const getUserRoleStatusCurrent = async ({ data }) => {
     queryParams.push(endDate);
   }
 
-  // Validate sort order
-  const validSortOrders = ["ASC", "DESC"];
-  const finalSortOrder = validSortOrders.includes(sortOrder.toUpperCase())
-    ? sortOrder.toUpperCase()
-    : "DESC";
+  // Validate sort column and order — both are interpolated into ORDER BY.
+  const safeSortBy = pickSortColumn(
+    sortBy,
+    {
+      userRoleStatusId: "userRoleStatusId",
+      userRoleStatusUniqueId: "userRoleStatusUniqueId",
+      userRoleStatusCreatedAt: "userRoleStatusCreatedAt",
+      userRoleStatusUpdatedAt: "userRoleStatusUpdatedAt",
+      userRoleStatusCurrentVersion: "userRoleStatusCurrentVersion",
+      statusId: "statusId",
+      userRoleId: "userRoleId",
+      createdAt: "userRoleStatusCreatedAt",
+      updatedAt: "userRoleStatusUpdatedAt",
+    },
+    "userRoleStatusCreatedAt",
+  );
+  const finalSortOrder = pickSortOrder(sortOrder, "DESC");
 
   // Build the main query with joins to get related data
   const baseQuery = `
@@ -354,7 +367,7 @@ const getUserRoleStatusCurrent = async ({ data }) => {
   // Data query with pagination and sorting
   const dataQuery = `
       ${baseQuery}
-      ORDER BY ursc.${sortBy} ${finalSortOrder}
+      ORDER BY ursc.${safeSortBy} ${finalSortOrder}
       LIMIT ? OFFSET ?
     `;
 

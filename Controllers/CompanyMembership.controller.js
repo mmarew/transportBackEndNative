@@ -15,6 +15,9 @@ exports.addMember = async (req, res, next) => {
         ...req.body,
         userUniqueId,
         createdByUserUniqueId: req.user.userUniqueId,
+        actor: req.user,
+        // Never let a request body opt out of the authorization check.
+        systemInitiated: false,
       }),
     );
     ServerResponder(res, result, HTTP_STATUS.CREATED);

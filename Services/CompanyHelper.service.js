@@ -119,6 +119,51 @@ async function assertCompanyAccess(user, ownedCompanyUniqueId) {
   return ownedCompanyUniqueId;
 }
 
+// Stronger guard for company *administration* (managing the membership roster).
+// Plain membership is not enough: a driver who belongs to a company must not be
+// able to add, remove or re-role other members. Only the company's owner or
+// manager, or a platform admin, may manage members.
+const COMPANY_MANAGER_ROLE_IDS = [
+  companyRoles.ownerUniqueId,
+  companyRoles.managerUniqueId,
+];
+
+async function assertCompanyManageAccess(
+  user,
+  companyUniqueId,
+  allowedCompanyRoleIds = COMPANY_MANAGER_ROLE_IDS,
+) {
+  if (!companyUniqueId) {
+    throw new AppError("Resource not found", AppError.NOT_FOUND);
+  }
+
+  const roleId = user?.roleId;
+  const isPlatformAdmin =
+    roleId === usersRoles.adminRoleId || roleId === usersRoles.supperAdminRoleId;
+  if (isPlatformAdmin) return companyUniqueId;
+
+  const [rows] = await db().query(
+    `SELECT companyRoleUniqueId FROM CompanyMembership
+     WHERE userUniqueId = ? AND companyUniqueId = ?
+       AND membershipStatus = 'active' AND membershipDeletedAt IS NULL
+     LIMIT 1`,
+    [user?.userUniqueId, companyUniqueId],
+  );
+
+  if (
+    !rows ||
+    rows.length === 0 ||
+    !allowedCompanyRoleIds.includes(rows[0].companyRoleUniqueId)
+  ) {
+    throw new AppError(
+      "Access Denied: your company role does not permit this action",
+      AppError.FORBIDDEN,
+    );
+  }
+
+  return companyUniqueId;
+}
+
 module.exports = {
   db,
   paginate,
@@ -126,4 +171,5 @@ module.exports = {
   resolveOwnerUserUniqueId,
   resolveOwnerUserUniqueIds,
   assertCompanyAccess,
+  assertCompanyManageAccess,
 };

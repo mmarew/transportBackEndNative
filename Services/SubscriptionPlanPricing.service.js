@@ -5,6 +5,7 @@ const AppError = require("../Utils/AppError");
 const { DOMAIN } = require("../Utils/Constants");
 const { transactionStorage } = require("../Utils/TransactionContext");
 const { insertHistoryRecord } = require("./History/History.service");
+const { pickSortColumn, pickSortOrder } = require("../Utils/SafeSort");
 
 // Helper function to add days to a date
 const addDays = (date, days) => {
@@ -199,6 +200,29 @@ const getPricingWithFilters = async (filters = {}) => {
     isFree = "all",
   } = filters;
 
+  // Sort parameters are interpolated into the SQL below, so resolve them
+  // against a closed whitelist instead of trusting the query string.
+  const safeSortBy = pickSortColumn(
+    sortBy,
+    {
+      subscriptionPlanPricingId:
+        "SubscriptionPlanPricing.subscriptionPlanPricingId",
+      subscriptionPlanPricingCreatedAt:
+        "SubscriptionPlanPricing.subscriptionPlanPricingCreatedAt",
+      subscriptionPlanPricingUpdatedAt:
+        "SubscriptionPlanPricing.subscriptionPlanPricingUpdatedAt",
+      price: "SubscriptionPlanPricing.price",
+      durationInDays: "SubscriptionPlanPricing.durationInDays",
+      effectiveFrom: "SubscriptionPlanPricing.effectiveFrom",
+      effectiveTo: "SubscriptionPlanPricing.effectiveTo",
+      planName: "SubscriptionPlan.planName",
+      isFree: "SubscriptionPlan.isFree",
+      subscriptionPlanCreatedAt: "SubscriptionPlan.subscriptionPlanCreatedAt",
+    },
+    "SubscriptionPlanPricing.subscriptionPlanPricingCreatedAt",
+  );
+  const safeSortOrder = pickSortOrder(sortOrder, "DESC");
+
   // Build WHERE clause dynamically
   let whereConditions = [];
   let queryParams = [];
@@ -307,7 +331,7 @@ const getPricingWithFilters = async (filters = {}) => {
     FROM SubscriptionPlanPricing 
     JOIN SubscriptionPlan ON SubscriptionPlanPricing.subscriptionPlanUniqueId = SubscriptionPlan.subscriptionPlanUniqueId
     ${whereClause}
-    ORDER BY ${sortBy} ${sortOrder}
+    ORDER BY ${safeSortBy} ${safeSortOrder}
     LIMIT ? OFFSET ?
   `;
 

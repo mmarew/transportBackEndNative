@@ -4,6 +4,7 @@ const { currentDate } = require("../Utils/CurrentDate");
 const AppError = require("../Utils/AppError");
 const logger = require("../Utils/logger");
 const { transactionStorage } = require("../Utils/TransactionContext");
+const { pickSortColumn, pickSortOrder } = require("../Utils/SafeSort");
 
 const createCommissionStatus = async ({
   statusName,
@@ -72,6 +73,20 @@ const getAllCommissionStatuses = async (filters = {}) => {
     } = filters;
     const offset = (page - 1) * limit;
 
+    const safeSortBy = pickSortColumn(
+      sortBy,
+      {
+        statusName: "statusName",
+        createdAt: "commissionStatusCreatedAt",
+        active: "effectiveFrom",
+        commissionStatusCreatedAt: "commissionStatusCreatedAt",
+        effectiveFrom: "effectiveFrom",
+        effectiveTo: "effectiveTo",
+      },
+      "statusName",
+    );
+    const safeSortOrder = pickSortOrder(sortOrder, "ASC");
+
     const conditions = [];
     const values = [];
 
@@ -91,7 +106,7 @@ const getAllCommissionStatuses = async (filters = {}) => {
 
     const whereClause =
       conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-    const orderBy = `ORDER BY ${sortBy} ${sortOrder}`;
+    const orderBy = `ORDER BY ${safeSortBy} ${safeSortOrder}`;
 
     const countQuery = `SELECT COUNT(*) as total FROM CommissionStatus ${whereClause}`;
     const [countResult] = await pool.query(countQuery, values);

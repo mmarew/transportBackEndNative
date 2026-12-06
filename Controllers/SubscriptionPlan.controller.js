@@ -4,13 +4,14 @@ const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 
 exports.createSubscriptionPlan = async (req, res, next) => {
   try {
-    const { planName, description, isFree, durationInDays } = req.body;
+    const { planName, description, isFree, durationInDays, audience } = req.body;
     const result = await executeInTransaction(async () => {
       return await subscriptionPlanService.createSubscriptionPlan({
         planName,
         description,
         isFree,
         durationInDays,
+        audience,
         user: req.user,
       });
     });
@@ -27,6 +28,7 @@ exports.getSubscriptionPlans = async (req, res, next) => {
       subscriptionPlanUniqueId, // For getting specific plan
       planName,
       isFree,
+      audience,
       page = 1,
       limit = 10,
       sortBy = "subscriptionPlanCreatedAt",
@@ -37,6 +39,7 @@ exports.getSubscriptionPlans = async (req, res, next) => {
       subscriptionPlanUniqueId,
       planName,
       isFree: isFree ? isFree === "true" : undefined,
+      audience,
       page: parseInt(page),
       limit: parseInt(limit),
       sortBy,
@@ -60,7 +63,7 @@ exports.getSubscriptionPlans = async (req, res, next) => {
 exports.updateSubscriptionPlan = async (req, res, next) => {
   try {
     const { uniqueId } = req.params;
-    const { planName, description, isFree, durationInDays } = req.body;
+    const { planName, description, isFree, durationInDays, audience } = req.body;
     const updatedBy = req.user?.userUniqueId;
     const result = await executeInTransaction(async () => {
       return await subscriptionPlanService.updateSubscriptionPlan(
@@ -69,6 +72,7 @@ exports.updateSubscriptionPlan = async (req, res, next) => {
         description,
         isFree,
         durationInDays,
+        audience,
         updatedBy,
       );
     });

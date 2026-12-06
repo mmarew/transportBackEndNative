@@ -1,0 +1,402 @@
+"use strict";
+
+const { pool } = require("../../Middleware/Database.config");
+const { v4: uuidv4 } = require("uuid");
+const { currentDate } = require("../../Utils/CurrentDate");
+const AppError = require("../../Utils/AppError");
+const { transactionStorage } = require("../../Utils/TransactionContext");
+const { resolvePaymentOwner } = require("../PaymentOwner.service");
+const { getUserSubscriptionsWithFilters } = require("../UserSubscription/read.service");
+const { getPricingWithFilters } = require("../SubscriptionPlanPricing.service");
+const { executeInTransaction } = require("../../Utils/DatabaseTransaction");
+const { insertHistoryRecord } = require("../History/History.service");
+
+/**
+ * Grant a free trial to a company at approval time.
+ * Skips silently if the company already has an active subscription.
+ *
+ * @param {string} companyUniqueId - The company's unique ID
+ * @param {string} approvedByUserId - The admin/user who approved the company
+ * @returns {Promise<Object>} { granted, subscription } or error
+ */
+async function grantCompanyTrialAtApproval(companyUniqueId, approvedByUserId) {
+  const connection = transactionStorage.getStore() || pool;
+
+  // 1. Check for an already-active company subscription
+  const [[activeSub]] = await connection.query(
+    `SELECT userSubscriptionUniqueId
+     FROM UserSubscription
+     WHERE ownerType = 'COMPANY' AND userUniqueId = ?
+       AND userSubscriptionDeletedAt IS NULL
+       AND CURDATE() BETWEEN DATE(startDate) AND DATE(endDate)
+     LIMIT 1`,
+    [companyUniqueId],
+  );
+  if (activeSub) {
+    return { granted: false, subscription: null, reason: "alreadyHasActiveSubscription" };
+  }
+
+  // 2. Find an unused free company plan (COMPANY or BOTH audience)
+  const unassignedFreePlans = await getUserSubscriptionsWithFilters({
+    ownerType: "COMPANY",
+    userUniqueId: companyUniqueId,
+    isFree: true,
+    limit: 1,
+  });
+
+  if (!unassignedFreePlans?.data?.length) {
+    logger.warn("No free COMPANY/BOTH plan available for trial grant", {
+      companyUniqueId,
+    });
+    return { granted: false, subscription: null, reason: "noFreePlanAvailable" };
+  }
+
+  const plan = unassignedFreePlans.data[0];
+  const { subscriptionPlanPricingUniqueId } = plan;
+
+  // 3. Grant the subscription
+  const userSubscriptionUniqueId = uuidv4();
+  const today = currentDate();
+  const startDate = today;
+  const nextDate = new Date(today);
+  nextDate.setDate(nextDate.getDate() + plan.durationInDays);
+
+  const result = await executeInTransaction(async (conn) => {
+    // Insert the subscription
+    const [ins] = await conn.query(
+      `INSERT INTO UserSubscription
+        (userSubscriptionUniqueId, userUniqueId, ownerType,
+         subscriptionPlanPricingUniqueId, startDate, endDate,
+         userSubscriptionCreatedBy, userSubscriptionCreatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        userSubscriptionUniqueId,
+        companyUniqueId,
+        "COMPANY",
+        subscriptionPlanPricingUniqueId,
+        startDate,
+        nextDate,
+        approvedByUserId,
+        currentDate(),
+      ],
+    );
+
+    // Mark the plan as used (simple approach: just return; the "unassigned" filter
+    // works on NOT EXISTS, so re-use won't trigger another grant immediately.)
+    // If you want strict one-time use, add a flag to SubscriptionPlanPricing or
+    // track used plans in a separate table.
+    return { granted: true, subscriptionUniqueId: userSubscriptionUniqueId };
+  });
+
+  return result;
+}
+
+/**
+ * Resolve the company's access status for UI / auth gates.
+ * Precedence mirrors the driver model:
+ *   1. not_approved   → approvalStatus != 'approved'
+ *   2. banned         → active CompanyBan
+ *   3. active         → active UserSubscription(ownerType='COMPANY')
+ *   4. active_balance → netBalance > 0  (balance alone permits operations)
+ *   5. grace_period   → free subscription expired ≤ 2 days ago
+ *   6. grace_period_expired → free subscription expired > 2 days ago
+ *   7. no_subscription → nothing active
+ *
+ * @param {string} companyUniqueId - The company's unique ID
+ * @param {Object} actor - Optional { userUniqueId, roleId } for admin checks
+ * @returns {Promise<Object>} Status object
+ */
+async function resolveCompanyAccessStatus(companyUniqueId, actor) {
+  const connection = transactionStorage.getStore() || pool;
+
+  // ── 1. Not approved ──
+  const [[company]] = await connection.query(
+    `SELECT approvalStatus FROM TransportCompany
+       WHERE companyUniqueId = ? AND isDeleted = FALSE AND companyDeletedAt IS NULL`,
+    [companyUniqueId],
+  );
+  if (!company || company.approvalStatus !== "approved") {
+    return {
+      status: "not_approved",
+      canOperate: false,
+      canManageAccount: false,
+      reason: "Company not approved",
+      subscription: null,
+      gracePeriod: null,
+      balance: null,
+    };
+  }
+
+  // ── 2. Banned ──
+  const [[activeBan]] = await connection.query(
+    `SELECT companyBanId FROM CompanyBan
+       WHERE companyUniqueId = ? AND isActive = TRUE AND banExpiresAt > NOW()
+     LIMIT 1`,
+    [companyUniqueId],
+  );
+  if (activeBan) {
+    return {
+      status: "banned",
+      canOperate: false,
+      canManageAccount: false,
+      reason: "Company under active ban",
+      subscription: null,
+      gracePeriod: null,
+      balance: null,
+    };
+  }
+
+  // ── 3. Active subscription ──
+  const [[activeSub]] = await connection.query(
+    `SELECT us.*, sp.isFree, sp.audience, spp.price
+     FROM UserSubscription us
+     JOIN SubscriptionPlanPricing spp ON us.subscriptionPlanPricingUniqueId = spp.subscriptionPlanPricingUniqueId
+     JOIN SubscriptionPlan sp ON spp.subscriptionPlanUniqueId = sp.subscriptionPlanUniqueId
+     WHERE us.ownerType = 'COMPANY'
+       AND us.userUniqueId = ?
+       AND us.userSubscriptionDeletedAt IS NULL
+       AND CURDATE() BETWEEN DATE(us.startDate) AND DATE(us.endDate)
+     LIMIT 1`,
+    [companyUniqueId],
+  );
+  if (activeSub) {
+    const isFree = activeSub?.isFree === 1 || activeSub?.isFree === true;
+    return {
+      status: "active",
+      canOperate: true,
+      canManageAccount: true,
+      reason: "Active subscription",
+      subscription: {
+        uniqueId: activeSub.userSubscriptionUniqueId,
+        type: isFree ? "free" : "paid",
+        audience: activeSub?.audience || "DRIVER",
+        price: Number(activeSub?.price || 0),
+        startDate: String(activeSub?.startDate || ""),
+        endDate: String(activeSub?.endDate || ""),
+        daysRemaining:
+          activeSub?.endDate
+            ? Math.max(
+                0,
+                Math.floor(
+                  (new Date(activeSub.endDate) - new Date()) / 86400000
+                ),
+              )
+            : 0,
+      },
+      gracePeriod: null,
+      balance: null,
+    };
+  }
+
+  // ── 4. Active balance (≥ 1 ETB) ──
+  const [[balanceRow]] = await connection.query(
+    `SELECT netBalance FROM UserBalance
+       WHERE ownerType = 'COMPANY' AND userUniqueId = ?
+       ORDER BY userBalanceId DESC LIMIT 1`,
+    [companyUniqueId],
+  );
+  const netBalance = Number(balanceRow?.netBalance || 0);
+  if (netBalance > 0) {
+    return {
+      status: "active_balance",
+      canOperate: true,
+      canManageAccount: true,
+      reason: "Positive balance",
+      subscription: null,
+      gracePeriod: null,
+      balance: netBalance,
+    };
+  }
+
+  // ── 5. Grace period (free trial expired ≤ 2 days ago) ──
+  const [[expiredSub]] = await connection.query(
+    `SELECT us.*, sp.isFree, sp.audience, spp.price, DATE(us.endDate) AS endDateOnly
+     FROM UserSubscription us
+     JOIN SubscriptionPlanPricing spp ON us.subscriptionPlanPricingUniqueId = spp.subscriptionPlanPricingUniqueId
+     JOIN SubscriptionPlan sp ON spp.subscriptionPlanUniqueId = sp.subscriptionPlanUniqueId
+     WHERE us.ownerType = 'COMPANY'
+       AND us.userUniqueId = ?
+       AND us.userSubscriptionDeletedAt IS NULL
+       AND DATE(us.endDate) >= CURDATE() - INTERVAL 2 DAY
+     LIMIT 1`,
+    [companyUniqueId],
+  );
+  if (expiredSub) {
+    const daysRemaining =
+      expiredSub?.endDateOnly
+        ? Math.max(
+            0,
+            Math.floor(
+              (new Date(expiredSub.endDateOnly) - new Date()) / 86400000
+            ),
+          ) + 1
+        : 0;
+    return {
+      status: "grace_period",
+      canOperate: false, // operational actions blocked; finance still works
+      canManageAccount: true,
+      reason: "Free trial grace period",
+      subscription: {
+        uniqueId: expiredSub.userSubscriptionUniqueId,
+        type: expiredSub?.isFree === true ? "free" : "paid",
+        audience: expiredSub?.audience || "DRIVER",
+        price: Number(expiredSub?.price || 0),
+        daysRemaining,
+      },
+      gracePeriod: {
+        isActive: true,
+        daysRemaining,
+        expiresAt: new Date(
+          new Date(expiredSub.endDateOnly).getTime() + 2 * 86400000
+        ).toISOString(),
+        totalGraceDays: 2,
+      },
+      balance: null,
+    };
+  }
+
+  // ── 6. Grace period expired ──
+  const [[reallyExpiredSub]] = await connection.query(
+    `SELECT us.*, sp.isFree, sp.audience, spp.price, DATE(us.endDate) AS endDateOnly
+     FROM UserSubscription us
+     JOIN SubscriptionPlanPricing spp ON us.subscriptionPlanPricingUniqueId = spp.subscriptionPlanPricingUniqueId
+     JOIN SubscriptionPlan sp ON spp.subscriptionPlanUniqueId = sp.subscriptionPlanUniqueId
+     WHERE us.ownerType = 'COMPANY'
+       AND us.userUniqueId = ?
+       AND us.userSubscriptionDeletedAt IS NULL
+       AND DATE(us.endDate) < CURDATE() - INTERVAL 2 DAY
+     LIMIT 1`,
+    [companyUniqueId],
+  );
+  if (reallyExpiredSub) {
+    return {
+      status: "grace_period_expired",
+      canOperate: false,
+      canManageAccount: false,
+      reason: "Free trial expired",
+      subscription: {
+        uniqueId: reallyExpiredSub.userSubscriptionUniqueId,
+        type: reallyExpiredSub?.isFree === true ? "free" : "paid",
+        audience: reallyExpiredSub?.audience || "DRIVER",
+        price: Number(reallyExpiredSub?.price || 0),
+        daysRemaining: 0,
+      },
+      gracePeriod: null,
+      balance: null,
+    };
+  }
+
+  // ── 7. No subscription at all ──
+  return {
+    status: "no_subscription",
+    canOperate: false,
+    canManageAccount: false,
+    reason: "No active subscription or balance",
+    subscription: null,
+    gracePeriod: null,
+    balance: null,
+  };
+}
+
+/**
+ * Check whether the actor (member or admin) may operate on this company.
+ * Throws AppError 403 with a safe message if not allowed.
+ *
+ * @param {string} companyUniqueId - The company's unique ID
+ * @param {Object} user - The requesting user (from req.user)
+ * @returns {Promise<void>} Throws if not allowed
+ */
+async function assertCompanyCanOperate(companyUniqueId, user) {
+  const status = await resolveCompanyAccessStatus(companyUniqueId, user);
+
+  if (status.status === "not_approved") {
+    throw new AppError(
+      "Company registration not yet approved",
+      AppError.FORBIDDEN,
+    );
+  }
+  if (status.status === "banned") {
+    throw new AppError(
+      "Company is currently suspended",
+      AppError.FORBIDDEN,
+    );
+  }
+  if (status.status === "grace_period") {
+    throw new AppError(
+      "Free trial in grace period — operational actions blocked",
+      AppError.FORBIDDEN,
+    );
+  }
+  if (status.status === "grace_period_expired") {
+    throw new AppError(
+      "Free trial expired — please deposit and purchase a subscription",
+      AppError.FORBIDDEN,
+    );
+  }
+  if (status.status === "no_subscription") {
+    throw new AppError(
+      "No active subscription or balance — please deposit and purchase a subscription",
+      AppError.FORBIDDEN,
+    );
+  }
+  // "active", "active_balance" → allowed
+}
+
+/**
+ * Company finance access middleware: resolves the company from the row
+ * and checks that the caller is an active member (owner / manager) or admin.
+ * Injects `companyUniqueId` for downstream use.
+ *
+ * @param {Object} req - Express request
+ * @param {Object} res - Express response
+ * @param {Function} next - Express next middleware
+ */
+async function companyFinanceMiddleware(req, res, next) {
+  const companyUniqueId = req.params.companyUniqueId || req.body?.companyUniqueId;
+  if (!companyUniqueId) {
+    return next(new AppError("Company ID is required", AppError.BAD_REQUEST));
+  }
+
+  const user = req?.user || {};
+
+  // Platform admins bypass membership check
+  if (
+    user.roleId === 3 || // admin
+    user.roleId === 6     // super admin
+  ) {
+    req.companyUniqueId = companyUniqueId;
+    return next();
+  }
+
+  // Must be an active CompanyMembership member with owner or manager role
+  const [[membership]] = await pool.query(
+    `SELECT membershipId FROM CompanyMembership
+       WHERE userUniqueId = ? AND companyUniqueId = ?
+         AND membershipStatus = 'active' AND membershipDeletedAt IS NULL
+         AND companyRoleUniqueId IN (?, ?)
+     LIMIT 1`,
+    [
+      user?.userUniqueId,
+      companyUniqueId,
+      8, // owner roleId
+      10, // manager roleId (note: may need to use companyRoles enum; adjust if different)
+    ],
+  );
+
+  if (!membership) {
+    throw new AppError(
+      "Access Denied: you cannot make payments for this company",
+      AppError.FORBIDDEN,
+    );
+  }
+
+  req.companyUniqueId = companyUniqueId;
+  next();
+}
+
+module.exports = {
+  grantCompanyTrialAtApproval,
+  resolveCompanyAccessStatus,
+  assertCompanyCanOperate,
+  companyFinanceMiddleware,
+};

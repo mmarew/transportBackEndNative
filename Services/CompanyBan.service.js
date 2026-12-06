@@ -7,6 +7,7 @@ const { pool } = require("../Middleware/Database.config");
 const { transactionStorage } = require("../Utils/TransactionContext");
 const { recordStatusChange } = require("../Utils/CompanyProfileHistory");
 const { TIME } = require("../Utils/Constants");
+const { pickSortColumn, pickSortOrder } = require("../Utils/SafeSort");
 
 const exec = () => transactionStorage.getStore() || pool;
 
@@ -143,7 +144,19 @@ const getCompanyBans = async (filters = {}) => {
     sortOrder = "DESC",
   } = filters;
 
-  const safeOrder = sortOrder.toUpperCase() === "ASC" ? "ASC" : "DESC";
+  const safeSortBy = pickSortColumn(
+    sortBy,
+    [
+      "companyBanId",
+      "companyBanUniqueId",
+      "companyUniqueId",
+      "banAt",
+      "banExpiresAt",
+      "isActive",
+    ],
+    "banAt",
+  );
+  const safeOrder = pickSortOrder(sortOrder, "DESC");
   const where = ["1=1"];
   const params = [];
 
@@ -187,7 +200,7 @@ const getCompanyBans = async (filters = {}) => {
     INNER JOIN TransportCompany tc ON cb.companyUniqueId = tc.companyUniqueId
     LEFT  JOIN Users u ON cb.bannedBy = u.userUniqueId
     WHERE ${whereClause}
-    ORDER BY cb.${sortBy} ${safeOrder}
+    ORDER BY cb.${safeSortBy} ${safeOrder}
     LIMIT ? OFFSET ?
   `;
   const countSql = `SELECT COUNT(*) AS total FROM CompanyBan cb WHERE ${whereClause}`;

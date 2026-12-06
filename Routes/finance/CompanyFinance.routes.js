@@ -49,6 +49,12 @@ router.post(
 );
 
 router.get(
+  EP.ROUTER.GET_COMPANY_ACCOUNT_STATUS,
+  validator(schema.companyParams, "params"),
+  controller.getCompanyAccountStatus,
+);
+
+router.get(
   EP.ROUTER.GET_COMPANY_SUBSCRIPTIONS,
   validator(schema.companyParams, "params"),
   validator(schema.companyListQuery, "query"),

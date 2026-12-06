@@ -7,6 +7,7 @@ const {
 
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 const AppError = require("../Utils/AppError");
+const { pickSortColumn, pickSortOrder } = require("../Utils/SafeSort");
 
 // Create
 const createTransfer = async (
@@ -83,6 +84,22 @@ const getAllTransfers = async ({
   sortBy = "transferTime",
   sortOrder = "DESC",
 } = {}) => {
+  const safeSortBy = pickSortColumn(
+    sortBy,
+    [
+      "depositTransferId",
+      "depositTransferUniqueId",
+      "fromDriverUniqueId",
+      "toDriverUniqueId",
+      "transferredAmount",
+      "transferTime",
+      "userBalanceTransferCreatedAt",
+      "userBalanceTransferUpdatedAt",
+    ],
+    "transferTime",
+  );
+  const safeSortOrder = pickSortOrder(sortOrder, "DESC");
+
   const conditions = [];
   const params = [];
 
@@ -112,7 +129,7 @@ const getAllTransfers = async ({
   const totalPages = Math.ceil(total / limit);
 
   // Get data
-  const dataSql = `SELECT * FROM UserBalanceTransfer ${whereClause} ORDER BY ${sortBy} ${sortOrder} LIMIT ? OFFSET ?`;
+  const dataSql = `SELECT * FROM UserBalanceTransfer ${whereClause} ORDER BY ${safeSortBy} ${safeSortOrder} LIMIT ? OFFSET ?`;
   const [dataResult] = await (transactionStorage.getStore() || pool).query(dataSql, [
     ...params,
     Number(limit),
