@@ -118,7 +118,7 @@ describe("TransportCompany list current status", () => {
     expect(result.data[0].companyStatusCurrent).toBeNull();
   });
 
-  test("grants the free company plan and refreshes current status for status id 3", async () => {
+  test("grants the free company plan when inactive for lack of subscription or balance", async () => {
     mockQuery.mockImplementation(async (sql) => {
       if (sql.includes("SELECT TransportCompany.*")) {
         return [[
@@ -163,6 +163,35 @@ describe("TransportCompany list current status", () => {
       statusName: "active",
       currentVersion: 2,
     });
+  });
+
+  test("does not grant a free plan to an active company because of its numeric status id", async () => {
+    mockQuery.mockImplementation(async (sql) => {
+      if (sql.includes("SELECT TransportCompany.*")) {
+        return [[
+          {
+            companyUniqueId: "company-uuid",
+            approvalStatus: "approved",
+            currentStatusUniqueId: "status-current-uuid",
+            currentStatusId: 2,
+            currentStatusName: "active",
+            currentStatusDescription: "Active subscription",
+            currentStatusVersion: 2,
+          },
+        ], []];
+      }
+      if (sql.includes("COUNT(*) AS total")) {
+        return [[{ total: 1 }], []];
+      }
+      throw new Error(`Unexpected query: ${sql}`);
+    });
+
+    await getCompanies(
+      { approvalStatus: "approved" },
+      { roleId: 2, userUniqueId: "actor-uuid" },
+    );
+
+    expect(mockGrantCompanyTrialAtApproval).not.toHaveBeenCalled();
   });
 
   test("grants the free company plan when approval succeeds", async () => {

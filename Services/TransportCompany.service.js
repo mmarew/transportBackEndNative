@@ -24,7 +24,7 @@ const {
 const {
   grantCompanyTrialAtApproval,
 } = require("./CompanySubscription.service");
-const COMPANY_STATUS_FREE_TRIAL_ID = 3;
+const COMPANY_NO_SUBSCRIPTION_REASON = "No active subscription or balance";
 
 /**
  * Creates a new transport company and auto-assigns the creator as owner.
@@ -266,7 +266,8 @@ exports.getCompanies = async (filters = {}, user = {}) => {
   );
   for (const company of companies) {
     if (
-      Number(company.currentStatusId) === COMPANY_STATUS_FREE_TRIAL_ID &&
+      company.currentStatusName === "inactive" &&
+      company.currentStatusDescription === COMPANY_NO_SUBSCRIPTION_REASON &&
       company.approvalStatus === "approved" &&
       user.userUniqueId
     ) {

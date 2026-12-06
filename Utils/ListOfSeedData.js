@@ -231,7 +231,7 @@ const companyStatusList = [
   {
     statusUniqueId: uuidv4(),
     statusName: "active",
-    statusDescription: "Company can perform operational actions",
+    statusDescription: "Company has an active subscription document approved and can perform operational actions",
     statusCreatedAt: currentDate(),
   },
   {
