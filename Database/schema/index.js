@@ -31,6 +31,7 @@ module.exports = [
   require("./17_company_core"),
   require("./18_company_bidding"),
   require("./19_driver_bid"),
+  require("./20_company_status"),
   require("./20_queue"),
   require("./21_delivery"),
   require("./22_sessions"),

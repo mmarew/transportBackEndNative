@@ -16,6 +16,10 @@ const {
   recordStatusChange,
   recordProfileChanges,
 } = require("../Utils/CompanyProfileHistory");
+const {
+  initializeCompanyStatus,
+  syncCompanyStatus,
+} = require("./CompanyStatus.service");
 
 /**
  * Creates a new transport company and auto-assigns the creator as owner.
@@ -130,6 +134,7 @@ exports.createCompany = async (data) => {
      VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
     values,
   );
+  await initializeCompanyStatus(companyUniqueId, createdByUserUniqueId);
 
   // ── Auto-link the owner as an owner-role member ─────────────────────────────
   // Applied for system admins too, so an admin-created company still has an
@@ -712,6 +717,7 @@ exports.approveCompany = async (
     source: "document_approval",
     reason: approvalReason || null,
   });
+  await syncCompanyStatus(companyUniqueId, approvedBy);
 
   return { message: `Company ${approvalStatus}`, data: null };
 };

@@ -13,6 +13,7 @@ const {
   vehicleTypes,
   driversDocumentRequirement,
   statusList,
+  companyStatusList,
   roleList,
   listOfDocuments,
   journeyStatus,
@@ -85,6 +86,7 @@ const {
 const {
   createStatus
 } = require("../Status.service");
+const { createCompanyStatus } = require("../CompanyStatuses.service");
 const {
   createRole
 } = require("../Role.service");
@@ -170,6 +172,8 @@ const installPreDefinedData = async req => {
   // Arrays to store success and error data
   const statusSuccess = [],
     statusErrors = [],
+    companyStatusSuccess = [],
+    companyStatusErrors = [],
     roleSuccess = [],
     roleErrors = [],
     companyRoleSuccess = [],
@@ -239,6 +243,13 @@ const installPreDefinedData = async req => {
       throw error;
     }
   }, statusSuccess, statusErrors, "Status");
+  await processDataSequentially(
+    companyStatusList,
+    createCompanyStatus,
+    companyStatusSuccess,
+    companyStatusErrors,
+    "CompanyStatuses",
+  );
   await processDataSequentially(roleList, async role => {
     try {
       return await createRole({
@@ -411,6 +422,10 @@ const installPreDefinedData = async req => {
       statuses: {
         success: statusSuccess,
         errors: statusErrors
+      },
+      CompanyStatuses: {
+        success: companyStatusSuccess,
+        errors: companyStatusErrors
       },
       roles: {
         success: roleSuccess,

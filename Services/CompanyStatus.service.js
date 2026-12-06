@@ -1,0 +1,164 @@
+"use strict";
+
+const { v4: uuidv4 } = require("uuid");
+const { pool } = require("../Middleware/Database.config");
+const AppError = require("../Utils/AppError");
+const { executeInTransaction } = require("../Utils/DatabaseTransaction");
+const { transactionStorage } = require("../Utils/TransactionContext");
+const { resolveCompanyAccessStatus } = require("./CompanySubscription.service");
+
+const exec = () => transactionStorage.getStore() || pool;
+
+const persistCompanyStatus = async ({
+  companyUniqueId,
+  statusName,
+  changedBy,
+  reason,
+}) =>
+  executeInTransaction(async (connection) => {
+    if (!changedBy) {
+      throw new AppError("Status change actor is required", AppError.BAD_REQUEST);
+    }
+
+    const [[company]] = await connection.query(
+      `SELECT companyUniqueId
+       FROM TransportCompany
+       WHERE companyUniqueId = ?
+       LIMIT 1
+       FOR UPDATE`,
+      [companyUniqueId],
+    );
+    if (!company) {
+      throw new AppError("Company not found", AppError.NOT_FOUND);
+    }
+
+    const [[status]] = await connection.query(
+      `SELECT statusId FROM CompanyStatuses WHERE statusName = ? LIMIT 1`,
+      [statusName],
+    );
+    if (!status) {
+      throw new Error(`Company status '${statusName}' is not configured`);
+    }
+
+    const [[current]] = await connection.query(
+      `SELECT companyStatusId, statusId
+       FROM CompanyStatusCurrent
+       WHERE companyUniqueId = ?
+       FOR UPDATE`,
+      [companyUniqueId],
+    );
+
+    if (current && Number(current.statusId) === Number(status.statusId)) {
+      await connection.query(
+        `UPDATE CompanyStatusCurrent
+         SET companyStatusDescription = ?
+         WHERE companyStatusId = ?`,
+        [reason || null, current.companyStatusId],
+      );
+      return {
+        companyUniqueId,
+        status: statusName,
+        reason: reason || null,
+        changed: false,
+      };
+    }
+
+    if (current) {
+      await connection.query(
+        `UPDATE CompanyStatusCurrent
+         SET statusId = ?,
+             companyStatusDescription = ?,
+             companyStatusChangedBy = ?,
+             companyStatusCurrentVersion = companyStatusCurrentVersion + 1,
+             changedAt = NOW()
+         WHERE companyStatusId = ?`,
+        [status.statusId, reason || null, changedBy, current.companyStatusId],
+      );
+    } else {
+      await connection.query(
+        `INSERT INTO CompanyStatusCurrent
+           (companyStatusUniqueId, companyUniqueId, statusId, companyStatusDescription,
+            companyStatusChangedBy, changedAt)
+         VALUES (?, ?, ?, ?, ?, NOW())`,
+        [uuidv4(), companyUniqueId, status.statusId, reason || null, changedBy],
+      );
+    }
+
+    await connection.query(
+      `INSERT INTO CompanyStatusHistory
+         (companyStatusUniqueId, companyUniqueId, statusId, oldStatusId,
+          changedBy, changedAt, reason)
+       VALUES (?, ?, ?, ?, ?, NOW(), ?)`,
+      [
+        uuidv4(),
+        companyUniqueId,
+        status.statusId,
+        current?.statusId ?? null,
+        changedBy,
+        reason || null,
+      ],
+    );
+
+    return {
+      companyUniqueId,
+      status: statusName,
+      reason: reason || null,
+      changed: true,
+    };
+  });
+
+async function initializeCompanyStatus(companyUniqueId, changedBy) {
+  return persistCompanyStatus({
+    companyUniqueId,
+    statusName: "inactive",
+    changedBy,
+    reason: "Company registration is pending approval",
+  });
+}
+
+async function syncCompanyStatus(companyUniqueId, changedBy) {
+  const access = await resolveCompanyAccessStatus(companyUniqueId);
+  return persistCompanyStatus({
+    companyUniqueId,
+    statusName: access.canOperate ? "active" : "inactive",
+    changedBy,
+    reason: access.reason,
+  });
+}
+
+async function getCompanyStatus(companyUniqueId) {
+  const [[status]] = await exec().query(
+    `SELECT csc.companyUniqueId, cs.statusName AS status,
+            csc.companyStatusDescription AS reason,
+            csc.companyStatusCurrentVersion AS version, csc.changedAt
+     FROM CompanyStatusCurrent csc
+     JOIN CompanyStatuses cs ON cs.statusId = csc.statusId
+     WHERE csc.companyUniqueId = ?
+     LIMIT 1`,
+    [companyUniqueId],
+  );
+  return status || null;
+}
+
+async function initializeMissingCompanyStatuses(changedBy) {
+  const [companies] = await pool.query(
+    `SELECT tc.companyUniqueId
+     FROM TransportCompany tc
+     LEFT JOIN CompanyStatusCurrent csc
+       ON csc.companyUniqueId = tc.companyUniqueId
+     WHERE csc.companyStatusId IS NULL`,
+  );
+
+  for (const company of companies) {
+    await syncCompanyStatus(company.companyUniqueId, changedBy);
+  }
+
+  return companies.length;
+}
+
+module.exports = {
+  initializeCompanyStatus,
+  syncCompanyStatus,
+  getCompanyStatus,
+  initializeMissingCompanyStatuses,
+};

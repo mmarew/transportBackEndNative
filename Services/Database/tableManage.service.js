@@ -3,6 +3,7 @@
 const Config = require("../../Utils/Config");
 const { getPlaceholderEmail } = require("../../Utils/GetPlaceholderEmail");
 const { sqlQuery, driverQueueHistoryDdl } = require("../../Database/Database");
+const companyStatusDdl = require("../../Database/schema/20_company_status");
 const otpIssuanceThrottleDdl = require("../../Database/schema/23_otp_issuance_throttle");
 const { historyTablesDdl } = require("../../Database/HistoryTables");
 const { pool, config: dbConfig } = require("../../Middleware/Database.config");
@@ -13,6 +14,7 @@ const mysql = require("mysql2/promise");
 const { v4: uuidv4 } = require("uuid");
 const {
   statusList,
+  companyStatusList,
   roleList,
 
   listOfVehicleStatusTypes,
@@ -34,6 +36,24 @@ const {
 const { createStatus } = require("../Status.service");
 const { createRole } = require("../Role.service");
 const { createRole: createCompanyRole } = require("../CompanyRole.service");
+
+const seedCompanyStatuses = async (connection, userUniqueId) => {
+  for (const status of companyStatusList) {
+    await connection.query(
+      `INSERT INTO CompanyStatuses
+         (statusUniqueId, statusName, statusDescription, statusCreatedBy, statusCreatedAt)
+       VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE statusName = VALUES(statusName)`,
+      [
+        status.statusUniqueId,
+        status.statusName,
+        status.statusDescription,
+        userUniqueId,
+        status.statusCreatedAt || currentDate(),
+      ],
+    );
+  }
+};
 
 /**
  * Idempotently enforce the BATCH-canonical queue reference model.
@@ -1298,6 +1318,10 @@ const ensureOtpIssuanceThrottleTable = async (connection) => {
   logger.info("Migration: added OtpIssuanceThrottle table");
 };
 
+const ensureCompanyStatusTables = async (connection) => {
+  await connection.query(companyStatusDdl);
+};
+
 /**
  * Apply all idempotent schema migrations for existing deployments.
  *
@@ -1340,6 +1364,17 @@ const runSchemaMigrations = async () => {
     await ensureSchemaEnums(adminConnection);
     await ensureDriverQueueStatusJourneyMapInt(adminConnection);
     await ensureOtpIssuanceThrottleTable(adminConnection);
+    await ensureCompanyStatusTables(adminConnection);
+    const [[statusActor]] = await adminConnection.query(
+      `SELECT userUniqueId FROM Users ORDER BY userId LIMIT 1`,
+    );
+    if (statusActor) {
+      await seedCompanyStatuses(adminConnection, statusActor.userUniqueId);
+      const {
+        initializeMissingCompanyStatuses,
+      } = require("../CompanyStatus.service");
+      await initializeMissingCompanyStatuses(statusActor.userUniqueId);
+    }
 
     logger.info("Schema migrations completed");
     return { message: "Schema migrations completed", data: null };
@@ -1367,6 +1402,7 @@ const createTable = async () => {
 
     // Run the full schema (all CREATE TABLE IF NOT EXISTS statements)
     await adminConnection.query(sqlQuery);
+    await ensureCompanyStatusTables(adminConnection);
 
     // Create the audit-history tables (one snapshot table per tracked entity)
     await adminConnection.query(historyTablesDdl);
@@ -1442,6 +1478,11 @@ const createTable = async () => {
   const adminUser = {
     userUniqueId: effectiveSuperAdminId,
   };
+  await seedCompanyStatuses(pool, adminUser.userUniqueId);
+  const {
+    initializeMissingCompanyStatuses,
+  } = require("../CompanyStatus.service");
+  await initializeMissingCompanyStatuses(adminUser.userUniqueId);
 
   // Seed Statuses first to satisfy FK constraints for UserRoleStatusCurrent
   const isSeedSkip = (error) => {
@@ -1657,6 +1698,7 @@ module.exports = {
   ensureUnifiedPaymentOwnerColumns,
   ensureNoLegacyShipperRequestBatchId,
   ensureOtpIssuanceThrottleTable,
+  ensureCompanyStatusTables,
   ensureSchemaEnums,
   ensureDriverQueueStatusJourneyMapInt,
   ensureDriverQueueHistorySnapshotShape,

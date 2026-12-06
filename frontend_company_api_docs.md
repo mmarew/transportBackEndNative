@@ -51,6 +51,19 @@ Allows admins to manage the actual transporting company entities.
 
 ---
 
+## Company Status Catalog (`/api/admin/companyStatuses`)
+
+Admin-only endpoints for managing company status definitions. The `active` and
+`inactive` definitions are seeded automatically and cannot be renamed or
+deleted.
+
+- **GET** `/api/admin/companyStatuses?page=1&limit=10&search=active`
+- **POST** `/api/admin/companyStatuses` with `{"statusName":"review","statusDescription":"Under review"}`
+- **PUT** `/api/admin/companyStatuses/:statusUniqueId` to update a definition
+- **DELETE** `/api/admin/companyStatuses/:statusUniqueId` to soft-delete an unused definition
+
+---
+
 ## 2. Company Roles (`/api/company/roles`)
 
 Customizable RBAC (Role Based Access Control) internal to the company (e.g. Dispatcher, Viewer).
@@ -145,6 +158,7 @@ Where the core interactions with standard Shippers occur.
 ### Submit a Bid
 
 - **Method**: `POST` | **Endpoint**: `/api/company/bids`
+- The company must be active: approved, not suspended, and eligible through an active subscription or positive balance.
 - **Payload**:
   ```json
   {

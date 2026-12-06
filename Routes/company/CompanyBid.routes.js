@@ -6,6 +6,7 @@ const controller = require("../../Controllers/CompanyBid.controller");
 const schema = require("../../Validations/CompanyBid.schema");
 const { validator } = require("../../Middleware/Validator");
 const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
+const { requireActiveCompany } = require("../../Middleware/RequireActiveCompany");
 const { COMPANY_BID_ENDPOINTS: EP } = require("../EndPoints/companyBid.endpoints");
 
 router.use(verifyTokenOfAxios);
@@ -13,7 +14,12 @@ router.use(verifyTokenOfAxios);
 /**
  * @route   POST /api/company/bids
  */
-router.post(EP.ROUTER.CREATE_BID, validator(schema.submitBid), controller.submitBid);
+router.post(
+  EP.ROUTER.CREATE_BID,
+  validator(schema.submitBid),
+  requireActiveCompany,
+  controller.submitBid,
+);
 
 /**
  * @route   GET /api/company/bids

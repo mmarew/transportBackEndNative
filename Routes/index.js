@@ -14,6 +14,9 @@ const {
   VEHICLE_STATUS_ENDPOINTS,
 } = require("./EndPoints/vehicleStatus.endpoints.js");
 const { STATUS_ENDPOINTS } = require("./EndPoints/status.endpoints.js");
+const {
+  COMPANY_STATUSES_ENDPOINTS,
+} = require("./EndPoints/companyStatuses.endpoints.js");
 const { ROLE_ENDPOINTS } = require("./EndPoints/role.endpoints.js");
 const {
   BANNED_USERS_ENDPOINTS,
@@ -69,6 +72,10 @@ const routesArray = [
     handler: require("./VehicleStatus.routes"),
   },
   { path: STATUS_ENDPOINTS.MOUNT, handler: require("./Status.routes") },
+  {
+    path: COMPANY_STATUSES_ENDPOINTS.MOUNT,
+    handler: require("./CompanyStatuses.routes"),
+  },
   { path: ROLE_ENDPOINTS.MOUNT, handler: require("./Role.routes") },
   {
     path: "/api/admin/cancellationReasons",

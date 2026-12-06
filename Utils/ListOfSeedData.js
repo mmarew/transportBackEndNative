@@ -227,6 +227,57 @@ const statusList = [
   },
 ];
 
+const companyStatusList = [
+  {
+    statusUniqueId: uuidv4(),
+    statusName: "active",
+    statusDescription: "Company can perform operational actions",
+    statusCreatedAt: currentDate(),
+  },
+  {
+    statusUniqueId: uuidv4(),
+    statusName: "inactive",
+    statusDescription:
+      "Company cannot perform operational actions because it is banned or suspended",
+    statusCreatedAt: currentDate(),
+  },
+  {
+    statusUniqueId: uuidv4(),
+    statusName: "inactive",
+    statusDescription:
+      "Company cannot perform operational actions because it don't have an active subscription ",
+    statusCreatedAt: currentDate(),
+  },
+  {
+    statusUniqueId: uuidv4(),
+    statusName: "inactive",
+    statusDescription:
+      "Company cannot perform operational actions because it don't have attached required documents",
+    statusCreatedAt: currentDate(),
+  },
+  {
+    statusUniqueId: uuidv4(),
+    statusName: "inactive",
+    statusDescription:
+      "Company cannot perform operational actions because it needs to be approved by admin",
+    statusCreatedAt: currentDate(),
+  },
+  {
+    statusUniqueId: uuidv4(),
+    statusName: "inactive",
+    statusDescription:
+      "Company cannot perform operational actions because it has rejected documents by admin",
+    statusCreatedAt: currentDate(),
+  },
+  {
+    statusUniqueId: uuidv4(),
+    statusName: "inactive",
+    statusDescription:
+      "Company cannot perform operational actions because its document are expired and need to be renewed",
+    statusCreatedAt: currentDate(),
+  },
+];
+
 const vehicleStatusTypes = [
   {
     VehicleStatusTypeId: 1,
@@ -1353,6 +1404,7 @@ module.exports = {
   usersRolesList,
   roleList,
   statusList,
+  companyStatusList,
   usersRoles,
   shipperDocumentRequirement,
   companyAdminDocumentRequirement,

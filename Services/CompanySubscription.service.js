@@ -1,15 +1,13 @@
 "use strict";
 
-const { pool } = require("../../Middleware/Database.config");
+const { pool } = require("../Middleware/Database.config");
 const { v4: uuidv4 } = require("uuid");
-const { currentDate } = require("../../Utils/CurrentDate");
-const AppError = require("../../Utils/AppError");
-const { transactionStorage } = require("../../Utils/TransactionContext");
-const { resolvePaymentOwner } = require("../PaymentOwner.service");
-const { getUserSubscriptionsWithFilters } = require("../UserSubscription/read.service");
-const { getPricingWithFilters } = require("../SubscriptionPlanPricing.service");
-const { executeInTransaction } = require("../../Utils/DatabaseTransaction");
-const { insertHistoryRecord } = require("../History/History.service");
+const { currentDate } = require("../Utils/CurrentDate");
+const AppError = require("../Utils/AppError");
+const logger = require("../Utils/logger");
+const { transactionStorage } = require("../Utils/TransactionContext");
+const { executeInTransaction } = require("../Utils/DatabaseTransaction");
+const { getUserSubscriptionsWithFilters } = require("./UserSubscription/read.service");
 
 /**
  * Grant a free trial to a company at approval time.
@@ -52,18 +50,18 @@ async function grantCompanyTrialAtApproval(companyUniqueId, approvedByUserId) {
   }
 
   const plan = unassignedFreePlans.data[0];
-  const { subscriptionPlanPricingUniqueId } = plan;
+  const { subscriptionPlanPricingUniqueId, durationInDays } = plan;
 
   // 3. Grant the subscription
   const userSubscriptionUniqueId = uuidv4();
   const today = currentDate();
   const startDate = today;
   const nextDate = new Date(today);
-  nextDate.setDate(nextDate.getDate() + plan.durationInDays);
+  nextDate.setDate(nextDate.getDate() + durationInDays);
 
   const result = await executeInTransaction(async (conn) => {
     // Insert the subscription
-    const [ins] = await conn.query(
+    await conn.query(
       `INSERT INTO UserSubscription
         (userSubscriptionUniqueId, userUniqueId, ownerType,
          subscriptionPlanPricingUniqueId, startDate, endDate,
@@ -81,10 +79,6 @@ async function grantCompanyTrialAtApproval(companyUniqueId, approvedByUserId) {
       ],
     );
 
-    // Mark the plan as used (simple approach: just return; the "unassigned" filter
-    // works on NOT EXISTS, so re-use won't trigger another grant immediately.)
-    // If you want strict one-time use, add a flag to SubscriptionPlanPricing or
-    // track used plans in a separate table.
     return { granted: true, subscriptionUniqueId: userSubscriptionUniqueId };
   });
 
@@ -106,7 +100,7 @@ async function grantCompanyTrialAtApproval(companyUniqueId, approvedByUserId) {
  * @param {Object} actor - Optional { userUniqueId, roleId } for admin checks
  * @returns {Promise<Object>} Status object
  */
-async function resolveCompanyAccessStatus(companyUniqueId, actor) {
+async function resolveCompanyAccessStatus(companyUniqueId) {
   const connection = transactionStorage.getStore() || pool;
 
   // ── 1. Not approved ──
@@ -306,8 +300,8 @@ async function resolveCompanyAccessStatus(companyUniqueId, actor) {
  * @param {Object} user - The requesting user (from req.user)
  * @returns {Promise<void>} Throws if not allowed
  */
-async function assertCompanyCanOperate(companyUniqueId, user) {
-  const status = await resolveCompanyAccessStatus(companyUniqueId, user);
+async function assertCompanyCanOperate(companyUniqueId) {
+  const status = await resolveCompanyAccessStatus(companyUniqueId);
 
   if (status.status === "not_approved") {
     throw new AppError(
@@ -360,10 +354,7 @@ async function companyFinanceMiddleware(req, res, next) {
   const user = req?.user || {};
 
   // Platform admins bypass membership check
-  if (
-    user.roleId === 3 || // admin
-    user.roleId === 6     // super admin
-  ) {
+  if (user.roleId === 3 || user.roleId === 6) {
     req.companyUniqueId = companyUniqueId;
     return next();
   }
@@ -379,7 +370,7 @@ async function companyFinanceMiddleware(req, res, next) {
       user?.userUniqueId,
       companyUniqueId,
       8, // owner roleId
-      10, // manager roleId (note: may need to use companyRoles enum; adjust if different)
+      10, // manager roleId
     ],
   );
 

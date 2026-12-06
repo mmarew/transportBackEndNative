@@ -197,10 +197,10 @@ exports.getCompanySubscriptionHistory = async (req, res, next) => {
   }
 };
 
-async function resolveCompanyAccessStatus(companyUniqueId, actor) {
-  const { grantCompanyTrialAtApproval, resolveCompanyAccessStatus: external } =
+async function resolveCompanyAccessStatus(companyUniqueId) {
+  const { resolveCompanyAccessStatus } =
     require("../Services/CompanySubscription.service");
-  return external(companyUniqueId, actor);
+  return resolveCompanyAccessStatus(companyUniqueId);
 }
 
 exports.getCompanyAccountStatus = async (req, res, next) => {
