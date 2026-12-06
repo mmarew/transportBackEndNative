@@ -243,8 +243,17 @@ exports.getCompanies = async (filters = {}, user = {}) => {
 
   // ── 1. Paginated list of companies ──────────────────────────────────────────
   const [companies] = await executor.query(
-    `SELECT TransportCompany.*
+    `SELECT TransportCompany.*,
+            csc.companyStatusUniqueId AS currentStatusUniqueId,
+            csc.statusId AS currentStatusId,
+            cs.statusName AS currentStatusName,
+            csc.companyStatusDescription AS currentStatusDescription,
+            csc.companyStatusCurrentVersion AS currentStatusVersion,
+            csc.changedAt AS currentStatusChangedAt
      FROM TransportCompany
+     LEFT JOIN CompanyStatusCurrent csc
+       ON csc.companyUniqueId = TransportCompany.companyUniqueId
+     LEFT JOIN CompanyStatuses cs ON cs.statusId = csc.statusId
      ${where}
      ORDER BY TransportCompany.companyCreatedAt DESC
      LIMIT ? OFFSET ?`,
@@ -382,6 +391,15 @@ exports.getCompanies = async (filters = {}, user = {}) => {
   const data = companies.map((c) => {
     const ownerUserUniqueId = ownerMap[c.companyUniqueId] ?? c.companyCreatedBy;
     const owner = ownerProfiles[ownerUserUniqueId];
+    const {
+      currentStatusUniqueId,
+      currentStatusId,
+      currentStatusName,
+      currentStatusDescription,
+      currentStatusVersion,
+      currentStatusChangedAt,
+      ...company
+    } = c;
     const ownerProfile = owner
       ? {
           userUniqueId: ownerUserUniqueId,
@@ -391,7 +409,17 @@ exports.getCompanies = async (filters = {}, user = {}) => {
         }
       : null;
     return {
-      ...c,
+      ...company,
+      companyStatusCurrent: currentStatusUniqueId
+        ? {
+            companyStatusUniqueId: currentStatusUniqueId,
+            statusId: currentStatusId,
+            statusName: currentStatusName,
+            description: currentStatusDescription,
+            currentVersion: currentStatusVersion,
+            changedAt: currentStatusChangedAt,
+          }
+        : null,
       documentCompliance: complianceMap[c.companyUniqueId] ?? null,
       ownerProfile,
     };

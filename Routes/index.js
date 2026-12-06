@@ -17,6 +17,9 @@ const { STATUS_ENDPOINTS } = require("./EndPoints/status.endpoints.js");
 const {
   COMPANY_STATUSES_ENDPOINTS,
 } = require("./EndPoints/companyStatuses.endpoints.js");
+const {
+  COMPANY_STATUS_CURRENT_ENDPOINTS,
+} = require("./EndPoints/companyStatusCurrent.endpoints.js");
 const { ROLE_ENDPOINTS } = require("./EndPoints/role.endpoints.js");
 const {
   BANNED_USERS_ENDPOINTS,
@@ -75,6 +78,10 @@ const routesArray = [
   {
     path: COMPANY_STATUSES_ENDPOINTS.MOUNT,
     handler: require("./CompanyStatuses.routes"),
+  },
+  {
+    path: COMPANY_STATUS_CURRENT_ENDPOINTS.MOUNT,
+    handler: require("./CompanyStatusCurrent.routes"),
   },
   { path: ROLE_ENDPOINTS.MOUNT, handler: require("./Role.routes") },
   {

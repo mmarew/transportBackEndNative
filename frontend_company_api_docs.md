@@ -39,6 +39,7 @@ Allows admins to manage the actual transporting company entities.
 
 - **Method**: `GET` | **Endpoint**: `/api/company/companies`
 - **Query Params**: `?page=1&limit=10&companyName=Ethio&approvalStatus=approved`
+- Each company includes a `companyStatusCurrent` object (status name, reason, version, and change time), or `null` if it has no current status record.
 
 ### Update Company
 
@@ -61,6 +62,17 @@ deleted.
 - **POST** `/api/admin/companyStatuses` with `{"statusName":"review","statusDescription":"Under review"}`
 - **PUT** `/api/admin/companyStatuses/:statusUniqueId` to update a definition
 - **DELETE** `/api/admin/companyStatuses/:statusUniqueId` to soft-delete an unused definition
+
+### Current Company Status
+
+The current status is derived from approval, bans, subscriptions, and balance.
+These admin-only endpoints read the current record/history or explicitly
+recalculate it; they do not allow manually forcing a company active.
+
+- **GET** `/api/admin/companyStatusCurrent?page=1&limit=10&statusName=active`
+- **GET** `/api/admin/companyStatusCurrent/:companyUniqueId`
+- **GET** `/api/admin/companyStatusCurrent/:companyUniqueId/history`
+- **POST** `/api/admin/companyStatusCurrent/:companyUniqueId/refresh`
 
 ---
 
