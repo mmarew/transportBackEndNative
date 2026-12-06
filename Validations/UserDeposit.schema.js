@@ -1,6 +1,6 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
-const { PAGINATION } = require("../Utils/Constants");
+const { PAGINATION, DOMAIN } = require("../Utils/Constants");
 
 exports.createUserDeposit = Joi.object({
   depositAmount: Joi.number().min(0).required(),
@@ -43,7 +43,9 @@ exports.updateDepositStatus = Joi.object({
 }).unknown(true);
 
 exports.initiateSantimPay = Joi.object({
-  depositAmount: Joi.number().min(1).required(),
+  // SantimPay rejects amounts below 5 ETB at the gateway, so validate here to
+  // return a 400 instead of letting the upstream rejection become a 500.
+  depositAmount: Joi.number().min(DOMAIN.MIN_SANTIMPAY_DEPOSIT).required(),
 });
 
 exports.getSignedToken = Joi.object({

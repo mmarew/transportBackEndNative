@@ -98,6 +98,10 @@ const DOMAIN = {
   MAX_DECIMAL_15_2: 9999999999999.99,
   MIN_RESPONSE_LENGTH: 10,
   BCRYPT_SALT_ROUNDS: 10,
+  // SantimPay's gateway rejects amounts below 5 ETB. Check it locally so the
+  // driver gets a 400 instead of an upstream rejection turned 500.
+  MIN_SANTIMPAY_DEPOSIT: 5,
+  MAX_UPSTREAM_REASON_LENGTH: 200,
 };
 
 // Pagination

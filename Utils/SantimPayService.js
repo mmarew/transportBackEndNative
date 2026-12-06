@@ -196,8 +196,41 @@ async function generatePaymentUrl({
         response: error?.response?.data,
         code: error.code,
       });
-      if (error?.response && error?.response?.data) {
-        throw error?.response?.data;
+      const upstreamStatus = error?.response?.status;
+      const upstream = error?.response?.data;
+      if (
+        typeof upstreamStatus === "number" &&
+        upstreamStatus >= HTTP_STATUS.BAD_REQUEST &&
+        upstreamStatus < HTTP_STATUS.INTERNAL_SERVER_ERROR
+      ) {
+        // Surface a client-facing reason when the gateway rejected the
+        // request itself. Credential/config failures are not the driver's
+        // fault, so report those as a safe temporary-unavailable error.
+        const rawReason = [upstream?.Reason, upstream?.reason, upstream?.message]
+          .find(value => typeof value === "string" && value.trim());
+        const reason =
+          rawReason &&
+          rawReason.length <= DOMAIN.MAX_UPSTREAM_REASON_LENGTH
+            ? rawReason.trim()
+            : null;
+        const AppError = require("./AppError");
+        if (
+          reason &&
+          /invalid\s*key|unauthori[sz]ed|forbidden|authentication|merchant/i.test(
+            reason,
+          )
+        ) {
+          throw new AppError(
+            "SantimPay is temporarily unavailable. Please try again later.",
+            HTTP_STATUS.BAD_GATEWAY,
+          );
+        }
+        throw new AppError(
+          reason
+            ? `SantimPay rejected the payment request: ${reason}`
+            : "SantimPay rejected the payment request",
+          AppError.BAD_REQUEST,
+        );
       }
       throw error;
     }

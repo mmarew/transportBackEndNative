@@ -2,7 +2,7 @@ const ServerResponder = require("../Utils/ServerResponder");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 const service = require("../Services/UserDeposit");
 const { currentDate } = require("../Utils/CurrentDate");
-const { HTTP_STATUS, PAGINATION } = require("../Utils/Constants");
+const { HTTP_STATUS, PAGINATION, DOMAIN } = require("../Utils/Constants");
 
 // Create
 exports.createUserDeposit = async (req, res, next) => {
@@ -92,9 +92,12 @@ exports.initiateSantimPayPayment = async (req, res, next) => {
       const phoneNumber = req?.user?.phoneNumber;
       const { depositAmount } = req.body;
 
-      if (!depositAmount || depositAmount <= 0) {
+      if (!depositAmount || depositAmount < DOMAIN.MIN_SANTIMPAY_DEPOSIT) {
         const AppError = require("../Utils/AppError");
-        throw new AppError("Valid deposit amount is required", AppError.BAD_REQUEST);
+        throw new AppError(
+          `The minimum SantimPay deposit is ${DOMAIN.MIN_SANTIMPAY_DEPOSIT} ETB`,
+          AppError.BAD_REQUEST,
+        );
       }
 
       if (!phoneNumber) {
