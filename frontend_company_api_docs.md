@@ -39,8 +39,8 @@ Allows admins to manage the actual transporting company entities.
 
 - **Method**: `GET` | **Endpoint**: `/api/company/companies`
 - **Query Params**: `?page=1&limit=10&companyName=Ethio&approvalStatus=approved`
-- Each company includes a `companyStatusCurrent` object (status name, reason, version, and change time), or `null` if it has no current status record.
-- For approved companies marked inactive because they have no active subscription or balance, this GET also attempts the one-time free company trial grant and refreshes the returned current status.
+- Each company includes a `companyStatusCurrent` object (stable status ID, name, reason, version, and change time), or `null` if it has no current status record.
+- For approved companies with status ID `3` (no active subscription or balance), this GET also attempts the one-time free company trial grant and refreshes the returned current status.
 
 ### Update Company
 
@@ -55,9 +55,21 @@ Allows admins to manage the actual transporting company entities.
 
 ## Company Status Catalog (`/api/admin/companyStatuses`)
 
-Admin-only endpoints for managing company status definitions. The `active` and
-`inactive` definitions are seeded automatically and cannot be renamed or
-deleted.
+Admin-only endpoints for managing company status definitions. Built-in status
+IDs are fixed and cannot be renamed or deleted:
+
+| ID | Status |
+| --- | --- |
+| 1 | Active |
+| 2 | Banned or suspended |
+| 3 | No subscription or balance |
+| 4 | Required documents not attached |
+| 5 | Pending admin approval or document review |
+| 6 | Required documents rejected |
+| 7 | Required documents expired |
+
+Existing databases must run `npm run db:migrate` to remap the status catalog,
+current status, and history rows to these stable IDs.
 
 - **GET** `/api/admin/companyStatuses?page=1&limit=10&search=active`
 - **POST** `/api/admin/companyStatuses` with `{"statusName":"review","statusDescription":"Under review"}`
@@ -66,7 +78,8 @@ deleted.
 
 ### Current Company Status
 
-The current status is derived from approval, bans, subscriptions, and balance.
+The current status is derived from approval, bans, required documents,
+subscriptions, and balance.
 These admin-only endpoints read the current record/history or explicitly
 recalculate it; they do not allow manually forcing a company active.
 

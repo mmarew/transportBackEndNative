@@ -36,15 +36,25 @@ const {
 const { createStatus } = require("../Status.service");
 const { createRole } = require("../Role.service");
 const { createRole: createCompanyRole } = require("../CompanyRole.service");
+const {
+  ensureStableCompanyStatusIds,
+} = require("./companyStatusIdMigration.service");
 
 const seedCompanyStatuses = async (connection, userUniqueId) => {
+  await ensureStableCompanyStatusIds(connection, userUniqueId);
   for (const status of companyStatusList) {
     await connection.query(
       `INSERT INTO CompanyStatuses
-         (statusUniqueId, statusName, statusDescription, statusCreatedBy, statusCreatedAt)
-       VALUES (?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE statusName = VALUES(statusName)`,
+         (statusId, statusUniqueId, statusName, statusDescription,
+          statusCreatedBy, statusCreatedAt)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         statusName = VALUES(statusName),
+         statusDescription = VALUES(statusDescription),
+         statusDeletedAt = NULL,
+         statusDeletedBy = NULL`,
       [
+        status.statusId,
         status.statusUniqueId,
         status.statusName,
         status.statusDescription,
@@ -1478,7 +1488,12 @@ const createTable = async () => {
   const adminUser = {
     userUniqueId: effectiveSuperAdminId,
   };
-  await seedCompanyStatuses(pool, adminUser.userUniqueId);
+  const companyStatusConnection = await pool.getConnection();
+  try {
+    await seedCompanyStatuses(companyStatusConnection, adminUser.userUniqueId);
+  } finally {
+    companyStatusConnection.release();
+  }
   const {
     initializeMissingCompanyStatuses,
   } = require("../CompanyStatus.service");

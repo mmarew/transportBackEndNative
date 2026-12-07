@@ -6,9 +6,12 @@ const { currentDate } = require("../Utils/CurrentDate");
 const AppError = require("../Utils/AppError");
 const { PAGINATION } = require("../Utils/Constants");
 const { transactionStorage } = require("../Utils/TransactionContext");
+const { companyStatusList } = require("../Utils/ListOfSeedData");
 
 const exec = () => transactionStorage.getStore() || pool;
-const SYSTEM_STATUSES = new Set(["active", "inactive"]);
+const SYSTEM_STATUS_IDS = new Set(
+  companyStatusList.map(({ statusId }) => statusId),
+);
 
 async function createCompanyStatus({ statusName, statusDescription, user }) {
   const userUniqueId = user?.userUniqueId;
@@ -21,7 +24,7 @@ async function createCompanyStatus({ statusName, statusDescription, user }) {
   }
 
   const statusUniqueId = uuidv4();
-  await exec().query(
+  const [result] = await exec().query(
     `INSERT INTO CompanyStatuses
        (statusUniqueId, statusName, statusDescription, statusCreatedBy, statusCreatedAt)
      VALUES (?, ?, ?, ?, ?)`,
@@ -30,7 +33,12 @@ async function createCompanyStatus({ statusName, statusDescription, user }) {
 
   return {
     message: "Company status created",
-    data: { statusUniqueId, statusName, statusDescription: statusDescription || null },
+    data: {
+      statusId: result.insertId,
+      statusUniqueId,
+      statusName,
+      statusDescription: statusDescription || null,
+    },
   };
 }
 
@@ -47,12 +55,12 @@ async function updateCompanyStatus(statusUniqueId, data) {
     throw new AppError("Company status not found", AppError.NOT_FOUND);
   }
   if (
-    SYSTEM_STATUSES.has(current.statusName) &&
+    SYSTEM_STATUS_IDS.has(Number(current.statusId)) &&
     data.statusName !== undefined &&
     data.statusName !== current.statusName
   ) {
     throw new AppError(
-      "The active and inactive company statuses cannot be renamed",
+      "Built-in company statuses cannot be renamed",
       AppError.FORBIDDEN,
     );
   }
@@ -96,9 +104,9 @@ async function deleteCompanyStatus(statusUniqueId, user) {
   if (!current) {
     throw new AppError("Company status not found", AppError.NOT_FOUND);
   }
-  if (SYSTEM_STATUSES.has(current.statusName)) {
+  if (SYSTEM_STATUS_IDS.has(Number(current.statusId))) {
     throw new AppError(
-      "The active and inactive company statuses cannot be deleted",
+      "Built-in company statuses cannot be deleted",
       AppError.FORBIDDEN,
     );
   }
@@ -154,8 +162,8 @@ async function getCompanyStatuses(filters = {}) {
     values,
   );
   const [statuses] = await executor.query(
-    `SELECT statusUniqueId, statusName, statusDescription, statusCreatedAt,
-            statusUpdatedAt
+    `SELECT statusId, statusUniqueId, statusName, statusDescription,
+            statusCreatedAt, statusUpdatedAt
      FROM CompanyStatuses
      ${whereSql}
      ORDER BY statusCreatedAt DESC

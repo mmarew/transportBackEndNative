@@ -30,9 +30,9 @@ describe("CompanyStatuses catalog", () => {
     expect(pool.query).toHaveBeenCalledTimes(1);
   });
 
-  test("does not allow deleting the inactive operational status", async () => {
+  test("does not allow deleting a built-in non-active status", async () => {
     pool.query.mockResolvedValueOnce([
-      [{ statusId: 2, statusName: "inactive" }],
+      [{ statusId: 2, statusName: "inactive_banned_or_suspended" }],
       [],
     ]);
 

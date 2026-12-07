@@ -36,6 +36,7 @@ const {
 const {
   recalculateVehicleStatus
 } = require("../VehicleStatus.service");
+const { syncCompanyStatus } = require("../CompanyStatus.service");
 const {
   transactionStorage
 } = require("../../Utils/TransactionContext");
@@ -218,6 +219,10 @@ const updateAttachedDocument = async ({
       updateValues: newUpdateData
     });
     if (result?.affectedRows > 0) {
+      if (existingDoc.ownerType === "company") {
+        await syncCompanyStatus(existingDoc.ownerUniqueId, updatedByUserId);
+      }
+
       // Async cleanup of the old file from FTP
       if (oldFileUrl) {
         deleteFromFTP(oldFileUrl).catch(err => {
@@ -354,6 +359,9 @@ const acceptRejectAttachedDocuments = async body => {
     await recalculateVehicleStatus(ownerUniqueId, {
       actorUserUniqueId: userUniqueId,
     });
+  }
+  if (ownerType === "company") {
+    await syncCompanyStatus(ownerUniqueId, userUniqueId);
   }
 
   const message = {

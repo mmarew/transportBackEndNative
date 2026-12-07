@@ -118,6 +118,55 @@ describe("TransportCompany list current status", () => {
     expect(result.data[0].companyStatusCurrent).toBeNull();
   });
 
+  test("refreshes stale document statuses when listing companies", async () => {
+    mockQuery.mockImplementation(async (sql) => {
+      if (sql.includes("SELECT TransportCompany.*")) {
+        return [[
+          {
+            companyUniqueId: "company-uuid",
+            companyCreatedBy: "owner-uuid",
+            isDeleted: 0,
+            approvalStatus: "pending",
+            currentStatusUniqueId: "status-current-uuid",
+            currentStatusId: 4,
+            currentStatusName: "inactive_required_documents_missing",
+            currentStatusVersion: 1,
+          },
+        ], []];
+      }
+      if (sql.includes("COUNT(*) AS total")) {
+        return [[{ total: 1 }], []];
+      }
+      if (sql.includes("FROM Users")) {
+        return [[], []];
+      }
+      throw new Error(`Unexpected query: ${sql}`);
+    });
+    mockSyncCompanyStatus.mockResolvedValue({
+      status: "inactive_pending_approval",
+      reason: "Required company documents are awaiting admin review",
+    });
+    mockGetCompanyStatus.mockResolvedValue({
+      companyStatusUniqueId: "status-current-uuid",
+      statusId: 5,
+      status: "inactive_pending_approval",
+      reason: "Required company documents are awaiting admin review",
+      version: 2,
+      changedAt: "2026-12-07T00:00:00.000Z",
+    });
+
+    const result = await getCompanies({}, { roleId: 2 });
+
+    expect(mockSyncCompanyStatus).toHaveBeenCalledWith(
+      "company-uuid",
+      "owner-uuid",
+    );
+    expect(result.data[0].companyStatusCurrent).toMatchObject({
+      statusId: 5,
+      statusName: "inactive_pending_approval",
+    });
+  });
+
   test("grants the free company plan when inactive for lack of subscription or balance", async () => {
     mockQuery.mockImplementation(async (sql) => {
       if (sql.includes("SELECT TransportCompany.*")) {
@@ -127,7 +176,7 @@ describe("TransportCompany list current status", () => {
             approvalStatus: "approved",
             currentStatusUniqueId: "status-current-uuid",
             currentStatusId: 3,
-            currentStatusName: "inactive",
+            currentStatusName: "inactive_no_subscription",
             currentStatusDescription: "No active subscription or balance",
             currentStatusVersion: 1,
           },

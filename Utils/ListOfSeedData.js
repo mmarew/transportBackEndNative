@@ -229,51 +229,59 @@ const statusList = [
 
 const companyStatusList = [
   {
+    statusId: 1,
     statusUniqueId: uuidv4(),
     statusName: "active",
-    statusDescription: "Company has an active subscription document approved and can perform operational actions",
+    statusDescription:
+      "Company is approved, meets document requirements, and has an active subscription or balance.",
     statusCreatedAt: currentDate(),
   },
   {
+    statusId: 2,
     statusUniqueId: uuidv4(),
-    statusName: "inactive",
+    statusName: "inactive_banned_or_suspended",
     statusDescription:
-      "Company cannot perform operational actions because it is banned or suspended",
+      "Company cannot perform operational actions because it is banned or suspended.",
     statusCreatedAt: currentDate(),
   },
   {
+    statusId: 3,
     statusUniqueId: uuidv4(),
-    statusName: "inactive",
+    statusName: "inactive_no_subscription",
     statusDescription:
-      "Company cannot perform operational actions because it don't have an active subscription ",
+      "Company cannot perform operational actions because it has no active subscription or balance.",
     statusCreatedAt: currentDate(),
   },
   {
+    statusId: 4,
     statusUniqueId: uuidv4(),
-    statusName: "inactive",
+    statusName: "inactive_required_documents_missing",
     statusDescription:
-      "Company cannot perform operational actions because it don't have attached required documents",
+      "Company cannot perform operational actions because required documents are not attached.",
     statusCreatedAt: currentDate(),
   },
   {
+    statusId: 5,
     statusUniqueId: uuidv4(),
-    statusName: "inactive",
+    statusName: "inactive_pending_approval",
     statusDescription:
-      "Company cannot perform operational actions because it needs to be approved by admin",
+      "Company cannot perform operational actions because it is waiting for admin approval.",
     statusCreatedAt: currentDate(),
   },
   {
+    statusId: 6,
     statusUniqueId: uuidv4(),
-    statusName: "inactive",
+    statusName: "inactive_documents_rejected",
     statusDescription:
-      "Company cannot perform operational actions because it has rejected documents by admin",
+      "Company cannot perform operational actions because required documents were rejected by an admin.",
     statusCreatedAt: currentDate(),
   },
   {
+    statusId: 7,
     statusUniqueId: uuidv4(),
-    statusName: "inactive",
+    statusName: "inactive_documents_expired",
     statusDescription:
-      "Company cannot perform operational actions because its document are expired and need to be renewed",
+      "Company cannot perform operational actions because required documents have expired and need renewal.",
     statusCreatedAt: currentDate(),
   },
 ];

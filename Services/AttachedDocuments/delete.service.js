@@ -20,6 +20,7 @@ const {
 const {
   recalculateVehicleStatus
 } = require("../VehicleStatus.service");
+const { syncCompanyStatus } = require("../CompanyStatus.service");
 
 
 
@@ -57,6 +58,13 @@ const deleteAttachedDocument = async attachedDocumentUniqueId => {
         attachedDocumentUniqueId
       });
     }
+  }
+  if (attachedDocument?.ownerType === "company" && attachedDocument?.ownerUniqueId) {
+    await syncCompanyStatus(
+      attachedDocument.ownerUniqueId,
+      attachedDocument.attachedDocumentUpdatedByUserId ||
+        attachedDocument.attachedDocumentCreatedByUserId,
+    );
   }
   return {
     message: "Document deleted successfully",

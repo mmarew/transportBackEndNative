@@ -26,6 +26,7 @@ const {
 const {
   recalculateVehicleStatus
 } = require("../VehicleStatus.service");
+const { syncCompanyStatus } = require("../CompanyStatus.service");
 const {
   transactionStorage
 } = require("../../Utils/TransactionContext");
@@ -180,6 +181,9 @@ const createAttachedDocument = async ({
       }
     });
     if (existingDocument.length > 0) {
+      if (ownerType === "company") {
+        await syncCompanyStatus(ownerUniqueId, uploadedByUserId);
+      }
       scheduleDriverStatusRecalc({
         ownerType,
         ownerUniqueId,
@@ -244,6 +248,10 @@ const createAttachedDocument = async ({
             documentTypeId
           });
         }
+      }
+
+      if (ownerType === "company") {
+        await syncCompanyStatus(ownerUniqueId, uploadedByUserId);
       }
 
       // Driver documents already trigger accountStatus inline above. Vehicle

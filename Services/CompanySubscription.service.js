@@ -7,6 +7,7 @@ const AppError = require("../Utils/AppError");
 const logger = require("../Utils/logger");
 const { transactionStorage } = require("../Utils/TransactionContext");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
+const { usersRoles } = require("../Utils/ListOfSeedData");
 const {
   getUnassignedFreePlans,
 } = require("./UserSubscription/read.service");
@@ -122,7 +123,7 @@ async function grantCompanyTrialAtApproval(companyUniqueId, approvedByUserId) {
 /**
  * Resolve the company's access status for UI / auth gates.
  * Precedence mirrors the driver model:
- *   1. not_approved   → approvalStatus != 'approved'
+ *   1. pending_approval → approvalStatus != 'approved' after document checks
  *   2. banned         → active CompanyBan
  *   3. active         → active UserSubscription(ownerType='COMPANY')
  *   4. active_balance → netBalance > 0  (balance alone permits operations)
@@ -143,9 +144,9 @@ async function resolveCompanyAccessStatus(companyUniqueId) {
        WHERE companyUniqueId = ? AND isDeleted = FALSE AND companyDeletedAt IS NULL`,
     [companyUniqueId],
   );
-  if (!company || company.approvalStatus !== "approved") {
+  if (!company) {
     return {
-      status: "not_approved",
+      status: "pending_approval",
       canOperate: false,
       canManageAccount: false,
       reason: "Company not approved",
@@ -154,7 +155,17 @@ async function resolveCompanyAccessStatus(companyUniqueId) {
       balance: null,
     };
   }
-
+  if (company.approvalStatus === "suspended") {
+    return {
+      status: "banned",
+      canOperate: false,
+      canManageAccount: false,
+      reason: "Company suspended by admin",
+      subscription: null,
+      gracePeriod: null,
+      balance: null,
+    };
+  }
   // ── 2. Banned ──
   const [[activeBan]] = await connection.query(
     `SELECT companyBanId FROM CompanyBan
@@ -174,7 +185,110 @@ async function resolveCompanyAccessStatus(companyUniqueId) {
     };
   }
 
-  // ── 3. Active subscription ──
+  // ── 3. Required company documents ──
+  const [documentRows] = await connection.query(
+    `SELECT rdr.documentTypeId, rdr.isExpirationDateRequired,
+            dt.documentTypeName, ad.attachedDocumentId,
+            ad.attachedDocumentAcceptance, ad.documentExpirationDate,
+            (ad.documentExpirationDate < CURRENT_DATE()) AS isExpired
+     FROM RoleDocumentRequirements rdr
+     JOIN DocumentTypes dt ON dt.documentTypeId = rdr.documentTypeId
+     LEFT JOIN AttachedDocuments ad
+       ON ad.documentTypeId = rdr.documentTypeId
+       AND ad.attachedDocumentAcceptance != 'DELETED'
+       AND (
+         (ad.ownerType = 'company' AND ad.ownerUniqueId = ?)
+         OR (
+           ad.ownerType = 'user'
+           AND ad.ownerUniqueId = (
+             SELECT cm.userUniqueId
+             FROM CompanyMembership cm
+             WHERE cm.companyUniqueId = ?
+               AND cm.membershipStatus = 'active'
+               AND cm.membershipDeletedAt IS NULL
+             ORDER BY cm.membershipStartDate ASC
+             LIMIT 1
+           )
+         )
+       )
+     WHERE rdr.roleId = ?
+       AND rdr.isDocumentMandatory = TRUE
+       AND rdr.roleDocumentRequirementDeletedAt IS NULL
+     ORDER BY rdr.documentTypeId, ad.attachedDocumentId DESC`,
+    [companyUniqueId, companyUniqueId, usersRoles.companyRoleId],
+  );
+  const latestDocuments = new Map();
+  for (const row of documentRows) {
+    if (!latestDocuments.has(Number(row.documentTypeId))) {
+      latestDocuments.set(Number(row.documentTypeId), row);
+    }
+  }
+
+  const rejectedDocuments = [];
+  const expiredDocuments = [];
+  const missingDocuments = [];
+  const pendingDocuments = [];
+  for (const row of latestDocuments.values()) {
+    if (!row.attachedDocumentId) {
+      missingDocuments.push(row.documentTypeName);
+    } else if (row.attachedDocumentAcceptance === "REJECTED") {
+      rejectedDocuments.push(row.documentTypeName);
+    } else if (row.attachedDocumentAcceptance === "PENDING") {
+      pendingDocuments.push(row.documentTypeName);
+    } else if (row.attachedDocumentAcceptance !== "ACCEPTED") {
+      missingDocuments.push(row.documentTypeName);
+    } else if (
+      Number(row.isExpirationDateRequired) === 1 &&
+      (row.isExpired === true || Number(row.isExpired) === 1)
+    ) {
+      expiredDocuments.push(row.documentTypeName);
+    }
+  }
+  const documentIssue = rejectedDocuments.length
+    ? {
+        status: "documents_rejected",
+        reason: `Required company documents were rejected: ${rejectedDocuments.join(", ")}`,
+      }
+    : expiredDocuments.length
+      ? {
+          status: "documents_expired",
+          reason: `Required company documents have expired: ${expiredDocuments.join(", ")}`,
+        }
+      : missingDocuments.length
+        ? {
+            status: "documents_missing",
+            reason: `Required company documents are missing: ${missingDocuments.join(", ")}`,
+          }
+        : pendingDocuments.length
+          ? {
+              status: "documents_pending",
+              reason: `Required company documents are awaiting admin review: ${pendingDocuments.join(", ")}`,
+            }
+          : null;
+  if (documentIssue) {
+    return {
+      ...documentIssue,
+      canOperate: false,
+      canManageAccount: true,
+      subscription: null,
+      gracePeriod: null,
+      balance: null,
+    };
+  }
+
+  if (company.approvalStatus !== "approved") {
+    return {
+      status: "pending_approval",
+      canOperate: false,
+      canManageAccount: false,
+      reason: "Company not approved",
+      subscription: null,
+      gracePeriod: null,
+      balance: null,
+    };
+  }
+
+  // ── 4. Active subscription ──
   const [[activeSub]] = await connection.query(
     `SELECT us.*, sp.isFree, sp.audience, spp.price
      FROM UserSubscription us
@@ -216,7 +330,7 @@ async function resolveCompanyAccessStatus(companyUniqueId) {
     };
   }
 
-  // ── 4. Active balance (≥ 1 ETB) ──
+  // ── 5. Active balance (≥ 1 ETB) ──
   const [[balanceRow]] = await connection.query(
     `SELECT netBalance FROM UserBalance
        WHERE ownerType = 'COMPANY' AND userUniqueId = ?
@@ -236,7 +350,7 @@ async function resolveCompanyAccessStatus(companyUniqueId) {
     };
   }
 
-  // ── 5. Grace period (free trial expired ≤ 2 days ago) ──
+  // ── 6. Grace period (free trial expired ≤ 2 days ago) ──
   const [[expiredSub]] = await connection.query(
     `SELECT us.*, sp.isFree, sp.audience, spp.price, DATE(us.endDate) AS endDateOnly
      FROM UserSubscription us
@@ -283,7 +397,7 @@ async function resolveCompanyAccessStatus(companyUniqueId) {
     };
   }
 
-  // ── 6. Grace period expired ──
+  // ── 7. Grace period expired ──
   const [[reallyExpiredSub]] = await connection.query(
     `SELECT us.*, sp.isFree, sp.audience, spp.price, DATE(us.endDate) AS endDateOnly
      FROM UserSubscription us
@@ -314,7 +428,7 @@ async function resolveCompanyAccessStatus(companyUniqueId) {
     };
   }
 
-  // ── 7. No subscription at all ──
+  // ── 8. No subscription at all ──
   return {
     status: "no_subscription",
     canOperate: false,
@@ -337,7 +451,7 @@ async function resolveCompanyAccessStatus(companyUniqueId) {
 async function assertCompanyCanOperate(companyUniqueId) {
   const status = await resolveCompanyAccessStatus(companyUniqueId);
 
-  if (status.status === "not_approved") {
+  if (status.status === "pending_approval") {
     throw new AppError(
       "Company registration not yet approved",
       AppError.FORBIDDEN,
@@ -346,6 +460,30 @@ async function assertCompanyCanOperate(companyUniqueId) {
   if (status.status === "banned") {
     throw new AppError(
       "Company is currently suspended",
+      AppError.FORBIDDEN,
+    );
+  }
+  if (status.status === "documents_missing") {
+    throw new AppError(
+      "Required company documents are missing or pending",
+      AppError.FORBIDDEN,
+    );
+  }
+  if (status.status === "documents_pending") {
+    throw new AppError(
+      "Required company documents are awaiting admin review",
+      AppError.FORBIDDEN,
+    );
+  }
+  if (status.status === "documents_rejected") {
+    throw new AppError(
+      "Required company documents have been rejected",
+      AppError.FORBIDDEN,
+    );
+  }
+  if (status.status === "documents_expired") {
+    throw new AppError(
+      "Required company documents have expired",
       AppError.FORBIDDEN,
     );
   }
@@ -367,7 +505,12 @@ async function assertCompanyCanOperate(companyUniqueId) {
       AppError.FORBIDDEN,
     );
   }
-  // "active", "active_balance" → allowed
+  if (!status.canOperate) {
+    throw new AppError(
+      status.reason || "Company cannot perform operational actions",
+      AppError.FORBIDDEN,
+    );
+  }
 }
 
 /**

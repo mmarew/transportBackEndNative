@@ -3,7 +3,11 @@
 const { v4: uuidv4 } = require("uuid");
 const { currentDate } = require("../Utils/CurrentDate");
 const AppError = require("../Utils/AppError");
-const { usersRoles, companyRoles } = require("../Utils/ListOfSeedData");
+const {
+  usersRoles,
+  companyRoles,
+  companyStatusList,
+} = require("../Utils/ListOfSeedData");
 const {
   db,
   paginate,
@@ -24,7 +28,20 @@ const {
 const {
   grantCompanyTrialAtApproval,
 } = require("./CompanySubscription.service");
-const COMPANY_NO_SUBSCRIPTION_REASON = "No active subscription or balance";
+
+const COMPANY_NO_SUBSCRIPTION_STATUS_ID = companyStatusList.find(
+  ({ statusName }) => statusName === "inactive_no_subscription",
+).statusId;
+const COMPANY_DOCUMENT_STATUS_IDS_TO_REFRESH = new Set(
+  companyStatusList
+    .filter(({ statusName }) =>
+      [
+        "inactive_required_documents_missing",
+        "inactive_pending_approval",
+      ].includes(statusName),
+    )
+    .map(({ statusId }) => statusId),
+);
 
 /**
  * Creates a new transport company and auto-assigns the creator as owner.
@@ -266,8 +283,26 @@ exports.getCompanies = async (filters = {}, user = {}) => {
   );
   for (const company of companies) {
     if (
-      company.currentStatusName === "inactive" &&
-      company.currentStatusDescription === COMPANY_NO_SUBSCRIPTION_REASON &&
+      Number(company.isDeleted) === 0 &&
+      !company.companyDeletedAt &&
+      COMPANY_DOCUMENT_STATUS_IDS_TO_REFRESH.has(
+        Number(company.currentStatusId),
+      )
+    ) {
+      const statusActor = user.userUniqueId || company.companyCreatedBy;
+      await syncCompanyStatus(company.companyUniqueId, statusActor);
+      const currentStatus = await getCompanyStatus(company.companyUniqueId);
+      company.currentStatusUniqueId = currentStatus?.companyStatusUniqueId;
+      company.currentStatusId = currentStatus?.statusId;
+      company.currentStatusName = currentStatus?.status;
+      company.currentStatusDescription = currentStatus?.reason;
+      company.currentStatusVersion = currentStatus?.version;
+      company.currentStatusChangedAt = currentStatus?.changedAt;
+    }
+
+    if (
+      Number(company.currentStatusId) === COMPANY_NO_SUBSCRIPTION_STATUS_ID &&
+      company.currentStatusName === "inactive_no_subscription" &&
       company.approvalStatus === "approved" &&
       user.userUniqueId
     ) {

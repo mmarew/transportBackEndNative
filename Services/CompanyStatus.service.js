@@ -8,6 +8,19 @@ const { transactionStorage } = require("../Utils/TransactionContext");
 const { resolveCompanyAccessStatus } = require("./CompanySubscription.service");
 
 const exec = () => transactionStorage.getStore() || pool;
+const STATUS_NAME_BY_ACCESS_STATUS = {
+  active: "active",
+  active_balance: "active",
+  banned: "inactive_banned_or_suspended",
+  documents_pending: "inactive_pending_approval",
+  no_subscription: "inactive_no_subscription",
+  grace_period: "inactive_no_subscription",
+  grace_period_expired: "inactive_no_subscription",
+  documents_missing: "inactive_required_documents_missing",
+  pending_approval: "inactive_pending_approval",
+  documents_rejected: "inactive_documents_rejected",
+  documents_expired: "inactive_documents_expired",
+};
 
 const persistCompanyStatus = async ({
   companyUniqueId,
@@ -108,19 +121,18 @@ const persistCompanyStatus = async ({
   });
 
 async function initializeCompanyStatus(companyUniqueId, changedBy) {
-  return persistCompanyStatus({
-    companyUniqueId,
-    statusName: "inactive",
-    changedBy,
-    reason: "Company registration is pending approval",
-  });
+  return syncCompanyStatus(companyUniqueId, changedBy);
 }
 
 async function syncCompanyStatus(companyUniqueId, changedBy) {
   const access = await resolveCompanyAccessStatus(companyUniqueId);
+  const statusName = STATUS_NAME_BY_ACCESS_STATUS[access.status];
+  if (!statusName) {
+    throw new Error(`Unsupported company access status '${access.status}'`);
+  }
   return persistCompanyStatus({
     companyUniqueId,
-    statusName: access.canOperate ? "active" : "inactive",
+    statusName,
     changedBy,
     reason: access.reason,
   });
