@@ -173,7 +173,11 @@ const Config = {
   SANTIMPAY: {
     MERCHANT_ID: process.env.SANTIMPAY_MERCHANT_ID,
     PRIVATE_KEY: process.env.SANTIMPAY_PRIVATE_KEY,
+    // Defaults to SantimPay production gateway when unset.
     BASE_URL: process.env.SANTIMPAY_BASE_URL,
+    // SantimPay signs notifyUrl callbacks with this public key (see Santimpay/ SDK).
+    // Leave unset to use the built-in production public key.
+    WEBHOOK_PUBLIC_KEY: process.env.SANTIMPAY_WEBHOOK_PUBLIC_KEY,
     SUCCESS_REDIRECT_URL: process.env.SANTIMPAY_SUCCESS_REDIRECT_URL,
     FAILURE_REDIRECT_URL: process.env.SANTIMPAY_FAILURE_REDIRECT_URL,
     CANCEL_REDIRECT_URL: process.env.SANTIMPAY_CANCEL_REDIRECT_URL,

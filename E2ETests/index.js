@@ -96,6 +96,9 @@ const {
 } = require("./Auth/OtpIssuanceThrottle");
 const { runPhoneValidationTests } = require("./Security/PhoneValidation");
 const { runInputValidationTests } = require("./Security/InputValidation");
+const {
+  runUpdateUserAuthorizationTests,
+} = require("./Security/UpdateUserAuthorization");
 const { runQueueTests } = require("./Queue");
 const {
   runVehicleRegistrationTargetTests,
@@ -202,6 +205,12 @@ const initiateTest = async () => {
 
     await safe("runPhoneValidationTests", runPhoneValidationTests)();
     await safe("runInputValidationTests", runInputValidationTests)();
+    // CWE-639: updateUser may only touch the caller's own account (or an
+    // admin's), and a body-supplied roleId must never reach the minted token.
+    await safe(
+      "runUpdateUserAuthorizationTests",
+      runUpdateUserAuthorizationTests,
+    )();
 
     // ── Document Endpoint Tests ────────────────────────────────────────────────
     const runDocumentTests = async () => {

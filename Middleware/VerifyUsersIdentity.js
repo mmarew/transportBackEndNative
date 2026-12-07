@@ -240,8 +240,69 @@ const verifyCancelShipperRequestAuthorization = async (req, res, next) => {
   }
 };
 
+// CWE-639: authorise PUT /api/user/updateUser/:ownerUserUniqueId before the
+// request reaches the controller. A caller may edit its own profile; editing
+// another account is an admin / super-admin operation. The target's role is
+// read from UserRole here (never from the request body), so no client-supplied
+// value can influence the role carried by the token the endpoint returns.
+const verifyUpdateUserAuthorization = async (req, res, next) => {
+  try {
+    const callerUserUniqueId = req?.user?.userUniqueId;
+    const callerRoleId = Number(req?.user?.roleId);
+    if (!callerUserUniqueId) {
+      throw new AppError("Unauthorized", AppError.UNAUTHORIZED);
+    }
+
+    // "self" targets the caller's own account.
+    let targetUserUniqueId = req?.params?.ownerUserUniqueId;
+    if (targetUserUniqueId === "self") {
+      targetUserUniqueId = callerUserUniqueId;
+    }
+    if (!targetUserUniqueId) {
+      throw new AppError("userUniqueId parameter is required", AppError.BAD_REQUEST);
+    }
+
+    const isSelf = targetUserUniqueId === callerUserUniqueId;
+    const isAdmin =
+      callerRoleId === usersRolesList?.admin?.roleId ||
+      callerRoleId === usersRolesList?.supperAdmin?.roleId;
+
+    if (!isSelf && !isAdmin) {
+      logger.warn("Blocked cross-user profile update", {
+        callerUserUniqueId,
+        callerRoleId,
+        targetUserUniqueId,
+        path: req?.originalUrl,
+      });
+      throw new AppError("You can only update your own profile", AppError.FORBIDDEN);
+    }
+
+    const targetRoles = await getData({
+      tableName: "UserRole",
+      conditions: { userUniqueId: targetUserUniqueId },
+      limit: 1,
+    });
+    const targetRoleId = targetRoles?.[0]?.roleId;
+    if (!targetRoleId) {
+      throw new AppError("User not found", AppError.NOT_FOUND);
+    }
+
+    req.userUpdateTarget = {
+      userUniqueId: targetUserUniqueId,
+      roleId: targetRoleId,
+      isSelf,
+      isAdmin,
+    };
+
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   verifyIfOperationIsAllowedByUserDriver,
+  verifyUpdateUserAuthorization,
   verifyAdminsIdentity,
   verifyDriversIdentity,
   verifyShippersIdentity,

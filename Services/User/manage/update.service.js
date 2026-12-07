@@ -40,19 +40,38 @@ const {
 } = require("../../../Utils/UserProfileHistory");
 
 const updateUser = async (body, clientMeta = {}) => {
+  // `roleId` is resolved by the controller from UserRole for the target account;
+  // it is never taken from the request body, so the JWT minted below can only
+  // carry the role the database says the account has. `statusId` is read from
+  // the stored user for the same reason.
   const {
     userUniqueId,
     fullName,
     phoneNumber,
     email,
     roleId,
-    statusId,
     roleIdFromToken
   } = body;
 
   // Validate required field
   if (!userUniqueId) {
     throw new AppError("userUniqueId is required", AppError.BAD_REQUEST);
+  }
+
+  // Defence in depth (CWE-639): the route middleware authorises the request
+  // first, and the service re-checks so no other caller path can edit another
+  // account. Owners update themselves; admins and super admins may update
+  // anyone. Anything else is refused before any row is touched.
+  const isSelfRequest = userUniqueId === body.userUniqueIdFromToken;
+  const isAdminRequest =
+    roleIdFromToken === usersRolesList?.admin?.roleId ||
+    roleIdFromToken === usersRolesList?.supperAdmin?.roleId;
+  if (isSelfRequest) {
+    // Owner editing their own profile — allowed to continue.
+  } else if (isAdminRequest) {
+    // Admin editing another account — allowed to continue.
+  } else {
+    throw new AppError("You can only update your own profile", AppError.FORBIDDEN);
   }
   // 1. Security Check: Block drivers from self-updating (INSA Compliance)
   const userRoles = await getData({
@@ -236,7 +255,9 @@ const updateUser = async (body, clientMeta = {}) => {
       userUniqueId,
       oldData: currentUser,
       newData: updateValues,
-      changedBy: body.roleIdFromToken ? userUniqueId : userUniqueId // self or admin — both stored
+      // The audit row records who acted: the caller for an admin edit, and the
+      // account itself for a self-service update.
+      changedBy: body.userUniqueIdFromToken || userUniqueId,
     });
   }
 
@@ -281,7 +302,7 @@ const updateUser = async (body, clientMeta = {}) => {
     phoneNumber: phoneNumber || updatedUser?.phoneNumber,
     email: email || updatedUser?.email,
     roleId: effectiveRoleId,
-    statusId: statusId || updatedUser?.statusId,
+    statusId: updatedUser?.statusId,
     isPhoneVerified: !!updatedUser?.isPhoneVerified,
     isEmailVerified: !!updatedUser?.isEmailVerified,
     sessionUniqueId

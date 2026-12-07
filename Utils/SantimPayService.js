@@ -6,6 +6,18 @@ const Config = require("./Config");
 const { DOMAIN, HTTP_STATUS } = require("./Constants");
 const { TIME } = require("../Utils/Constants");
 
+// SantimPay signs notifyUrl callbacks with its own key (see Santimpay/ SDK).
+// Default is the production public key from Santimpay/src/utils/constants.js.
+// Override with SANTIMPAY_WEBHOOK_PUBLIC_KEY when SantimPay rotates keys or for tests.
+const DEFAULT_SANTIMPAY_PUBLIC_KEY = `
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEolRRlv+Mb6VLwSe1fPIL0O570Al2
+jvTIJQdQVjj4z354gSJ3oBUI5JQXDW3pPSfqhCXyuqu3xsqJVapup3RpuA==
+-----END PUBLIC KEY-----
+`.trim();
+
+const PRODUCTION_BASE_URL = "https://services.santimpay.com/api/v1/gateway";
+
 /**
  * Formats a phone number for SantimPay requirements (+2519...).
  * @param {string} phoneNumber - The raw phone number string.
@@ -55,27 +67,41 @@ function signES256(payload, privateKey) {
   return jwt.sign(stringifiedPayload, privateKey, { algorithm: "ES256" });
 }
 
+function normalizePem(value) {
+  if (!value || typeof value !== "string") {
+    return "";
+  }
+  return value.replace(/[`"']/g, "").replace(/\\n/g, "\n").trim();
+}
+
 /**
- * Initialize SantimPay SDK instance
+ * Build the SantimPay client config.
+ *
+ * Signing (outbound requests) uses our merchant private key. Verifying
+ * (inbound notifyUrl callbacks) uses SantimPay's public key — per the
+ * Santimpay SDK: callbacks are ES256 JWTs signed by SantimPay. We also keep a
+ * derived key from our private key as a backward-compatible fallback for
+ * environments that still send self-signed webhooks.
  */
 function getSantimPayClient() {
   const merchantId = Config.SANTIMPAY.MERCHANT_ID;
   const privateKey = Config.SANTIMPAY.PRIVATE_KEY;
-  const baseUrl = Config.SANTIMPAY.BASE_URL;
+  // Match the official SDK default (production) when no explicit base URL is set.
+  const baseUrl = Config.SANTIMPAY.BASE_URL || PRODUCTION_BASE_URL;
 
-  if (!merchantId || !privateKey || !baseUrl) {
+  if (!merchantId || !privateKey) {
     throw new Error(
-      "SANTIMPAY_MERCHANT_ID and SANTIMPAY_PRIVATE_KEY and SANTIMPAY_BASE_URL are required",
+      "SANTIMPAY_MERCHANT_ID and SANTIMPAY_PRIVATE_KEY are required",
     );
   }
 
-  // Handle literal backticks or quotes and ensure proper PEM formatting
-  const formattedPrivateKey = privateKey.replace(/[`"]/g, "").trim();
+  const formattedPrivateKey = normalizePem(privateKey);
 
-  // Derive public key from private key for webhook verification
-  let publicKey;
+  // Backward-compatible fallback: older self-signed callbacks verify with the
+  // public key derived from our own private key.
+  let derivedPublicKey;
   try {
-    publicKey = crypto.createPublicKey(formattedPrivateKey).export({
+    derivedPublicKey = crypto.createPublicKey(formattedPrivateKey).export({
       type: "spki",
       format: "pem",
     });
@@ -85,10 +111,15 @@ function getSantimPayClient() {
     });
   }
 
+  const webhookPublicKey =
+    normalizePem(Config.SANTIMPAY.WEBHOOK_PUBLIC_KEY) ||
+    DEFAULT_SANTIMPAY_PUBLIC_KEY;
+
   return {
     merchantId,
     privateKey: formattedPrivateKey,
-    publicKey,
+    publicKey: webhookPublicKey,
+    fallbackPublicKey: derivedPublicKey,
     baseUrl,
   };
 }
@@ -274,8 +305,51 @@ async function checkTransactionStatus(id) {
   }
 }
 
+function parseBody(body) {
+  if (typeof body === "string") {
+    try {
+      return JSON.parse(body);
+    } catch {
+      return null;
+    }
+  }
+  return body && typeof body === "object" ? body : null;
+}
+
+function payloadMatchesBody(payload, body) {
+  const parsedBody = parseBody(body);
+  if (!parsedBody) {
+    return false;
+  }
+  // The signed payload must agree with every body field we receive (anti-tamper).
+  // We also accept the known Status/status casing used by SantimPay callbacks.
+  return Object.keys(parsedBody).every((key) => {
+    if (JSON.stringify(parsedBody[key]) === JSON.stringify(payload[key])) {
+      return true;
+    }
+    if (key === "Status" && JSON.stringify(parsedBody[key]) === JSON.stringify(payload.status)) {
+      return true;
+    }
+    if (key === "status" && JSON.stringify(parsedBody[key]) === JSON.stringify(payload.Status)) {
+      return true;
+    }
+    return false;
+  });
+}
+
+function verifyWithKey(token, publicKey) {
+  const decoded = jwt.verify(token, publicKey, { algorithms: ["ES256"] });
+  return typeof decoded === "string" ? JSON.parse(decoded) : decoded;
+}
+
 /**
  * Verifies the SantimPay webhook signed-token.
+ *
+ * Aligns with Santimpay SDK (Santimpay/src/index.js): the callback is an ES256
+ * JWT signed by SantimPay (its public key), and the signed payload must match the
+ * body and belong to this merchant. A derived-key fallback keeps existing
+ * self-signed/test environments working.
+ *
  * @param {string} token - The Signed-Token from header.
  * @param {Object} body - The webhook POST body.
  * @returns {boolean} - True if valid, false otherwise.
@@ -283,34 +357,39 @@ async function checkTransactionStatus(id) {
 function verifyWebhookToken(token, body) {
   try {
     const client = getSantimPayClient();
-    if (!client.publicKey) {
+    const candidates = [client.publicKey, client.fallbackPublicKey].filter(
+      (key, index, arr) => key && arr.indexOf(key) === index,
+    );
+    if (candidates.length === 0) {
       logger.error("Public key not available for webhook verification");
       return false;
     }
 
-    // Verify signature using the derived public key
-    const decoded = jwt.verify(token, client.publicKey, {
-      algorithms: ["ES256"],
-    });
-
-    // Ensure the payload matches the body (anti-forgery)
-    // SantimPay token payload mirrors the body fields
-    const payload = typeof decoded === "string" ? JSON.parse(decoded) : decoded;
-
-    // Check critical fields match
-    const matches =
-      payload.txnId === body.txnId &&
-      parseFloat(payload.amount) === parseFloat(body.amount) &&
-      payload.status === body.Status;
-
-    if (!matches) {
-      logger.warn("Webhook token payload does not match body", {
-        payload,
-        body,
-      });
+    let payload = null;
+    for (const key of candidates) {
+      try {
+        payload = verifyWithKey(token, key);
+        break;
+      } catch {
+        // try next candidate key
+      }
+    }
+    if (!payload) {
+      throw new Error("signature verification failed");
     }
 
-    return matches;
+    if (!payloadMatchesBody(payload, body)) {
+      logger.warn("Webhook token payload does not match body", { body });
+      return false;
+    }
+
+    const merchantId = payload.merId || payload.merchantId;
+    if (merchantId && merchantId !== client.merchantId) {
+      logger.warn("SantimPay webhook merchant mismatch", { merchantId });
+      return false;
+    }
+
+    return true;
   } catch (error) {
     logger.error("Webhook token verification failed", { error: error.message });
     return false;

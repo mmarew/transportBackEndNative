@@ -139,7 +139,7 @@ const getSignedTokenService = async ({ depositAmount, reason }) => {
     generateSignedTokenForInitiatePayment,
   } = require("../../Utils/SantimPayService");
   const client = getSantimPayClient();
-  const paymentReason = reason || `Driver Deposit - ${depositAmount} ETB`;
+  const paymentReason = reason || `Platform Deposit - ${depositAmount} ETB`;
   const token = generateSignedTokenForInitiatePayment(
     depositAmount,
     paymentReason,

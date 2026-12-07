@@ -3,6 +3,12 @@ const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 const service = require("../Services/UserDeposit");
 const { currentDate } = require("../Utils/CurrentDate");
 const { HTTP_STATUS, PAGINATION, DOMAIN } = require("../Utils/Constants");
+const { usersRoles } = require("../Utils/ListOfSeedData");
+
+const isPlatformAdmin = (user) =>
+  [usersRoles.adminRoleId, usersRoles.supperAdminRoleId].includes(
+    Number(user?.roleId),
+  );
 
 // Create
 exports.createUserDeposit = async (req, res, next) => {
@@ -33,8 +39,19 @@ exports.getUserDeposit = async (req, res, next) => {
     if (isSelf) {
       userUniqueId = req?.user?.userUniqueId;
     }
-    const ownerType =
-      query?.ownerType || (isSelf || query?.driverUniqueId ? "DRIVER" : undefined);
+
+    // Admins may read across owners; everyone else is pinned to their own
+    // DRIVER deposits. Without this, a driver could pass ownerType=COMPANY and
+    // a company id to read another company's payment history.
+    let ownerType;
+    if (isPlatformAdmin(req?.user)) {
+      ownerType =
+        query?.ownerType ||
+        (isSelf || query?.driverUniqueId ? "DRIVER" : undefined);
+    } else {
+      userUniqueId = req?.user?.userUniqueId;
+      ownerType = "DRIVER";
+    }
     const filter = {
       ...query,
       ownerType,
@@ -96,7 +113,9 @@ exports.initiateSantimPayPayment = async (req, res, next) => {
   try {
     const result = await executeInTransaction(async () => {
       const userUniqueId = req?.user?.userUniqueId;
-      const phoneNumber = req?.user?.phoneNumber;
+      // Like the company flow, allow a payment phone number in the body and
+      // fall back to the profile number.
+      const phoneNumber = req?.body?.phoneNumber || req?.user?.phoneNumber;
       const { depositAmount } = req.body;
 
       if (!depositAmount || depositAmount < DOMAIN.MIN_SANTIMPAY_DEPOSIT) {

@@ -428,7 +428,7 @@ const listOfDocuments = [
       "Official commercial registration document for the legal entity.",
   },
   {
-    isExpirationDateRequired: true,
+    isExpirationDateRequired: false,
     documentTypeName: "Tax Registration (TIN) Certificate",
     documentTypeDescription:
       "Official tax identification number certificate for the company.",

@@ -104,21 +104,43 @@ const updateUser = async (req, res, next) => {
   try {
     const user = req?.user;
     const userUniqueIdFromToken = user?.userUniqueId;
-    const roleIdFromToken = user?.roleId;
-    // self means the user is updating himself,so userUniqueId is the same as ownerUserUniqueId
-    let ownerUserUniqueId = req?.params?.ownerUserUniqueId;
-    let targetRoleId = req.body.roleId;
-    if (ownerUserUniqueId === "self") {
-      ownerUserUniqueId = userUniqueIdFromToken;
-      targetRoleId = user.roleId;
+    const roleIdFromToken = Number(user?.roleId);
+
+    // Authorisation, target resolution and the target's role are established by
+    // verifyUpdateUserAuthorization on the route
+    // (Middleware/VerifyUsersIdentity.js). The target's role is read there from
+    // UserRole — never from the request body — so the token minted below can
+    // only carry the role the database says the account has.
+    const updateTarget = req?.userUpdateTarget;
+    if (!updateTarget) {
+      throw new AppError("You can only update your own profile", AppError.FORBIDDEN);
+    }
+    const ownerUserUniqueId = updateTarget.userUniqueId;
+    const targetRoleId = updateTarget.roleId;
+
+    // Only the profile fields the validator allows are forwarded. Ownership and
+    // privilege fields (userUniqueId, roleId, statusId) are server-owned: a
+    // client-supplied value for any of them is dropped here.
+    const writableFields = [
+      "fullName",
+      "email",
+      "phoneNumber",
+      "profilePhotoTypeId",
+      "ProfilePhotoDescription",
+      "ProfilePhotoExpirationDate",
+      "attachedDocumentUniqueId",
+    ];
+    const clientFields = {};
+    for (const field of writableFields) {
+      if (req.body && req.body[field] !== undefined) {
+        clientFields[field] = req.body[field];
+      }
     }
 
-    // Determine the target roleId (used for both JWT and AttachedDocuments)
-
     const body = {
+      ...clientFields,
       roleIdFromToken,
       userUniqueIdFromToken,
-      ...req.body,
       userUniqueId: ownerUserUniqueId,
       roleId: targetRoleId
     };

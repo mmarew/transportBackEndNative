@@ -27,7 +27,12 @@ test-e2e.log
 .freebuff/desktop-v2.db-shm
 .freebuff/desktop-v2.db-wal
  
+.env.local
+.env*.bak
 .env.prod.sample
 .env.sample
 .env.dev.sample
 .env.sample
+Santimpay
+/Santimpay
+Santimpay/

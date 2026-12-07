@@ -1,6 +1,7 @@
 "use strict";
 
 const axios = require("axios");
+const jwt = require("jsonwebtoken");
 const { v4: uuidv4 } = require("uuid");
 const { pool } = require("../../Middleware/Database.config");
 const { backendURL, usersData } = require("../constants");
@@ -133,6 +134,43 @@ const testCompanyFinanceAccessControl = async () => {
   } else {
     report.skip(
       "GET company deposits as non-member driver",
+      "no driver token",
+    );
+  }
+
+  // The driver deposit endpoint must not become a side door into company
+  // payment history. Non-admins are pinned to their own DRIVER deposits, so
+  // asking for a COMPANY owner yields no company rows.
+  if (driverToken) {
+    try {
+      const res = await axios.get(backendURL + "/api/finance/userDeposit", {
+        ...authConfig(driverToken),
+        params: { ownerType: "COMPANY", userUniqueId: companyUniqueId },
+      });
+      const rows = res.data?.data || [];
+      const leaked = rows.some(
+        (row) =>
+          row.ownerType === "COMPANY" || row.userUniqueId === companyUniqueId,
+      );
+      if (!leaked) {
+        report.pass(
+          "GET /api/finance/userDeposit — driver cannot read company deposits",
+        );
+      } else {
+        report.fail(
+          "GET /api/finance/userDeposit — driver cannot read company deposits",
+          `returned ${rows.length} company-scoped row(s)`,
+        );
+      }
+    } catch (err) {
+      report.fail(
+        "GET /api/finance/userDeposit — driver cannot read company deposits",
+        errMsg(err),
+      );
+    }
+  } else {
+    report.skip(
+      "GET /api/finance/userDeposit — driver cannot read company deposits",
       "no driver token",
     );
   }
@@ -626,12 +664,158 @@ const testCompanyOperationGate = async () => {
   }
 };
 
+const santimPayConfigured = [
+  process.env.SANTIMPAY_MERCHANT_ID,
+  process.env.SANTIMPAY_PRIVATE_KEY,
+  process.env.SANTIMPAY_BASE_URL,
+].every(Boolean);
+
+// SantimPay signs every field of the callback body with its key.
+const signSantimPayWebhookPayload = (body) =>
+  jwt.sign(
+    JSON.stringify(body),
+    String(process.env.SANTIMPAY_PRIVATE_KEY || "")
+      .replace(/[`"]/g, "")
+      .trim(),
+    { algorithm: "ES256" },
+  );
+
+// ── SantimPay deposit settlement for a company ────────────────────────────────
+// The driver webhook test runs before the company flow, so the company-side
+// settlement is exercised here, where a company and its wallet exist.
+const testCompanySantimPayWebhook = async () => {
+  const label = "SantimPay webhook — company deposit credits the COMPANY wallet";
+  const { companyUniqueId } = companyContext();
+  if (!companyUniqueId) {
+    return report.skip(label, "no company created by runCompanyFlow");
+  }
+  if (!santimPayConfigured) {
+    return report.skip(
+      label,
+      "SantimPay gateway not configured (SANTIMPAY_MERCHANT_ID/PRIVATE_KEY/BASE_URL missing)",
+    );
+  }
+
+  let companyAdminId =
+    usersData?.companyAdmin?.accountData?.userData?.userUniqueId;
+  if (!companyAdminId && usersData?.companyAdmin?.phoneNumber) {
+    const [[row]] = await pool.query(
+      "SELECT userUniqueId FROM Users WHERE phoneNumber = ? LIMIT 1",
+      [usersData.companyAdmin.phoneNumber],
+    );
+    companyAdminId = row?.userUniqueId;
+  }
+  if (!companyAdminId) {
+    return report.skip(label, "no company admin user");
+  }
+
+  let depositSourceUniqueId = null;
+  const [sourceRows] = await pool.query(
+    `SELECT depositSourceUniqueId FROM DepositSource WHERE sourceKey = 'santimpay' LIMIT 1`,
+  );
+  depositSourceUniqueId = sourceRows[0]?.depositSourceUniqueId;
+  if (!depositSourceUniqueId) {
+    depositSourceUniqueId = uuidv4();
+    await pool.query(
+      `INSERT INTO DepositSource
+         (depositSourceUniqueId, sourceKey, sourceLabel, depositSourceCreatedBy)
+       VALUES (?, 'santimpay', 'SantimPay Automatic Payment', ?)`,
+      [depositSourceUniqueId, companyAdminId],
+    );
+  }
+
+  const userDepositUniqueId = uuidv4();
+  const depositAmount = 12.75;
+  try {
+    await pool.query(
+      `INSERT INTO UserDeposit
+         (userDepositUniqueId, userUniqueId, ownerType, depositAmount,
+          depositSourceUniqueId, depositURL, depositStatus, depositTime,
+          userDepositCreatedBy)
+       VALUES (?, ?, 'COMPANY', ?, ?, ?, 'PENDING', NOW(), ?)`,
+      [
+        userDepositUniqueId,
+        companyUniqueId,
+        depositAmount,
+        depositSourceUniqueId,
+        `https://checkout.e2e.local/${userDepositUniqueId}`,
+        companyAdminId,
+      ],
+    );
+
+    const [[before]] = await pool.query(
+      `SELECT netBalance FROM UserBalance
+       WHERE ownerType = 'COMPANY' AND userUniqueId = ?
+       ORDER BY userBalanceId DESC LIMIT 1`,
+      [companyUniqueId],
+    );
+    const balanceBefore = Number(before?.netBalance || 0);
+    const txnId = `E2E-CO-TXN-${uuidv4()}`;
+    const body = {
+      txnId,
+      thirdPartyId: userDepositUniqueId,
+      Status: "COMPLETED",
+      amount: depositAmount,
+      paymentVia: "telebirr",
+      message: "e2e company success",
+    };
+    const res = await axios.post(
+      backendURL + "/api/finance/userDeposit/santimPay/webhook",
+      body,
+      { headers: { "Signed-Token": signSantimPayWebhookPayload(body) } },
+    );
+
+    const [[depositRow]] = await pool.query(
+      `SELECT depositStatus, externalTransactionId,
+              (SELECT netBalance FROM UserBalance
+                WHERE ownerType = 'COMPANY' AND userUniqueId = ?
+                ORDER BY userBalanceId DESC LIMIT 1) AS netBalance
+         FROM UserDeposit WHERE userDepositUniqueId = ?`,
+      [companyUniqueId, userDepositUniqueId],
+    );
+    const balanceAfter = Number(depositRow?.netBalance || 0);
+    const ok =
+      res.status === 200 &&
+      depositRow?.depositStatus === "COMPLETED" &&
+      depositRow?.externalTransactionId === txnId &&
+      Math.round(balanceAfter * 100) ===
+        Math.round((balanceBefore + depositAmount) * 100);
+    if (ok) {
+      report.pass(label);
+    } else {
+      report.fail(
+        label,
+        `status=${depositRow?.depositStatus} txn=${depositRow?.externalTransactionId} balance=${balanceAfter}`,
+      );
+    }
+  } catch (err) {
+    report.fail(label, errMsg(err));
+  } finally {
+    try {
+      await pool.query(
+        `DELETE FROM UserBalance
+         WHERE ownerType = 'COMPANY' AND userUniqueId = ?
+           AND transactionType = 'Deposit' AND transactionUniqueId = ?`,
+        [companyUniqueId, userDepositUniqueId],
+      );
+      await pool.query(
+        `DELETE FROM UserDeposit WHERE userDepositUniqueId = ?`,
+        [userDepositUniqueId],
+      );
+    } catch (cleanupError) {
+      report.fail(`${label} — fixture cleanup`, errMsg(cleanupError));
+    }
+  }
+};
+
 const runCompanyFinanceTests = async () => {
   console.log("\n── Finance: Company payments (unified owner) ──");
   await testCompanyFinanceAccessControl();
   await testCompanyDepositLifecycle();
   await testCompanySubscriptionLifecycle();
   await testCompanyOperationGate();
+  // Runs last so its temporary credit cannot skew the wallet assertions above.
+  await testCompanySantimPayWebhook();
 };
 
 module.exports = {
@@ -640,4 +824,5 @@ module.exports = {
   testCompanyDepositLifecycle,
   testCompanySubscriptionLifecycle,
   testCompanyOperationGate,
+  testCompanySantimPayWebhook,
 };

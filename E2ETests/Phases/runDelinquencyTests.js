@@ -1,4 +1,4 @@
-const { testDelinquencyWorkflow } = require("../Delinquency/Delinquency");
+const { testDelinquencyWorkflow, testDelinquencyAuthorization } = require("../Delinquency/Delinquency");
 const {
   testDelinquencyResponseWorkflow,
 } = require("../Delinquency/DelinquencyResponse");
@@ -12,6 +12,7 @@ const runDelinquencyTests = async () => {
   console.log("   ⚠️  DELINQUENCY LIFECYCLE TESTS");
   console.log("=======================================================\n");
 
+  await testDelinquencyAuthorization();
   await testDelinquencyWorkflow({ user: usersData.admin });
   await testDelinquencyResponseWorkflow({ user: usersData.driver });
   await testAdminDecisionWorkflow({ user: usersData.admin });

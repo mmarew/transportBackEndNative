@@ -7,6 +7,7 @@ const {
 } = require("../Middleware/VerifyToken");
 const {
   verifyIfOperationIsAllowedByUserDriver,
+  verifyUpdateUserAuthorization,
 } = require("../Middleware/VerifyUsersIdentity");
 const { USER_ENDPOINTS } = require("./EndPoints/user.endpoints");
 const upload = require("../Config/MulterConfig");
@@ -27,8 +28,9 @@ router.put(
   USER_ENDPOINTS.UPDATE_USER,
   verifyTokenOfAxios,
   verifyIfOperationIsAllowedByUserDriver,
-  upload.any(),
   validator(ownerUserIdParams, "params"),
+  verifyUpdateUserAuthorization,
+  upload.any(),
   validator(updateUser), // Body validation (note: might conflict with multipart/form-data if not handled carefully, typically Joi runs on req.body which multer populates)
   controller.updateUser,
 );

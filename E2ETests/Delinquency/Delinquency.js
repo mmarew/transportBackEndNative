@@ -3,9 +3,85 @@
 const axios = require("axios");
 const { backendURL, usersData, listOfDelinquencyTypes } = require("../constants");
 const { getActiveDelinquencyType } = require("../Utils");
+const { report } = require("../Reporter");
 const delinquencies = { data: null };
 
 const url = "/api/admin/userDelinquency/";
+
+// Regression for INSA "Broken Function-Level Authorization — Single-Role
+// Shipper Reads Full User-Delinquency List" (CWE-862). Every route on the
+// /api/admin/userDelinquency router must reject a roleId 1 (shipper) token.
+// The router-level guard also means a future route cannot be mounted
+// unprotected, so this probes the whole group, not just the list.
+const testDelinquencyAuthorization = async () => {
+  const label = "AUTHZ /api/admin/userDelinquency";
+  const shipperToken = usersData?.shipper?.token;
+  const adminToken = usersData?.admin?.token;
+  const companyAdminToken = usersData?.companyAdmin?.token;
+
+  if (!shipperToken || !adminToken) {
+    return report.skip(label, "shipper/admin token missing");
+  }
+
+  const probe = (method, path, token, data) =>
+    axios.request({
+      method,
+      url: backendURL + path,
+      headers: { Authorization: "Bearer " + token },
+      data,
+      validateStatus: () => true,
+    });
+
+  const deniedRoutes = [
+    ["GET list", "get", url],
+    ["POST create", "post", url, {}],
+    ["PUT update", "put", url + "not-a-real-id", {}],
+    ["DELETE", "delete", url + "not-a-real-id"],
+    [
+      "GET check-automatic-ban",
+      "get",
+      url + "check-automatic-ban/not-a-real-id/2",
+    ],
+  ];
+
+  const leaked = [];
+  for (const [name, method, path, data] of deniedRoutes) {
+    const res = await probe(method, path, shipperToken, data);
+    if (res.status !== 401 && res.status !== 403) {
+      leaked.push(`${name}=${res.status}`);
+    }
+  }
+  if (leaked.length === 0) {
+    report.pass(`${label} — shipper (roleId 1) blocked on all ${deniedRoutes.length} routes`);
+  } else {
+    report.fail(label, `shipper not blocked: ${leaked.join(", ")}`);
+  }
+
+  const adminRes = await probe("get", url, adminToken);
+  if (adminRes.status === 200) {
+    report.pass(`${label} — admin (roleId 3) still allowed`);
+  } else {
+    report.fail(`${label} — admin (roleId 3) unexpectedly got ${adminRes.status}`);
+  }
+
+  if (companyAdminToken) {
+    const companyRes = await probe("get", url, companyAdminToken);
+    if (companyRes.status === 401 || companyRes.status === 403) {
+      report.pass(
+        `${label} — company admin (roleId 7) blocked (platform-wide data)`,
+      );
+    } else {
+      report.fail(
+        `${label} — company admin (roleId 7) unexpectedly got ${companyRes.status}`,
+      );
+    }
+  } else {
+    report.skip(
+      `${label} — company admin (roleId 7) blocked (platform-wide data)`,
+      "no company admin token",
+    );
+  }
+};
 
 const testGetDelinquency = async ({ user = usersData.admin } = {}) => {
   try {
@@ -117,6 +193,7 @@ const testDelinquencyWorkflow = async ({ user = usersData.admin } = {}) => {
 
 module.exports = {
   testDelinquencyWorkflow,
+  testDelinquencyAuthorization,
   testGetDelinquency,
   testCreateDelinquency,
   testUpdateDelinquency,

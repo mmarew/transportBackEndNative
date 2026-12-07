@@ -53,7 +53,9 @@ exports.initiateSantimPay = Joi.object({
   // SantimPay rejects amounts below 5 ETB at the gateway, so validate here to
   // return a 400 instead of letting the upstream rejection become a 500.
   depositAmount: Joi.number().min(DOMAIN.MIN_SANTIMPAY_DEPOSIT).required(),
-});
+  // Optional override; falls back to the authenticated user's phone number.
+  phoneNumber: Joi.string().trim().max(20).optional().allow(""),
+}).unknown(true);
 
 exports.getSignedToken = Joi.object({
   depositAmount: Joi.number().min(1).required(),

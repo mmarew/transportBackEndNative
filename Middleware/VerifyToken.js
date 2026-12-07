@@ -248,6 +248,48 @@ const verifyIfUserIsAdminOrSupperAdmin = async (req, res, next) => {
   }
 };
 
+/**
+ * Middleware: allow platform admin (3), platform super admin (6) or company
+ * admin (7).
+ *
+ * Same contract as the other `verifyIf*` guards in this file: an absent token
+ * passes through so the route can decide what to do about anonymous callers,
+ * a present-but-forbidden role gets 403 (not 401, so clients do not treat a
+ * permission denial as an expired session), and a malformed/expired token gets
+ * 401.
+ *
+ * @param {import('express').Request} req - Express request.
+ * @param {import('express').Response} res - Express response.
+ * @param {import('express').NextFunction} next - Express next.
+ */
+const verifyIfUserIsAdminOrSupperAdminOrCompanyAdmin = async (req, res, next) => {
+  const token = getTokenFromRequest(req);
+  if (!token) {
+    return next();
+  }
+
+  try {
+    const decoded = jwt.verify(token, secretKey);
+    const data = decoded?.data;
+    const roleId = data?.roleId;
+    if (
+      roleId !== usersRoles.adminRoleId &&
+      roleId !== usersRoles.supperAdminRoleId &&
+      roleId !== usersRoles.companyAdminRoleId
+    ) {
+      return next(new AppError("You are not allowed to do this action", AppError.FORBIDDEN));
+    }
+    next();
+  } catch {
+    next(
+      new AppError(
+        "Sorry, unexpected error happened, you are not allowed to do this action",
+        AppError.UNAUTHORIZED,
+      ),
+    );
+  }
+};
+
 const verifyIfUserIsAdminSuperAdminOrCompanyAdmin = async (req, res, next) => {
   const token = getTokenFromRequest(req);
   if (!token) {
@@ -454,6 +496,7 @@ module.exports = {
   verifyTokenOfWS,
   verifyIfUserIsSupperAdmin,
   verifyIfUserIsAdminOrSupperAdmin,
+  verifyIfUserIsAdminOrSupperAdminOrCompanyAdmin,
   verifyIfUserIsAdminSuperAdminOrCompanyAdmin,
   verifyIfUserIsAdminSuperAdminCompanyAdminOrDispatcher,
   verifyIfUserIsQueueOrgAdmin,

@@ -517,13 +517,12 @@ const testInitiateSantimPay = async () => {
   }
 };
 
+// SantimPay signs every field of the callback body (see Santimpay/ SDK and
+// README). Signing the whole body here exercises the same contract instead of
+// a reduced three-field token.
 const signSantimPayWebhookPayload = (body) =>
   jwt.sign(
-    JSON.stringify({
-      txnId: body.txnId,
-      amount: body.amount,
-      status: body.Status,
-    }),
+    JSON.stringify(body),
     String(process.env.SANTIMPAY_PRIVATE_KEY || "")
       .replace(/[`"]/g, "")
       .trim(),
@@ -595,7 +594,11 @@ const testSantimPayWebhook = async () => {
       );
     }
 
-    const insertDeposit = async (amount, depositStatus = "PENDING") => {
+    const insertDeposit = async (
+      amount,
+      depositStatus = "PENDING",
+      owner = { ownerType: "DRIVER", userUniqueId: driverId, createdBy: driverId },
+    ) => {
       const userDepositUniqueId = uuidv4();
       const checkoutUrl = `https://checkout.e2e.local/${userDepositUniqueId}`;
       await pool.query(
@@ -603,27 +606,31 @@ const testSantimPayWebhook = async () => {
            (userDepositUniqueId, userUniqueId, ownerType, depositAmount,
             depositSourceUniqueId, depositURL, depositStatus, depositTime,
             userDepositCreatedBy)
-         VALUES (?, ?, 'DRIVER', ?, ?, ?, ?, NOW(), ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), ?)`,
         [
           userDepositUniqueId,
-          driverId,
+          owner.userUniqueId,
+          owner.ownerType,
           amount,
           depositSourceUniqueId,
           checkoutUrl,
           depositStatus,
-          driverId,
+          owner.createdBy,
         ],
       );
       createdDepositIds.push(userDepositUniqueId);
       return { userDepositUniqueId, checkoutUrl };
     };
 
-    const lastBalance = async () => {
+    const lastBalance = async (
+      ownerType = "DRIVER",
+      userUniqueId = driverId,
+    ) => {
       const [rows] = await pool.query(
         `SELECT netBalance FROM UserBalance
-         WHERE ownerType = 'DRIVER' AND userUniqueId = ?
+         WHERE ownerType = ? AND userUniqueId = ?
          ORDER BY userBalanceId DESC LIMIT 1`,
-        [driverId],
+        [ownerType, userUniqueId],
       );
       return Number(rows[0]?.netBalance || 0);
     };
@@ -756,6 +763,7 @@ const testSantimPayWebhook = async () => {
         `status=${manualRow.depositStatus} txn=${manualRow.externalTransactionId}`,
       );
     }
+
   } catch (err) {
     report.fail("POST /api/finance/userDeposit/santimPay/webhook", errMsg(err));
   } finally {
