@@ -99,7 +99,8 @@ const getSubscriptionPlans = async (filters = {}) => {
   }
 
   if (audience) {
-    whereConditions.push("audience = ?");
+    // A plan declared for BOTH audiences is available to either one.
+    whereConditions.push("(audience = ? OR audience = 'BOTH')");
     queryParams.push(audience);
   }
 

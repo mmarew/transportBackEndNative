@@ -62,6 +62,7 @@ const {
   testUpdateUserSubscription,
   testDeleteUserSubscription,
   testFreeSubscriptionPostponesPaidPlans,
+  testAudienceFilterIncludesBoth,
 } = require("./Subscriptions");
 
 const {
@@ -183,6 +184,7 @@ module.exports = {
   testUpdateUserSubscription,
   testDeleteUserSubscription,
   testFreeSubscriptionPostponesPaidPlans,
+  testAudienceFilterIncludesBoth,
   testCreateUserBalance,
   testGetUserBalance,
   runUserBalanceTests,

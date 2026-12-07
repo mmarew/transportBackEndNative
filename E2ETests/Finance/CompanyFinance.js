@@ -486,11 +486,152 @@ const testCompanySubscriptionLifecycle = async () => {
   }
 };
 
+// ── Operation gate: only an active subscription unlocks bidding ───────────────
+// A funded wallet is NOT enough. This test works in both modes:
+//   FREE_GIFTS_ENABLED=true  → the approval trial is active, so bidding passes
+//                              the gate; expiring the trial must then block it.
+//   FREE_GIFTS_ENABLED=false → there is no trial, so bidding is already blocked.
+const testCompanyOperationGate = async () => {
+  const { token, companyUniqueId } = companyContext();
+  const label = "Company operation gate (subscription)";
+  if (!token || !companyUniqueId) {
+    return report.skip(label, "no company token/companyUniqueId");
+  }
+
+  const bidPayload = {
+    shipperRequestBatchUniqueId: uuidv4(),
+    companyUniqueId,
+    proposedCostPerVehicle: 100,
+  };
+
+  // Snapshot every live subscription so the test can restore it afterwards.
+  const [liveSubscriptions] = await pool.query(
+    `SELECT userSubscriptionUniqueId, startDate, endDate
+       FROM UserSubscription
+      WHERE ownerType = 'COMPANY' AND userUniqueId = ?
+        AND userSubscriptionDeletedAt IS NULL`,
+    [companyUniqueId],
+  );
+  const [[activeSubscription]] = await pool.query(
+    `SELECT userSubscriptionUniqueId
+       FROM UserSubscription
+      WHERE ownerType = 'COMPANY' AND userUniqueId = ?
+        AND userSubscriptionDeletedAt IS NULL
+        AND CURDATE() BETWEEN DATE(startDate) AND DATE(endDate)
+      LIMIT 1`,
+    [companyUniqueId],
+  );
+
+  const submitBid = () =>
+    axios.post(backendURL + "/api/company/bids", bidPayload, authConfig(token));
+
+  try {
+    if (!activeSubscription) {
+      // No trial (free gifts disabled): the gate must reject the bid outright.
+      try {
+        await submitBid();
+        report.fail(
+          `${label} — no active subscription blocks bidding`,
+          "expected 403, request succeeded",
+        );
+      } catch (err) {
+        if (statusOf(err) === 403) {
+          report.guard(
+            `${label} — no active subscription blocks bidding`,
+            statusOf(err),
+          );
+        } else {
+          report.fail(
+            `${label} — no active subscription blocks bidding`,
+            `expected 403, got ${statusOf(err)} (${errMsg(err)})`,
+          );
+        }
+      }
+      return;
+    }
+
+    // Active trial/plan: the gate lets the request through. The fake batch id
+    // then 404s downstream — what matters is that it is not a 403.
+    try {
+      await submitBid();
+      report.pass(`${label} — active subscription allows bidding`);
+    } catch (err) {
+      if (statusOf(err) === 403) {
+        report.fail(
+          `${label} — active subscription allows bidding`,
+          `403 ${errMsg(err)}`,
+        );
+      } else {
+        report.pass(
+          `${label} — active subscription allows bidding (downstream ${statusOf(err)})`,
+        );
+      }
+    }
+
+    // Expire every live subscription: the same request must now be blocked.
+    await pool.query(
+      `UPDATE UserSubscription
+          SET startDate = DATE_SUB(NOW(), INTERVAL 60 DAY),
+              endDate   = DATE_SUB(NOW(), INTERVAL 30 DAY)
+        WHERE ownerType = 'COMPANY' AND userUniqueId = ?
+          AND userSubscriptionDeletedAt IS NULL`,
+      [companyUniqueId],
+    );
+
+    try {
+      await submitBid();
+      report.fail(
+        `${label} — expired subscription blocks bidding`,
+        "expected 403, request succeeded",
+      );
+    } catch (err) {
+      if (statusOf(err) === 403) {
+        report.guard(
+          `${label} — expired subscription blocks bidding`,
+          statusOf(err),
+        );
+      } else {
+        report.fail(
+          `${label} — expired subscription blocks bidding`,
+          `expected 403, got ${statusOf(err)} (${errMsg(err)})`,
+        );
+      }
+    }
+  } finally {
+    for (const subscription of liveSubscriptions) {
+      try {
+        await pool.query(
+          `UPDATE UserSubscription
+              SET startDate = ?, endDate = ?
+            WHERE userSubscriptionUniqueId = ?`,
+          [
+            subscription.startDate,
+            subscription.endDate,
+            subscription.userSubscriptionUniqueId,
+          ],
+        );
+      } catch {
+        /* restore is best-effort */
+      }
+    }
+    // The blocked attempt persisted an inactive status; re-sync now that the
+    // subscription dates are back so later phases see the company as active.
+    try {
+      const { syncCompanyStatus } = require("../../Services/CompanyStatus.service");
+      const actor = await getAdminUserId();
+      if (actor) await syncCompanyStatus(companyUniqueId, actor);
+    } catch {
+      /* status re-sync is best-effort */
+    }
+  }
+};
+
 const runCompanyFinanceTests = async () => {
   console.log("\n── Finance: Company payments (unified owner) ──");
   await testCompanyFinanceAccessControl();
   await testCompanyDepositLifecycle();
   await testCompanySubscriptionLifecycle();
+  await testCompanyOperationGate();
 };
 
 module.exports = {
@@ -498,4 +639,5 @@ module.exports = {
   testCompanyFinanceAccessControl,
   testCompanyDepositLifecycle,
   testCompanySubscriptionLifecycle,
+  testCompanyOperationGate,
 };

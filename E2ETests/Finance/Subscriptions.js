@@ -159,7 +159,14 @@ const testCreateUserSubscription = async () => {
   try {
     const pricing = await axios.get(backendURL + "/api/finance/subscriptionPlanPricing", authConfig(usersData?.admin?.token || token));
     const list = pricing?.data?.data || [];
-    const paid = list.find((p) => p.isFree === 0 || p.isFree === false || p.isFree === "0");
+    // Plans are listed newest-first, and the seed now also contains COMPANY
+    // plans. A driver can only buy DRIVER/BOTH plans, so pick one of those
+    // instead of whichever paid pricing happens to be first.
+    const paid = list.find(
+      (p) =>
+        (p.isFree === 0 || p.isFree === false || p.isFree === "0") &&
+        p.audience !== "COMPANY",
+    );
     pricingId = paid?.subscriptionPlanPricingUniqueId || null;
     if (!pricingId) pricingId = firstIdFromList(pricing, "subscriptionPlanPricingUniqueId");
   } catch { /* ignore */ }
@@ -185,6 +192,60 @@ const testCreateUserSubscription = async () => {
     )
       return report.skip("POST /api/finance/userSubscription/:driverUniqueId", `endpoint reachable — data precondition not met (${msg.slice(0, 80)})`);
     report.fail("POST /api/finance/userSubscription", msg);
+  }
+};
+
+// ── Audience filter: a BOTH plan is available to companies and drivers ───────
+const testAudienceFilterIncludesBoth = async () => {
+  const label =
+    "GET /api/finance/subscriptionPlan?audience=… includes BOTH plans";
+  console.log(`\n── ${label} ──`);
+  const token = usersData?.admin?.token;
+  if (!token) return report.skip(label, "no admin token");
+
+  const planUniqueId = uuidv4();
+  const planName = `E2E Both Audience ${Date.now()}`;
+  try {
+    const [[adminUser]] = await pool.query(
+      "SELECT userUniqueId FROM Users WHERE userDeletedAt IS NULL LIMIT 1",
+    );
+    if (!adminUser) return report.skip(label, "no user row for FK");
+
+    await pool.query(
+      `INSERT INTO SubscriptionPlan
+         (subscriptionPlanUniqueId, planName, description, isFree, audience,
+          durationInDays, subscriptionPlanCreatedBy)
+       VALUES (?, ?, 'E2E both-audience plan', FALSE, 'BOTH', 30, ?)`,
+      [planUniqueId, planName, adminUser.userUniqueId],
+    );
+
+    for (const audience of ["COMPANY", "DRIVER"]) {
+      const res = await axios.get(
+        `${backendURL}${SP_URL}?audience=${audience}&planName=${encodeURIComponent(planName)}&limit=50`,
+        authConfig(token),
+      );
+      const rows = res?.data?.data || [];
+      const found = rows.some(
+        (row) => row.subscriptionPlanUniqueId === planUniqueId,
+      );
+      if (found) report.pass(`${label} — audience=${audience}`);
+      else
+        report.fail(
+          `${label} — audience=${audience}`,
+          "BOTH plan not returned",
+        );
+    }
+  } catch (err) {
+    report.fail(label, errMsg(err));
+  } finally {
+    try {
+      await pool.query(
+        "DELETE FROM SubscriptionPlan WHERE subscriptionPlanUniqueId = ?",
+        [planUniqueId],
+      );
+    } catch {
+      /* cleanup is best-effort */
+    }
   }
 };
 
@@ -417,5 +478,5 @@ module.exports = {
   testSubscriptionPlanWorkflow, testGetSubscriptionPlans, testCreateSubscriptionPlan, testUpdateSubscriptionPlan, testDeleteSubscriptionPlan,
   testSubscriptionPlanPricingWorkflow, testGetSubscriptionPlanPricings, testCreateSubscriptionPlanPricing, testUpdateSubscriptionPlanPricing, testDeleteSubscriptionPlanPricing,
   testCreateUserSubscription, testGetUserSubscriptions, testUpdateUserSubscription, testDeleteUserSubscription,
-  testFreeSubscriptionPostponesPaidPlans,
+  testFreeSubscriptionPostponesPaidPlans, testAudienceFilterIncludesBoth,
 };

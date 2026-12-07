@@ -12,6 +12,18 @@ const {
   getUnassignedFreePlans,
 } = require("./UserSubscription/read.service");
 
+// Free gifts can be switched off (e.g. to test a company that has to pay
+// before it can operate). Enabled unless explicitly disabled.
+const isFreeGiftsEnabled = () => {
+  const raw = process.env.FREE_GIFTS_ENABLED;
+  if (raw === undefined || raw === null || String(raw).trim() === "") {
+    return true;
+  }
+  return !["false", "0", "no", "off"].includes(
+    String(raw).trim().toLowerCase(),
+  );
+};
+
 /**
  * Grant a free trial to a company at approval time.
  * Skips silently if the company already has an active subscription.
@@ -23,6 +35,17 @@ const {
 async function grantCompanyTrialAtApproval(companyUniqueId, approvedByUserId) {
   if (!approvedByUserId) {
     throw new AppError("Approving user is required to grant a company trial", AppError.BAD_REQUEST);
+  }
+
+  if (!isFreeGiftsEnabled()) {
+    logger.info("Free gifts disabled — skipping company trial grant", {
+      companyUniqueId,
+    });
+    return {
+      granted: false,
+      subscription: null,
+      reason: "freeGiftsDisabled",
+    };
   }
 
   return executeInTransaction(async (conn) => {
@@ -341,9 +364,11 @@ async function resolveCompanyAccessStatus(companyUniqueId) {
   if (netBalance > 0) {
     return {
       status: "active_balance",
-      canOperate: true,
+      // A positive wallet is only used to buy a plan; it must not unlock
+      // operational actions (bid / assign). Only an active subscription does.
+      canOperate: false,
       canManageAccount: true,
-      reason: "Positive balance",
+      reason: "Positive balance — purchase a subscription to operate",
       subscription: null,
       gracePeriod: null,
       balance: netBalance,
@@ -567,4 +592,5 @@ module.exports = {
   resolveCompanyAccessStatus,
   assertCompanyCanOperate,
   companyFinanceMiddleware,
+  isFreeGiftsEnabled,
 };

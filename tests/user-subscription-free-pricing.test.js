@@ -27,6 +27,16 @@ jest.mock("../Utils/DatabaseTransaction", () => ({
 jest.mock("../Services/History/History.service", () => ({
   insertHistoryRecord: jest.fn(),
 }));
+// create.service now resolves + asserts the payment owner before inserting.
+// The in-memory executor mock has no Users/TransportCompany rows, so stub the
+// owner lookup: the tests below are about free-plan eligibility, not ownership.
+jest.mock("../Services/PaymentOwner.service", () => ({
+  resolvePaymentOwner: ({ driverUniqueId, ownerType, userUniqueId }) =>
+    ownerType
+      ? { ownerType, userUniqueId }
+      : { ownerType: "DRIVER", userUniqueId: driverUniqueId || userUniqueId },
+  assertOwnerExists: jest.fn().mockResolvedValue(true),
+}));
 jest.mock("../Utils/CurrentDate", () => ({
   currentDate: () => "2026-12-05",
 }));
@@ -74,7 +84,7 @@ describe("free subscription pricing eligibility", () => {
     mockExecutor.query.mockImplementation(async (sql, params = []) => {
       if (sql.includes("SELECT ds.userSubscriptionUniqueId")) {
         return [
-          params[1] === previouslyUsedPricingId
+          params.includes(previouslyUsedPricingId)
             ? [{ userSubscriptionUniqueId: "previous-free-subscription" }]
             : [],
         ];

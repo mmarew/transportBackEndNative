@@ -4,6 +4,9 @@ const { v4: uuidv4 } = require("uuid");
 const { currentDate } = require("../../Utils/CurrentDate");
 const AppError = require("../../Utils/AppError");
 const { db } = require("../CompanyHelper.service");
+const {
+  assertCompanyCanOperate,
+} = require("../CompanySubscription.service");
 const { journeyStatusMap } = require("../../Utils/ListOfSeedData");
 const { assertDriverNotDoubleBooked } = require("../DriverQueue/helpers");
 const { getShipperRequestByUniqueId } = require("../ShipperRequest");
@@ -73,6 +76,9 @@ exports.replaceAssignment = async (data) => {
 
   // 2. Cross-company fence (platform admins pass through inside assertCompanyAccess).
   await assertRecallAccess(user, previous);
+
+  // Operational gate: replacing a driver is a dispatch action on the company.
+  await assertCompanyCanOperate(previous.companyUniqueId);
 
   // 3. A finished assignment cannot be replaced unless driver cancelled/rejected it.
   //    Allow reassigning to the same driver/vehicle (e.g. driver cancelled wrongly).

@@ -82,4 +82,51 @@ describe("grantCompanyTrialAtApproval", () => {
     });
     expect(mockGetUnassignedFreePlans).not.toHaveBeenCalled();
   });
+
+  test("skips the trial when free gifts are disabled", async () => {
+    const previous = process.env.FREE_GIFTS_ENABLED;
+    process.env.FREE_GIFTS_ENABLED = "false";
+    try {
+      await expect(
+        grantCompanyTrialAtApproval("company-uuid", "admin-uuid"),
+      ).resolves.toMatchObject({
+        granted: false,
+        reason: "freeGiftsDisabled",
+      });
+      expect(mockExecuteInTransaction).not.toHaveBeenCalled();
+      expect(mockGetUnassignedFreePlans).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.FREE_GIFTS_ENABLED;
+      else process.env.FREE_GIFTS_ENABLED = previous;
+    }
+  });
+
+  test.each(["1", "true", "on", ""])(
+    "keeps free gifts enabled for FREE_GIFTS_ENABLED=%p",
+    async (value) => {
+      const previous = process.env.FREE_GIFTS_ENABLED;
+      process.env.FREE_GIFTS_ENABLED = value;
+      try {
+        mockConnection.query
+          .mockResolvedValueOnce([[{ approvalStatus: "approved" }], []])
+          .mockResolvedValueOnce([[], []])
+          .mockResolvedValueOnce([{ affectedRows: 1 }, []]);
+        mockGetUnassignedFreePlans.mockResolvedValue({
+          data: [
+            {
+              subscriptionPlanPricingUniqueId: "company-free-pricing",
+              durationInDays: 30,
+            },
+          ],
+        });
+
+        await expect(
+          grantCompanyTrialAtApproval("company-uuid", "admin-uuid"),
+        ).resolves.toMatchObject({ granted: true });
+      } finally {
+        if (previous === undefined) delete process.env.FREE_GIFTS_ENABLED;
+        else process.env.FREE_GIFTS_ENABLED = previous;
+      }
+    },
+  );
 });

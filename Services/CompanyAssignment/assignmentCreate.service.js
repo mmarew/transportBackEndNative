@@ -4,6 +4,9 @@ const { v4: uuidv4 } = require("uuid");
 const { currentDate } = require("../../Utils/CurrentDate");
 const AppError = require("../../Utils/AppError");
 const { db, assertCompanyAccess } = require("../CompanyHelper.service");
+const {
+  assertCompanyCanOperate,
+} = require("../CompanySubscription.service");
 const { getData } = require("../../CRUD/Read/ReadData");
 const { journeyStatusMap, usersRoles } = require("../../Utils/ListOfSeedData");
 const {
@@ -69,6 +72,10 @@ exports.createAssignment = async (data) => {
   // onto another company's job — the "job is bound to its own company" promise
   // only holds if assignment enforces membership too.
   await assertCompanyAccess(data.user || { userUniqueId: createdByUserUniqueId }, bid.companyUniqueId);
+
+  // Operational gate: the company must have an active subscription (an
+  // approved free trial counts). A funded wallet alone is not enough.
+  await assertCompanyCanOperate(bid.companyUniqueId);
 
   // ── Fleet gate ───────────────────────────────────────────────────────
   // The truck must belong to this company's fleet AND still be `active`.
@@ -262,6 +269,9 @@ exports.createBulkAssignments = async (data) => {
     data.user || { userUniqueId: createdByUserUniqueId },
     bid.companyUniqueId,
   );
+
+  // Operational gate: same rule as the single-assignment path.
+  await assertCompanyCanOperate(bid.companyUniqueId);
 
   // 2. Optimized: Cache status IDs for the loop
   // const acceptedStatusId = journeyStatusMap.acceptedByDriver;

@@ -6,6 +6,7 @@ const logger = require("../Utils/logger");
 const { pool } = require("../Middleware/Database.config");
 const { transactionStorage } = require("../Utils/TransactionContext");
 const { recordStatusChange } = require("../Utils/CompanyProfileHistory");
+const { syncCompanyStatus } = require("./CompanyStatus.service");
 const { TIME } = require("../Utils/Constants");
 const { pickSortColumn, pickSortOrder } = require("../Utils/SafeSort");
 
@@ -110,6 +111,9 @@ const checkAndApplyAutomaticCompanyBan = async ({
     reason: banReason,
     referenceUniqueId: companyBanUniqueId,
   });
+
+  // Keep the persisted current status in step with the ban immediately.
+  await syncCompanyStatus(companyUniqueId, bannedBy);
 
   logger.info("Company auto-banned", {
     companyUniqueId,
@@ -352,6 +356,9 @@ const banCompany = async ({
     referenceUniqueId: companyBanUniqueId,
   });
 
+  // Keep the persisted current status in step with the ban immediately.
+  await syncCompanyStatus(companyUniqueId, bannedBy);
+
   return {
     message: "Company banned successfully",
     data: null,
@@ -388,6 +395,9 @@ const unbanCompany = async ({ companyBanUniqueId, unbannedBy }) => {
     reason: "Ban lifted by admin",
     referenceUniqueId: companyBanUniqueId,
   });
+
+  // Restore the persisted status immediately after the ban is lifted.
+  await syncCompanyStatus(ban.companyUniqueId, unbannedBy);
 
   return { message: "Company unbanned successfully", data: null };
 };

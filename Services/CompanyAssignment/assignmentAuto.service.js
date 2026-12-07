@@ -4,6 +4,9 @@ const { v4: uuidv4 } = require("uuid");
 const { currentDate } = require("../../Utils/CurrentDate");
 const AppError = require("../../Utils/AppError");
 const { db, assertCompanyAccess } = require("../CompanyHelper.service");
+const {
+  assertCompanyCanOperate,
+} = require("../CompanySubscription.service");
 const { getData } = require("../../CRUD/Read/ReadData");
 const {
   journeyStatusMap,
@@ -71,6 +74,10 @@ exports.autoAssignBatch = async (data) => {
     data.user || { userUniqueId: createdByUserUniqueId },
     bid.companyUniqueId,
   );
+
+  // Operational gate: auto-assign is a dispatch action, so an inactive company
+  // (no subscription, expired trial, ban, missing documents) cannot run it.
+  await assertCompanyCanOperate(bid.companyUniqueId);
 
   const { shipperRequestBatchUniqueId, companyUniqueId } = bid;
 

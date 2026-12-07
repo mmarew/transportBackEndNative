@@ -166,20 +166,48 @@ const createUserSubscriptionInTransaction = async ({
     savedStartDate = null;
   const executor = transactionStorage.getStore() || pool;
 
-  // Decision: one active subscription per company. Drivers keep the legacy
-  // queued/overlap behaviour so the current free-trial flow is unchanged.
+  // Decision: one paid subscription per company. Buying while the free trial
+  // is still running is allowed — the paid term is chained after the trial so
+  // the company never loses coverage. Drivers keep the legacy queued/overlap
+  // behaviour so the current free-trial flow is unchanged.
   if (owner.ownerType === "COMPANY") {
-    const activeSubscription = await getUserSubscriptionsWithFilters({
-      ownerType: owner.ownerType,
-      userUniqueId: owner.userUniqueId,
-      isActive: true,
-      limit: 1,
-    });
-    if (activeSubscription?.data?.[0]) {
+    const [companySubscriptions] = await executor.query(
+      `SELECT us.userSubscriptionUniqueId, us.startDate, us.endDate,
+              sp.isFree,
+              (CURDATE() BETWEEN DATE(us.startDate) AND DATE(us.endDate)) AS isCurrentlyActive
+         FROM UserSubscription us
+         JOIN SubscriptionPlanPricing spp
+           ON us.subscriptionPlanPricingUniqueId = spp.subscriptionPlanPricingUniqueId
+         JOIN SubscriptionPlan sp
+           ON spp.subscriptionPlanUniqueId = sp.subscriptionPlanUniqueId
+        WHERE us.ownerType = 'COMPANY' AND us.userUniqueId = ?
+          AND us.userSubscriptionDeletedAt IS NULL
+          AND DATE(us.endDate) >= CURDATE()
+        ORDER BY us.startDate ASC
+        FOR UPDATE`,
+      [owner.userUniqueId],
+    );
+
+    const scheduledPaidSubscription = companySubscriptions.find(
+      (row) => !Number(row.isFree),
+    );
+    if (scheduledPaidSubscription) {
       throw new AppError(
-        "An active subscription already exists for this company",
+        "A paid subscription already exists or is scheduled for this company",
         AppError.CONFLICT,
       );
+    }
+
+    if (!isFree) {
+      const activeFreeSubscription = companySubscriptions.find(
+        (row) => Number(row.isFree) && Number(row.isCurrentlyActive) === 1,
+      );
+      if (activeFreeSubscription) {
+        // Early upgrade: close the gap — paid coverage starts the day the
+        // trial ends, so the paid value is added on top of what is left.
+        savedStartDate = activeFreeSubscription.endDate;
+        savedEndDate = activeFreeSubscription.endDate;
+      }
     }
   }
 

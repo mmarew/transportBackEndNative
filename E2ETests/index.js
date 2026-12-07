@@ -79,6 +79,7 @@ const {
   testUpdateUserSubscription,
   testDeleteUserSubscription,
   testFreeSubscriptionPostponesPaidPlans,
+  testAudienceFilterIncludesBoth,
   runCompanyFinanceTests,
 } = require("./Finance");
 const {
@@ -268,6 +269,7 @@ const initiateTest = async () => {
       await testUpdateUserSubscription();
       await testDeleteUserSubscription();
       await testFreeSubscriptionPostponesPaidPlans();
+      await testAudienceFilterIncludesBoth();
     };
 
     // ── Finance: SantimPay Tests ──────────────────────────────────────────────

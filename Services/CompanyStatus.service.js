@@ -10,7 +10,8 @@ const { resolveCompanyAccessStatus } = require("./CompanySubscription.service");
 const exec = () => transactionStorage.getStore() || pool;
 const STATUS_NAME_BY_ACCESS_STATUS = {
   active: "active",
-  active_balance: "active",
+  // A funded wallet without a subscription must not read as active.
+  active_balance: "inactive_no_subscription",
   banned: "inactive_banned_or_suspended",
   documents_pending: "inactive_pending_approval",
   no_subscription: "inactive_no_subscription",

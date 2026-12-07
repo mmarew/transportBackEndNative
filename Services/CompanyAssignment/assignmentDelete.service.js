@@ -4,6 +4,9 @@ const { v4: uuidv4 } = require("uuid");
 const { currentDate } = require("../../Utils/CurrentDate");
 const AppError = require("../../Utils/AppError");
 const { db } = require("../CompanyHelper.service");
+const {
+  assertCompanyCanOperate,
+} = require("../CompanySubscription.service");
 const { getData } = require("../../CRUD/Read/ReadData");
 const { journeyStatusMap } = require("../../Utils/ListOfSeedData");
 
@@ -259,6 +262,9 @@ exports.deleteAssignment = async (assignmentUniqueId, user) => {
 
   const assignment = await readAssignmentForUpdate(assignmentUniqueId);
   await assertRecallAccess(user, assignment);
+
+  // Operational gate: recalling live assignments is a dispatch action.
+  await assertCompanyCanOperate(assignment.companyUniqueId);
 
   const { recalled } = await recallAssignment({
     assignment,
