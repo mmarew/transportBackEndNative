@@ -102,6 +102,8 @@ const DOMAIN = {
   // SantimPay's gateway rejects amounts below 5 ETB. Check it locally so the
   // driver gets a 400 instead of an upstream rejection turned 500.
   MIN_SANTIMPAY_DEPOSIT: 5,
+  // YagoutPay accepts any amount ≥ 1 ETB.
+  MIN_YAGOUTPAY_DEPOSIT: 1,
   MAX_UPSTREAM_REASON_LENGTH: 200,
 };
 

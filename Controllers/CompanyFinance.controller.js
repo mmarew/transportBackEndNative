@@ -112,6 +112,40 @@ exports.initiateCompanySantimPay = async (req, res, next) => {
   }
 };
 
+exports.initiateCompanyYagoutPay = async (req, res, next) => {
+  try {
+    const result = await executeInTransaction(async () => {
+      const owner = await authorizeCompany(req);
+      const { depositAmount } = req.body;
+      const phoneNumber = req?.body?.phoneNumber || req?.user?.phoneNumber;
+
+      if (!depositAmount || depositAmount < DOMAIN.MIN_YAGOUTPAY_DEPOSIT) {
+        throw new AppError(
+          `The minimum YagoutPay deposit is ${DOMAIN.MIN_YAGOUTPAY_DEPOSIT} ETB`,
+          AppError.BAD_REQUEST,
+        );
+      }
+      if (!phoneNumber) {
+        throw new AppError(
+          "Phone number not found. Please provide a payment phone number.",
+          AppError.BAD_REQUEST,
+        );
+      }
+
+      return await depositService.initiateYagoutPayPaymentService({
+        ...owner,
+        depositAmount,
+        phoneNumber,
+        description: req?.body?.description,
+        userDepositCreatedBy: req?.user?.userUniqueId,
+      });
+    });
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.getCompanyBalance = async (req, res, next) => {
   try {
     const owner = await authorizeCompany(req);

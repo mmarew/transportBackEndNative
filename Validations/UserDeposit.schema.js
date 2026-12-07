@@ -57,6 +57,13 @@ exports.initiateSantimPay = Joi.object({
   phoneNumber: Joi.string().trim().max(20).optional().allow(""),
 }).unknown(true);
 
+exports.initiateYagoutPay = Joi.object({
+  depositAmount: Joi.number().min(DOMAIN.MIN_YAGOUTPAY_DEPOSIT).required(),
+  // Optional: the app may pay for a different number than the profile one.
+  phoneNumber: Joi.string().trim().max(20).optional().allow(""),
+  description: Joi.string().trim().max(500).optional().allow(""),
+}).unknown(false);
+
 exports.getSignedToken = Joi.object({
   depositAmount: Joi.number().min(1).required(),
   reason: Joi.string().optional(),

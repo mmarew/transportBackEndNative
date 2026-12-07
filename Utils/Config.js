@@ -184,6 +184,23 @@ const Config = {
     WEBHOOK_URL: process.env.SANTIMPAY_WEBHOOK_URL,
   },
 
+  // Payment Gateway (YagoutPay)
+  YAGOUTPAY: {
+    CLIENT_ID: process.env.YAGOUTPAY_CLIENT_ID,
+    CLIENT_SECRET: process.env.YAGOUTPAY_CLIENT_SECRET,
+    // Unset = live gateway. Use https://portal.yagoutpay.com/api/sandbox/v1
+    // with the yp_pk_test_/yp_sk_test_ keys while testing.
+    BASE_URL: process.env.YAGOUTPAY_BASE_URL,
+    SUCCESS_REDIRECT_URL: process.env.YAGOUTPAY_SUCCESS_REDIRECT_URL,
+    FAIL_REDIRECT_URL: process.env.YAGOUTPAY_FAIL_REDIRECT_URL,
+    CANCEL_REDIRECT_URL: process.env.YAGOUTPAY_CANCEL_REDIRECT_URL,
+    // whsec_… from Payment gateway → Webhooks. Signs every delivery.
+    WEBHOOK_SECRET: process.env.YAGOUTPAY_WEBHOOK_SECRET,
+    // Optional branded checkout page id (portal → Customize UI).
+    CHECKOUT_PAGE_ID: process.env.YAGOUTPAY_CHECKOUT_PAGE_ID,
+    TIMEOUT_MS: Number(process.env.YAGOUTPAY_TIMEOUT_MS) || 15000,
+  },
+
   // Firebase Cloud Messaging
   FIREBASE: {
     SERVICE_ACCOUNT_JSON: process.env.FCM_SERVICE_ACCOUNT_JSON,

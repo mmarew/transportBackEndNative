@@ -34,6 +34,13 @@ router.post(
   controller.initiateCompanySantimPay,
 );
 
+router.post(
+  EP.ROUTER.INITIATE_COMPANY_YAGOUT_PAY,
+  validator(schema.companyParams, "params"),
+  validator(schema.initiateCompanyYagoutPay),
+  controller.initiateCompanyYagoutPay,
+);
+
 router.get(
   EP.ROUTER.GET_COMPANY_BALANCE,
   validator(schema.companyParams, "params"),

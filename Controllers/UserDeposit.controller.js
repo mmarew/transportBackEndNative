@@ -150,6 +150,80 @@ exports.initiateSantimPayPayment = async (req, res, next) => {
   }
 };
 
+exports.initiateYagoutPayPayment = async (req, res, next) => {
+  try {
+    const result = await executeInTransaction(async () => {
+      const userUniqueId = req?.user?.userUniqueId;
+      const phoneNumber = req?.body?.phoneNumber || req?.user?.phoneNumber;
+      const { depositAmount } = req.body;
+
+      if (!depositAmount || depositAmount < DOMAIN.MIN_YAGOUTPAY_DEPOSIT) {
+        const AppError = require("../Utils/AppError");
+        throw new AppError(
+          `The minimum YagoutPay deposit is ${DOMAIN.MIN_YAGOUTPAY_DEPOSIT} ETB`,
+          AppError.BAD_REQUEST,
+        );
+      }
+
+      if (!phoneNumber) {
+        const AppError = require("../Utils/AppError");
+        throw new AppError(
+          "Phone number not found in user profile. Please update your profile.",
+          AppError.BAD_REQUEST,
+        );
+      }
+
+      return await service.initiateYagoutPayPaymentService({
+        ownerType: "DRIVER",
+        userUniqueId,
+        driverUniqueId: userUniqueId,
+        depositAmount,
+        phoneNumber,
+        description: req?.body?.description,
+        userDepositCreatedBy: userUniqueId,
+      });
+    });
+
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.handleYagoutPayWebhook = async (req, res) => {
+  try {
+    const result = await executeInTransaction(async () => {
+      // The signature is computed over the exact bytes YagoutPay sent, so the
+      // raw body captured by the JSON parser is used, never a re-serialized
+      // req.body.
+      const rawBody = req.rawBody || Buffer.from(JSON.stringify(req.body || {}));
+      const signatureHeader =
+        req.headers["x-yagoutpay-signature"] ||
+        req.headers["X-YagoutPay-Signature"];
+
+      return await service.handleYagoutPayWebhookService({
+        rawBody,
+        signatureHeader,
+      });
+    });
+
+    // Always acknowledge so YagoutPay does not retry a delivery we cannot use.
+    ServerResponder(res, result, HTTP_STATUS.OK);
+  } catch (error) {
+    require("../Utils/logger").error("YagoutPay webhook processing failed", {
+      message: error.message,
+    });
+    ServerResponder(
+      res,
+      {
+        status: "error",
+        error: error.message || "Webhook processing failed",
+      },
+      HTTP_STATUS.OK,
+    );
+  }
+};
+
 exports.handleSantimPayWebhook = async (req, res) => {
   try {
     const result = await executeInTransaction(async () => {

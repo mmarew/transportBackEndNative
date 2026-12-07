@@ -87,7 +87,18 @@ app.use(requestId);
 app.use(requestLogger);
 
 // 4. Body Parsers - Reading data from body into req.body
-app.use(express.json({ limit: "1mb" })); // Increased to support base64-encoded signatures from react-native-signature-canvas
+app.use(
+  express.json({
+    limit: "1mb", // Increased to support base64-encoded signatures from react-native-signature-canvas
+    // Webhooks signed over the exact request bytes (YagoutPay HMAC) need the
+    // raw body; parsing it again would change whitespace and key order.
+    verify: (req, res, buf) => {
+      if (buf && buf.length) {
+        req.rawBody = buf;
+      }
+    },
+  }),
+);
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 
 // 5. Data Sanitization - Handled by Joi and Helmet

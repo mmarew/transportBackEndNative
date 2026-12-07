@@ -20,6 +20,12 @@ exports.initiateCompanySantimPay = Joi.object({
   phoneNumber: Joi.string().trim().max(20).optional().allow(""),
 }).unknown(false);
 
+exports.initiateCompanyYagoutPay = Joi.object({
+  depositAmount: Joi.number().min(DOMAIN.MIN_YAGOUTPAY_DEPOSIT).required(),
+  phoneNumber: Joi.string().trim().max(20).optional().allow(""),
+  description: Joi.string().trim().max(500).optional().allow(""),
+}).unknown(false);
+
 exports.createCompanySubscription = Joi.object({
   subscriptionPlanPricingUniqueId: uuidSchema.required(),
 }).unknown(false);

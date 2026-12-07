@@ -16,6 +16,75 @@ const AppError = require("../../Utils/AppError");
 // Create
 
 /**
+ * Shared shape for a gateway-initiated (hosted checkout) deposit.
+ *
+ * Both gateways follow the same contract: a PENDING UserDeposit row is created
+ * before the checkout session, `depositURL` receives the hosted checkout URL,
+ * and the gateway webhook moves the row to COMPLETED/FAILED and credits the
+ * owner's UserBalance exactly once.
+ */
+const openPendingGatewayDeposit = async ({
+  sourceKey,
+  sourceLabel,
+  owner,
+  depositAmount,
+  userDepositCreatedBy,
+}) => {
+  const { createDepositSource } = require("../DepositSource.service");
+
+  // The deposit source is a lookup row, created on first use.
+  const depositSourceResult = await createDepositSource({
+    sourceKey,
+    sourceLabel,
+    user: {
+      // This column stays a FK to Users, so use the human actor.
+      userUniqueId:
+        userDepositCreatedBy ||
+        (owner.ownerType === "DRIVER" ? owner.userUniqueId : null),
+    },
+  });
+
+  const depositSourceUniqueId = depositSourceResult?.data
+    ? depositSourceResult.data.depositSourceUniqueId
+    : depositSourceResult.depositSourceUniqueId;
+  if (!depositSourceUniqueId) {
+    throw new AppError(
+      "Failed to get deposit source",
+      AppError.INTERNAL_SERVER_ERROR,
+    );
+  }
+
+  const userDepositUniqueId = uuidv4();
+  // Placeholder required because UserDeposit.depositURL is NOT NULL. It is
+  // replaced with the real checkout URL immediately after the gateway call.
+  await createUserDeposit({
+    userDepositUniqueId,
+    userUniqueId: owner.userUniqueId,
+    ownerType: owner.ownerType,
+    depositAmount: parseFloat(depositAmount),
+    depositSourceUniqueId,
+    depositURL: userDepositUniqueId,
+    depositStatus: "PENDING",
+    userDepositCreatedBy,
+  });
+
+  return { userDepositUniqueId, depositSourceUniqueId };
+};
+
+const storeCheckoutUrl = async (userDepositUniqueId, paymentUrl) => {
+  const executor = transactionStorage.getStore() || pool;
+  await executor.query(
+    `UPDATE UserDeposit SET depositURL = ? WHERE userDepositUniqueId = ?`,
+    [paymentUrl, userDepositUniqueId],
+  );
+};
+
+const buildPaymentReason = (owner, depositAmount) =>
+  owner.ownerType === "COMPANY"
+    ? `Company Deposit - ${depositAmount} ETB`
+    : `Driver Deposit - ${depositAmount} ETB`;
+
+/**
  * Initiates a payment process using the SantimPay service.
  *
  * This service function:
@@ -43,70 +112,28 @@ const initiateSantimPayPaymentService = async ({
   userDepositCreatedBy,
 }) => {
   const { generatePaymentUrl } = require("../../Utils/SantimPayService");
-  const { createDepositSource } = require("../DepositSource.service");
   const owner = resolvePaymentOwner({ ownerType, userUniqueId, driverUniqueId });
 
-  // 1. Get or create SantimPay deposit source
-  // Note: createDepositSource should also be refactored, assuming it might return older format for now
-  // but if it's already refactored it would throw or return data.
-  // Checking typical pattern:
-  const depositSourceResult = await createDepositSource({
+  const { userDepositUniqueId } = await openPendingGatewayDeposit({
     sourceKey: "santimpay",
     sourceLabel: "SantimPay Automatic Payment",
-    user: {
-      // This column stays a FK to Users, so use the human actor.
-      userUniqueId:
-        userDepositCreatedBy ||
-        (owner.ownerType === "DRIVER" ? owner.userUniqueId : null),
-    },
-  });
-
-  // Handle older format if still exists, but transition to data directly
-  const depositSourceUniqueId = depositSourceResult?.data
-    ? depositSourceResult.data.depositSourceUniqueId
-    : depositSourceResult.depositSourceUniqueId;
-  if (!depositSourceUniqueId) {
-    throw new AppError(
-      "Failed to get deposit source",
-      AppError.INTERNAL_SERVER_ERROR,
-    );
-  }
-  const userDepositUniqueId = uuidv4();
-  const paymentReason =
-    owner.ownerType === "COMPANY"
-      ? `Company Deposit - ${depositAmount} ETB`
-      : `Driver Deposit - ${depositAmount} ETB`;
-  // Placeholder required because UserDeposit.depositURL is NOT NULL. It is
-  // replaced with the real checkout URL immediately after the gateway call.
-  const depositURL = userDepositUniqueId;
-  const depositData = {
-    userDepositUniqueId,
-    userUniqueId: owner.userUniqueId,
-    ownerType: owner.ownerType,
-    depositAmount: parseFloat(depositAmount),
-    depositSourceUniqueId,
-    depositURL,
-    depositStatus: "PENDING",
+    owner,
+    depositAmount,
     userDepositCreatedBy,
-  };
-  await createUserDeposit(depositData);
+  });
 
   // 4. Generate SantimPay payment URL
   const paymentUrl = await generatePaymentUrl({
     id: userDepositUniqueId,
     amount: parseFloat(depositAmount),
-    paymentReason: paymentReason,
+    paymentReason: buildPaymentReason(owner, depositAmount),
     phoneNumber: phoneNumber,
   });
 
   // Persist the checkout URL as the deposit's original reference. The webhook
   // stores the gateway txnId in externalTransactionId instead of overwriting
   // this value.
-  const executor = transactionStorage.getStore() || pool;
-  await executor.query(
-    `UPDATE UserDeposit SET depositURL = ? WHERE userDepositUniqueId = ?`,
-    [paymentUrl, userDepositUniqueId],
-  );
+  await storeCheckoutUrl(userDepositUniqueId, paymentUrl);
 
   return {
     userDepositUniqueId,
@@ -117,13 +144,60 @@ const initiateSantimPayPaymentService = async ({
 };
 
 /**
- * Generates a signed token for SantimPay checkout.
+ * Initiates a hosted-checkout payment through YagoutPay.
  *
- * @param {Object} params - The parameters.
- * @param {number|string} params.depositAmount - The amount to deposit.
- * @param {string} [params.reason] - Optional reason for payment.
- * @returns {Promise<Object>} - Object containing the signed token.
+ * Same contract as SantimPay:
+ * 1. Ensure the "yagoutpay" deposit source exists.
+ * 2. Create a PENDING UserDeposit whose unique id is our `requestId` at the
+ *    gateway (so a retried call returns the same open checkout session).
+ * 3. Create the YagoutPay checkout session and store `checkoutUrl`.
+ * 4. Return `paymentUrl` for the app to open in a WebView.
+ *
+ * The webhook (not the redirect) settles the deposit, because a redirect is
+ * only a hint that the customer came back.
+ *
+ * @param {Object} params - see initiateSantimPayPaymentService.
+ * @returns {Promise<Object>} - { userDepositUniqueId, sessionId, paymentUrl,
+ *   depositAmount, status, expiresAt }.
  */
+const initiateYagoutPayPaymentService = async ({
+  userUniqueId,
+  ownerType,
+  driverUniqueId,
+  depositAmount,
+  phoneNumber = "",
+  description,
+  userDepositCreatedBy,
+}) => {
+  const { createCheckoutSession } = require("../../Utils/YagoutPayService");
+  const owner = resolvePaymentOwner({ ownerType, userUniqueId, driverUniqueId });
+
+  const { userDepositUniqueId } = await openPendingGatewayDeposit({
+    sourceKey: "yagoutpay",
+    sourceLabel: "YagoutPay Automatic Payment",
+    owner,
+    depositAmount,
+    userDepositCreatedBy,
+  });
+
+  const session = await createCheckoutSession({
+    requestId: userDepositUniqueId,
+    amount: parseFloat(depositAmount),
+    description: description || buildPaymentReason(owner, depositAmount),
+    customerPhone: phoneNumber,
+  });
+
+  await storeCheckoutUrl(userDepositUniqueId, session.checkoutUrl);
+
+  return {
+    userDepositUniqueId,
+    sessionId: session.sessionId || null,
+    paymentUrl: session.checkoutUrl,
+    depositAmount: parseFloat(depositAmount),
+    status: "PENDING",
+    expiresAt: session.expiresAt || null,
+  };
+};
 
 /**
  * Generates a signed token for SantimPay checkout.
@@ -153,26 +227,38 @@ const getSignedTokenService = async ({ depositAmount, reason }) => {
   };
 };
 
-const handleSantimPayWebhookService = async ({ webhookData, signedToken }) => {
-  const { verifyWebhookToken } = require("../../Utils/SantimPayService");
-
-  // 1. Verify the webhook token for security
-  if (!signedToken) {
-    throw new AppError("Missing Signed-Token header", AppError.UNAUTHORIZED);
-  }
-  if (!verifyWebhookToken(signedToken, webhookData)) {
-    throw new AppError("Invalid webhook signature", AppError.UNAUTHORIZED);
-  }
-
-  const { txnId, thirdPartyId, Status, amount, paymentVia, message } =
-    webhookData;
-  if (!txnId || !thirdPartyId || !Status) {
-    throw new AppError(
-      "Missing required webhook fields: txnId, thirdPartyId, or status",
-      AppError.BAD_REQUEST,
-    );
-  }
-
+/**
+ * Applies a verified gateway result to a deposit.
+ *
+ * Shared by every gateway so the money rules live in one place:
+ * - lock the deposit row (duplicate/parallel deliveries serialize here);
+ * - never touch a COMPLETED deposit again;
+ * - only PENDING/FAILED deposits are eligible (manual deposits are excluded);
+ * - compare the gateway amount/currency against the stored amount in integer
+ *   cents and never credit on mismatch;
+ * - transition conditionally, then credit UserBalance with the stored amount.
+ *
+ * @param {Object} params
+ * @param {string} params.depositUniqueId - UserDeposit.userDepositUniqueId.
+ * @param {string} params.externalTransactionId - Gateway reference stored in
+ *   UserDeposit.externalTransactionId once the deposit is settled.
+ * @param {string} params.status - Gateway status (e.g. COMPLETED, FAILED).
+ * @param {number|string} [params.amount] - Gateway-reported amount.
+ * @param {string} [params.currency] - Gateway-reported currency.
+ * @param {string} [params.message] - Gateway message for the audit trail.
+ * @param {string} [params.paymentVia] - Gateway/method label.
+ * @param {string} params.gatewayName - Human gateway name, for logs/reasons.
+ */
+const applyGatewayResultToDeposit = async ({
+  depositUniqueId,
+  externalTransactionId,
+  status,
+  amount,
+  currency,
+  message,
+  paymentVia,
+  gatewayName,
+}) => {
   // Use the request transaction so the status update and the balance credit
   // commit or roll back together.
   const executor = transactionStorage.getStore() || pool;
@@ -183,49 +269,50 @@ const handleSantimPayWebhookService = async ({ webhookData, signedToken }) => {
     `SELECT * FROM UserDeposit
      WHERE userDepositUniqueId = ? AND userDepositDeletedAt IS NULL
      FOR UPDATE`,
-    [thirdPartyId],
+    [depositUniqueId],
   );
   const deposit = rows[0] || null;
   if (!deposit) {
     throw new AppError(
-      `Deposit not found for userDepositUniqueId: ${thirdPartyId}`,
+      `Deposit not found for userDepositUniqueId: ${depositUniqueId}`,
       AppError.NOT_FOUND,
     );
   }
 
   const currentStatus = String(deposit.depositStatus || "").toUpperCase();
-  const normalizedStatus = String(Status).toUpperCase();
+  const normalizedStatus = String(status).toUpperCase();
 
   // Idempotent acknowledgement: never credit or extend a completed deposit.
   if (currentStatus === "COMPLETED") {
     if (
       deposit.externalTransactionId &&
-      deposit.externalTransactionId !== txnId
+      deposit.externalTransactionId !== externalTransactionId
     ) {
-      logger.warn("SantimPay webhook txnId mismatch on completed deposit", {
-        userDepositUniqueId: thirdPartyId,
+      logger.warn(`${gatewayName} webhook reference mismatch on completed deposit`, {
+        userDepositUniqueId: depositUniqueId,
         storedTransactionId: deposit.externalTransactionId,
-        incomingTransactionId: txnId,
+        incomingTransactionId: externalTransactionId,
       });
     }
     return {
-      userDepositUniqueId: thirdPartyId,
-      txnId,
+      userDepositUniqueId: depositUniqueId,
+      txnId: externalTransactionId,
+      sessionId: externalTransactionId,
       status: "COMPLETED",
       updated: false,
       message: "Webhook already processed",
     };
   }
 
-  // Only SantimPay-initiated deposits are eligible. Manual deposits use
+  // Only gateway-initiated deposits are eligible. Manual deposits use
   // requested/approved/rejected and must never be completed by a webhook.
   if (!["PENDING", "FAILED"].includes(currentStatus)) {
     return {
-      userDepositUniqueId: thirdPartyId,
-      txnId,
+      userDepositUniqueId: depositUniqueId,
+      txnId: externalTransactionId,
       status: deposit.depositStatus,
       updated: false,
-      message: "Deposit is not eligible for SantimPay webhook updates",
+      message: `Deposit is not eligible for ${gatewayName} webhook updates`,
     };
   }
 
@@ -236,6 +323,8 @@ const handleSantimPayWebhookService = async ({ webhookData, signedToken }) => {
       break;
     case "FAILED":
     case "DECLINED":
+    case "CANCELLED":
+    case "EXPIRED":
       newStatus = "FAILED";
       break;
     case "PENDING":
@@ -243,19 +332,19 @@ const handleSantimPayWebhookService = async ({ webhookData, signedToken }) => {
       break;
     default:
       return {
-        userDepositUniqueId: thirdPartyId,
-        txnId,
+        userDepositUniqueId: depositUniqueId,
+        txnId: externalTransactionId,
         status: deposit.depositStatus,
         updated: false,
-        message: "Unrecognized SantimPay status",
+        message: `Unrecognized ${gatewayName} status`,
       };
   }
 
   // A failure event for an already-failed deposit is a terminal no-op.
   if (currentStatus === "FAILED" && newStatus !== "COMPLETED") {
     return {
-      userDepositUniqueId: thirdPartyId,
-      txnId,
+      userDepositUniqueId: depositUniqueId,
+      txnId: externalTransactionId,
       status: currentStatus,
       updated: false,
       message: "Deposit already failed",
@@ -278,7 +367,7 @@ const handleSantimPayWebhookService = async ({ webhookData, signedToken }) => {
     Number.isFinite(receivedCents) &&
     expectedCents === receivedCents;
 
-  const webhookCurrency = webhookData.currency ?? webhookData.Currency;
+  const webhookCurrency = currency;
   const currencyMatches =
     webhookCurrency === undefined ||
     webhookCurrency === null ||
@@ -300,22 +389,22 @@ const handleSantimPayWebhookService = async ({ webhookData, signedToken }) => {
            acceptRejectReason = ?
        WHERE userDepositUniqueId = ? AND depositStatus = ?`,
       [
-        txnId,
+        externalTransactionId,
         currentDate(),
         failureReason,
-        thirdPartyId,
+        depositUniqueId,
         deposit.depositStatus,
       ],
     );
-    logger.warn("SantimPay webhook amount/currency mismatch", {
-      userDepositUniqueId: thirdPartyId,
-      txnId,
+    logger.warn(`${gatewayName} webhook amount/currency mismatch`, {
+      userDepositUniqueId: depositUniqueId,
+      txnId: externalTransactionId,
       amountMatched: amountMatches,
       currencyMatched: currencyMatches,
     });
     return {
-      userDepositUniqueId: thirdPartyId,
-      txnId,
+      userDepositUniqueId: depositUniqueId,
+      txnId: externalTransactionId,
       status: "FAILED",
       updated: mismatchResult.affectedRows === 1,
       reason: "AMOUNT_MISMATCH",
@@ -323,7 +412,7 @@ const handleSantimPayWebhookService = async ({ webhookData, signedToken }) => {
   }
 
   const reasonData = {
-    reason: message || `Payment via ${paymentVia || "SantimPay"}`,
+    reason: message || `Payment via ${paymentVia || gatewayName}`,
     paymentVia: paymentVia || null,
   };
   const reasonMessage = JSON.stringify(reasonData);
@@ -340,18 +429,18 @@ const handleSantimPayWebhookService = async ({ webhookData, signedToken }) => {
      WHERE userDepositUniqueId = ? AND depositStatus = ?`,
     [
       newStatus,
-      txnId,
+      externalTransactionId,
       currentDate(),
       reasonMessage,
-      thirdPartyId,
+      depositUniqueId,
       deposit.depositStatus,
     ],
   );
 
   if (updateResult.affectedRows === 0) {
     return {
-      userDepositUniqueId: thirdPartyId,
-      txnId,
+      userDepositUniqueId: depositUniqueId,
+      txnId: externalTransactionId,
       status: deposit.depositStatus,
       updated: false,
       message: "Webhook already applied",
@@ -373,23 +462,181 @@ const handleSantimPayWebhookService = async ({ webhookData, signedToken }) => {
       userUniqueId: deposit.userUniqueId,
       ownerType: balanceOwnerType,
       transactionType: "Deposit",
-      transactionUniqueId: thirdPartyId,
+      transactionUniqueId: depositUniqueId,
       userBalanceCreatedBy: balanceCreatedBy,
     });
   }
 
   return {
-    userDepositUniqueId: thirdPartyId,
-    txnId,
+    userDepositUniqueId: depositUniqueId,
+    txnId: externalTransactionId,
     status: newStatus,
     updated: true,
   };
 };
 
+const handleSantimPayWebhookService = async ({ webhookData, signedToken }) => {
+  const { verifyWebhookToken } = require("../../Utils/SantimPayService");
+
+  // 1. Verify the webhook token for security
+  if (!signedToken) {
+    throw new AppError("Missing Signed-Token header", AppError.UNAUTHORIZED);
+  }
+  if (!verifyWebhookToken(signedToken, webhookData)) {
+    throw new AppError("Invalid webhook signature", AppError.UNAUTHORIZED);
+  }
+
+  const { txnId, thirdPartyId, Status, amount, paymentVia, message } =
+    webhookData;
+  if (!txnId || !thirdPartyId || !Status) {
+    throw new AppError(
+      "Missing required webhook fields: txnId, thirdPartyId, or status",
+      AppError.BAD_REQUEST,
+    );
+  }
+
+  return applyGatewayResultToDeposit({
+    depositUniqueId: thirdPartyId,
+    externalTransactionId: txnId,
+    status: Status,
+    amount,
+    currency: webhookData.currency ?? webhookData.Currency,
+    message,
+    paymentVia,
+    gatewayName: "SantimPay",
+  });
+};
+
+// YagoutPay event types → the shared deposit status machine.
+const YAGOUTPAY_EVENT_STATUS = {
+  "payment.succeeded": "COMPLETED",
+  "checkout.completed": "COMPLETED",
+  "payment.failed": "FAILED",
+  "checkout.cancelled": "FAILED",
+  "payment.pending": "PENDING",
+};
+
+const YAGOUTPAY_SESSION_STATUS = {
+  completed: "COMPLETED",
+  pending: "PENDING",
+  open: "PENDING",
+  failed: "FAILED",
+  expired: "FAILED",
+  cancelled: "FAILED",
+};
+
+/**
+ * Handles a YagoutPay webhook delivery.
+ *
+ * Security rules:
+ * - the HMAC is verified over the exact raw body before anything is parsed;
+ * - the signed body is the only source of `requestId`, so a forged deposit id
+ *   cannot be injected through a re-serialized object;
+ * - when the event claims a completed payment, the session status is read back
+ *   from the API (the docs' "webhooks wake you, status confirms you" rule). A
+ *   contradictory status blocks the credit; a transport failure does not, the
+ *   signed event is still authoritative.
+ *
+ * @param {Object} params
+ * @param {string|Buffer} params.rawBody - exact request body bytes.
+ * @param {string} params.signatureHeader - X-YagoutPay-Signature.
+ */
+const handleYagoutPayWebhookService = async ({ rawBody, signatureHeader }) => {
+  const {
+    getYagoutPayConfig,
+    verifyWebhookSignature,
+    getCheckoutSessionByRequestId,
+  } = require("../../Utils/YagoutPayService");
+
+  const config = getYagoutPayConfig();
+  const verification = verifyWebhookSignature(
+    rawBody,
+    signatureHeader,
+    config.webhookSecret,
+  );
+  if (!verification.valid) {
+    logger.warn("YagoutPay webhook rejected", { reason: verification.reason });
+    throw new AppError("Invalid webhook signature", AppError.UNAUTHORIZED);
+  }
+
+  let event;
+  try {
+    event = JSON.parse(
+      Buffer.isBuffer(rawBody) ? rawBody.toString("utf8") : String(rawBody),
+    );
+  } catch {
+    throw new AppError("Invalid webhook payload", AppError.BAD_REQUEST);
+  }
+
+  const eventType = String(event?.type || "").toLowerCase();
+  const data = event?.data || {};
+  const requestId = data.requestId;
+
+  let status = YAGOUTPAY_EVENT_STATUS[eventType];
+  if (!status && data.status) {
+    status = YAGOUTPAY_SESSION_STATUS[String(data.status).toLowerCase()];
+  }
+
+  // Refunds, disputes and B2C events are not deposit settlements.
+  if (!status || !requestId) {
+    return {
+      userDepositUniqueId: requestId || null,
+      eventType,
+      status: null,
+      updated: false,
+      message: "Event does not settle a deposit",
+    };
+  }
+
+  if (status === "COMPLETED") {
+    try {
+      const session = await getCheckoutSessionByRequestId(requestId);
+      const confirmed = YAGOUTPAY_SESSION_STATUS[
+        String(session?.status || "").toLowerCase()
+      ];
+      if (confirmed && confirmed !== "COMPLETED") {
+        logger.warn("YagoutPay status check contradicts the webhook", {
+          userDepositUniqueId: requestId,
+          eventType,
+          sessionStatus: session?.status,
+        });
+        return {
+          userDepositUniqueId: requestId,
+          eventType,
+          status: confirmed,
+          updated: false,
+          message: "Gateway status does not confirm the payment yet",
+        };
+      }
+    } catch (error) {
+      // Never block a correctly signed success on a status-API hiccup.
+      logger.warn("YagoutPay status confirmation failed; using signed event", {
+        userDepositUniqueId: requestId,
+        error: error?.message,
+      });
+    }
+  }
+
+  const result = await applyGatewayResultToDeposit({
+    depositUniqueId: requestId,
+    externalTransactionId: data.sessionId || event.id || null,
+    status,
+    amount: data.amount,
+    currency: data.currency,
+    message: data.message || data.description,
+    paymentVia: data.paymentMethod,
+    gatewayName: "YagoutPay",
+  });
+
+  return { ...result, eventType };
+};
+
 module.exports = {
   initiateSantimPayPaymentService,
+  initiateYagoutPayPaymentService,
   getSignedTokenService,
   handleSantimPayWebhookService,
+  handleYagoutPayWebhookService,
 };
 
 const { createUserDeposit } = require("./create.service");

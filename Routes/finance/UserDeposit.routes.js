@@ -12,6 +12,7 @@ const {
   updateUserDeposit,
   depositParams,
   initiateSantimPay,
+  initiateYagoutPay,
   getDepositQuery,
 } = require("../../Validations/UserDeposit.schema");
 const { USER_DEPOSIT_ENDPOINTS: EP } = require("../EndPoints/userDeposit.endpoints");
@@ -65,7 +66,19 @@ router.post(
 //   controller.getSignedToken,
 // );
 
+// Initiate YagoutPay hosted checkout
+router.post(
+  EP.ROUTER.INITIATE_YAGOUT_PAY,
+  verifyTokenOfAxios,
+  validator(initiateYagoutPay),
+  controller.initiateYagoutPayPayment,
+);
+
 // SantimPay webhook (no auth required - SantimPay calls this)
 router.post(EP.ROUTER.SANTIM_PAY_WEBHOOK, controller.handleSantimPayWebhook);
+
+// YagoutPay webhook (no auth required - YagoutPay signs every delivery, the
+// handler verifies the HMAC over the raw body)
+router.post(EP.ROUTER.YAGOUT_PAY_WEBHOOK, controller.handleYagoutPayWebhook);
 
 module.exports = router;

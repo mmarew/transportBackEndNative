@@ -8,6 +8,8 @@ const USER_DEPOSIT_ENDPOINTS = {
   DELETE_USER_DEPOSIT: "/api/finance/userDeposit/:userDepositUniqueId",
   INITIATE_SANTIM_PAY: "/api/finance/userDeposit/initiateSantimPay",
   SANTIM_PAY_WEBHOOK: "/api/finance/userDeposit/santimPay/webhook",
+  INITIATE_YAGOUT_PAY: "/api/finance/userDeposit/initiateYagoutPay",
+  YAGOUT_PAY_WEBHOOK: "/api/finance/userDeposit/yagoutPay/webhook",
 
   // Relative paths — used by the finance leaf router (mounted at /api/finance/userDeposit)
   ROUTER: {
@@ -17,6 +19,8 @@ const USER_DEPOSIT_ENDPOINTS = {
     DELETE_USER_DEPOSIT: "/:userDepositUniqueId",
     INITIATE_SANTIM_PAY: "/initiateSantimPay",
     SANTIM_PAY_WEBHOOK: "/santimPay/webhook",
+    INITIATE_YAGOUT_PAY: "/initiateYagoutPay",
+    YAGOUT_PAY_WEBHOOK: "/yagoutPay/webhook",
   },
 
   // Mount prefix — used by finance/index.js (relative to the /api/finance finance index mount)
