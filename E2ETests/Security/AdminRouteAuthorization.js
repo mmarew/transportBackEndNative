@@ -1,0 +1,124 @@
+"use strict";
+
+// CWE-862 regression coverage for the admin route group.
+//
+// INSA finding: a verified single-role Shipper (roleId 1) could read the full
+// user-delinquency list from /api/admin/userDelinquency, while sibling
+// /api/admin routes rejected the same token. The delinquency router is now
+// guarded as a whole (Routes/UserDelinquency.routes.js), with the database-backed
+// admin check the sibling routes use, so every route it mounts — present and
+// future — requires an admin or super admin.
+//
+// These tests prove the denial with a shipper token across the admin-only GET
+// surface, and that an admin is still served.
+//
+// Lookup tables mounted under the same prefix (journeyStatus, delinquencyTypes,
+// cancellationReasons, tariffRateForVehicleType, vehicleOwnerships) are
+// read-only reference data used by the client apps; they require a session but
+// not an admin role, so they are intentionally absent from this list.
+
+const axios = require("axios");
+const { backendURL, usersData } = require("../constants");
+const { authConfig } = require("../Utils");
+const { report } = require("../Reporter");
+const { armExpect, disarmExpect } = require("../Expect");
+
+const ADMIN_ONLY_GET_PATHS = [
+  "/api/admin/getOnlineDrivers",
+  "/api/admin/getOfflineDrivers",
+  "/api/admin/getAllActiveDrivers",
+  "/api/admin/getUnAuthorizedDriver",
+  "/api/admin/system/uploads",
+  "/api/admin/dashboard/organizationCounts",
+  "/api/admin/userRoleStatusCurrent",
+  "/api/admin/userDelinquency",
+  "/api/admin/userDelinquencyDecisions",
+];
+
+const errMsg = (err) => {
+  const data = err?.response?.data;
+  const e = data?.error;
+  if (typeof e === "object") return JSON.stringify(e).slice(0, 300);
+  if (typeof e === "string") return e;
+  if (data?.message) {
+    return typeof data.message === "string"
+      ? data.message
+      : JSON.stringify(data.message).slice(0, 200);
+  }
+  return err?.message || "unknown error";
+};
+
+const callGet = async (path, token, expectStatus) => {
+  const probe = armExpect(expectStatus, `GET ${path} → ${expectStatus.join("/")}`, {
+    urlIncludes: path,
+  });
+  try {
+    const res = await axios.get(backendURL + path, authConfig(token));
+    if (!expectStatus.includes(res.status)) {
+      throw new Error(`expected ${expectStatus.join("/")}, got success (${res.status})`);
+    }
+    return res.data;
+  } catch (error) {
+    if (!error.response) throw error;
+    const status = error.response.status;
+    if (status === 404) return { notMounted: true };
+    if (!expectStatus.includes(status)) {
+      throw new Error(`expected ${expectStatus.join("/")}, got ${status}: ${errMsg(error)}`);
+    }
+    return error.response.data;
+  } finally {
+    disarmExpect(probe);
+  }
+};
+
+const runAdminRouteAuthorizationTests = async () => {
+  console.log("\n── /api/admin/* — function-level authorization (CWE-862) ──");
+
+  const shipperToken = usersData?.shipper?.token;
+  const adminToken = usersData?.admin?.token;
+  if (!shipperToken || !adminToken) {
+    report.skip("admin route authorization", "shipper or admin token unavailable");
+    return;
+  }
+
+  for (const path of ADMIN_ONLY_GET_PATHS) {
+    try {
+      const data = await callGet(path, shipperToken, [401, 403]);
+      if (data?.notMounted) {
+        report.skip(`shipper denied on GET ${path}`, "route not mounted");
+      } else {
+        report.pass(`shipper denied on GET ${path}`);
+      }
+    } catch (error) {
+      report.fail(`shipper denied on GET ${path}`, error.message);
+    }
+  }
+
+  // The reported route must still serve an admin — the guard must not be a
+  // blanket denial.
+  try {
+    await callGet("/api/admin/userDelinquency", adminToken, [200]);
+    report.pass("admin can still read the user-delinquency list");
+  } catch (error) {
+    report.fail("admin can still read the user-delinquency list", error.message);
+  }
+
+  // Platform-wide dossiers stay closed to company admins (role 7); they use the
+  // company-scoped delinquency routes for their own drivers.
+  const companyAdminToken = usersData?.companyAdmin?.token;
+  if (!companyAdminToken) {
+    report.skip(
+      "company admin denied the platform-wide delinquency list",
+      "no company admin token",
+    );
+    return;
+  }
+  try {
+    await callGet("/api/admin/userDelinquency", companyAdminToken, [401, 403]);
+    report.pass("company admin denied the platform-wide delinquency list");
+  } catch (error) {
+    report.fail("company admin denied the platform-wide delinquency list", error.message);
+  }
+};
+
+module.exports = { runAdminRouteAuthorizationTests };

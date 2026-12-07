@@ -3,8 +3,8 @@ const router = express.Router();
 const userDelinquencyController = require("../Controllers/UserDelinquency.controller");
 const {
   verifyTokenOfAxios,
-  verifyIfUserIsAdminOrSupperAdmin,
 } = require("../Middleware/VerifyToken");
+const { verifyAdminsIdentity } = require("../Middleware/VerifyUsersIdentity");
 const { registerRoutes } = require("../Utils/RouteUtils");
 
 const { validator } = require("../Middleware/Validator");
@@ -23,10 +23,14 @@ const { USER_DELINQUENCY_ENDPOINTS } = require("./EndPoints/userDelinquency.endp
 // (7) are deliberately excluded: they may only operate on their own company's
 // resources through the company-scoped routes. Guarding the router itself
 // (rather than each route) means a route added later cannot be mounted
-// unauthenticated. Regression: INSA finding "Broken Function-Level
-// Authorization — Single-Role Shipper Reads Full User-Delinquency List"
-// (CWE-862), where a roleId 1 shipper token could read the full list.
-const adminOnly = [verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin];
+// unauthenticated. `verifyAdminsIdentity` is the database-backed check the
+// sibling /api/admin routes use (it resolves the caller's role from UserRole
+// and requires an active admin status), so this router can no longer drift
+// from the rest of the admin surface.
+// Regression: INSA finding "Broken Function-Level Authorization — Single-Role
+// Shipper Reads Full User-Delinquency List" (CWE-862), where a roleId 1 shipper
+// token could read the full list.
+const adminOnly = [verifyTokenOfAxios, verifyAdminsIdentity];
 
 router.use(...adminOnly);
 

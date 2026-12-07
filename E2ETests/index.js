@@ -99,6 +99,9 @@ const { runInputValidationTests } = require("./Security/InputValidation");
 const {
   runUpdateUserAuthorizationTests,
 } = require("./Security/UpdateUserAuthorization");
+const {
+  runAdminRouteAuthorizationTests,
+} = require("./Security/AdminRouteAuthorization");
 const { runQueueTests } = require("./Queue");
 const {
   runVehicleRegistrationTargetTests,
@@ -210,6 +213,11 @@ const initiateTest = async () => {
     await safe(
       "runUpdateUserAuthorizationTests",
       runUpdateUserAuthorizationTests,
+    )();
+    // CWE-862: the admin route group must refuse a single-role shipper token.
+    await safe(
+      "runAdminRouteAuthorizationTests",
+      runAdminRouteAuthorizationTests,
     )();
 
     // ── Document Endpoint Tests ────────────────────────────────────────────────

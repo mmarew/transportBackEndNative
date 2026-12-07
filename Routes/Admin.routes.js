@@ -52,6 +52,7 @@ Router.get(
 Router.get(
   ADMIN_ENDPOINTS.GET_USER_ROLE_STATUS_CURRENT,
   verifyTokenOfAxios,
+  verifyAdminsIdentity,
   validator(getUserRoleStatusQuery, "query"),
   UserRoleStatusController.getUserRoleStatusCurrent,
 );
