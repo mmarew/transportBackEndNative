@@ -8,7 +8,11 @@ exports.createUserDeposit = Joi.object({
   ownerType: Joi.string().valid("DRIVER", "COMPANY").optional(),
   userUniqueId: uuidSchema.optional(),
   driverUniqueId: uuidSchema.optional(),
-  externalTransactionId: Joi.string().trim().max(255).optional().allow(null, ""),
+  externalTransactionId: Joi.string()
+    .trim()
+    .max(255)
+    .optional()
+    .allow(null, ""),
   // depositURL
   depositURL: Joi.string().optional(),
   // others
@@ -23,7 +27,11 @@ exports.updateUserDeposit = Joi.object({
   accountUniqueId: uuidSchema.optional(),
   depositTime: Joi.date().iso().optional(),
   depositURL: Joi.string().optional(),
-  externalTransactionId: Joi.string().trim().max(255).optional().allow(null, ""),
+  externalTransactionId: Joi.string()
+    .trim()
+    .max(255)
+    .optional()
+    .allow(null, ""),
   depositStatus: Joi.string()
     .valid(
       "requested",
@@ -71,7 +79,11 @@ exports.getSignedToken = Joi.object({
 
 exports.getDepositQuery = Joi.object({
   page: Joi.number().integer().min(1).default(1),
-  limit: Joi.number().integer().min(1).max(PAGINATION.MAX_PAGE_SIZE).default(PAGINATION.DEFAULT_PAGE_SIZE),
+  limit: Joi.number()
+    .integer()
+    .min(1)
+    .max(PAGINATION.MAX_PAGE_SIZE)
+    .default(PAGINATION.DEFAULT_PAGE_SIZE),
   driverUniqueId: Joi.alternatives()
     .try(Joi.string().valid("self"), uuidSchema)
     .optional(),

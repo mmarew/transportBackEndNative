@@ -62,7 +62,11 @@ const testCreateCommission = async ({ user, payload } = {}) => {
   if (candidates.length === 0) { console.warn("⏩ testCreateCommission skipped — no journeyDecisionUniqueId"); return { skipped: true }; }
 
   await seedDriverBalance();
-  try { await axios.get(backendURL + "/api/utils/clear-cache"); } catch { /* ignore */ }
+  // Cache clearing is an admin-only operational endpoint.
+  const adminToken = usersData.admin?.token || usersData.supperAdmin?.token;
+  if (adminToken) {
+    try { await axios.get(backendURL + "/api/utils/clear-cache", authConfig(adminToken)); } catch { /* ignore */ }
+  }
 
   for (const journeyDecisionUniqueId of candidates) {
     try {

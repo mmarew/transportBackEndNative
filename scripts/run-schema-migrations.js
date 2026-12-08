@@ -1,10 +1,10 @@
 /**
  * Standalone schema migration runner.
  *
- * createTable() automatically applies the membershipStatus conversion at
- * startup. Use this script when an existing deployment needs the remaining
- * idempotent ALTER/rebuild migrations (including assignmentStatus renames).
- * Safe to run multiple times.
+ * `createTable()` only creates a fresh database from the ordered
+ * `Database/schema/*.js` slices and seeds bootstrap rows; it never applies
+ * ALTER/rebuild migrations. Existing deployments run this script explicitly
+ * after deploying. Safe to run multiple times.
  */
 
 require("dotenv").config();

@@ -27,7 +27,7 @@
     "status:pm2": "pm2 status",
     "dev": "pm2 delete ecosystem.config.js && nodemon App.js",
     "start:cluster": "pm2 start ecosystem.config.js --watch",
-    "db:create": "curl -X POST http://localhost:3000/api/admin/createTable -H 'Content-Type: application/json'",
+    "db:create": "node scripts/create-database.js",
     "db:migrate": "node scripts/run-schema-migrations.js",
     "db:seed": "echo 'Usage: npm run db:seed -- --token=YOUR_SUPER_ADMIN_TOKEN' && echo 'Example: npm run db:seed -- --token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'",
     "nginx:start": "sudo nginx",

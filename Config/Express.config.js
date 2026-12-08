@@ -147,6 +147,14 @@ if (Config.NODE_ENV !== "production" || process.env.ENABLE_SWAGGER === "true") {
   );
 }
 
+// CWE-862: one DB-backed authorization gate for the whole `/api/admin/*`
+// surface. Mounted before the router so every current and future admin route is
+// covered by default instead of relying on each route remembering its guard.
+const {
+  verifyPlatformAdminAccess,
+} = require("../Middleware/VerifyPlatformAdminAccess");
+app.use("/api/admin", verifyPlatformAdminAccess);
+
 // API Routes - Protected by API Key
 // app.use("/", apiKeyAuth, Routes);
 app.use("/", Routes);

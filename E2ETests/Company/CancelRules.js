@@ -352,9 +352,12 @@ const runReplacementFlowTests = async () => {
   const companyUniqueId = companyAdmin.companies?.[0]?.companyUniqueId;
   const driverUserUniqueId = driver?.accountData?.userData?.userUniqueId;
   const vehicleUniqueId = driver?.accountData?.vehicle?.vehicleUniqueId;
+  // The user-filter lookup is on the admin surface; resolve with a platform
+  // admin token, not the company-admin token.
+  const lookupToken = usersData.admin?.token || companyAdmin.token;
   const replacementDriver = await resolveUserUniqueIdByPhone(
     companyAdmin.phoneNumber,
-    companyAdmin.token,
+    lookupToken,
     usersRoles.companyAdminRoleId,
   );
   if (!companyUniqueId || !driverUserUniqueId || !vehicleUniqueId || !replacementDriver) {

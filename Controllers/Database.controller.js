@@ -5,12 +5,15 @@ const { HTTP_STATUS, TIME } = require("../Utils/Constants");
 
 const createTableController = async (req, res, next) => {
   try {
-    // NOTE: Do NOT wrap in executeInTransaction here.
-    // executeInTransaction calls pool.getConnection() first, which requires
-    // the database to already exist. createTable() creates the database itself
-    // using its own dedicated connection before touching the pool.
-    const result = await databaseService.createTable();
-    res.status(HTTP_STATUS.OK).json(result);
+    // CWE-862 / defense-in-depth: schema DDL must never be triggered over HTTP.
+    // This endpoint used to be reachable without authentication and executed
+    // the full schema + migrations. Schema is now owned by deployment tooling:
+    // fresh databases run `npm run db:create`; existing ones `npm run db:migrate`.
+    res.status(HTTP_STATUS.GONE).json({
+      message: "Database schema is managed by migrations",
+      error:
+        "POST /api/admin/createTable no longer performs DDL. Run `npm run db:migrate` (or `npm run db:create` for a fresh database).",
+    });
   } catch (error) {
     next(error);
   }

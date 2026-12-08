@@ -1417,9 +1417,11 @@ const createTable = async () => {
     // Create the audit-history tables (one snapshot table per tracked entity)
     await adminConnection.query(historyTablesDdl);
 
-    // Membership queries use membershipStatus, so migrate both tables during
-    // startup. Other schema migrations remain explicit via npm run db:migrate.
-    await ensureCompanyMembershipStatusColumn(adminConnection);
+    // No ad-hoc ALTER/rebuild migrations here. `createTable()` only creates a
+    // fresh database from the current schema slices; existing deployments run
+    // the idempotent migrations explicitly via `npm run db:migrate`. Running
+    // schema changes implicitly at process startup made deploys race and let an
+    // unauthenticated HTTP endpoint mutate production DDL.
   } finally {
     await adminConnection.end();
   }

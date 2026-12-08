@@ -9,9 +9,8 @@
 //   6. company_target with 100 vehicles accepted
 //   7. individual_target with 9 vehicles accepted
 
-const axios = require("axios");
-const { backendURL, usersData, usersRoles, journeyStatusMap } = require("../constants");
-const { authConfig, findUserByPhone } = require("../Utils");
+const { usersData, usersRoles, journeyStatusMap } = require("../constants");
+const { findUserByPhone } = require("../Utils");
 const { pool } = require("../../Middleware/Database.config");
 const { ACTIVE_JOURNEY_STATUSES } = require("../../Services/DriverQueue/helpers");
 const uuid = () => require("uuid").v4();
@@ -21,7 +20,12 @@ const testBatchIds = [];
 
 // ── Setup: find shipper and vehicle type ─────────────────────────────────────
 const setupContext = async () => {
-  const token = usersData.shipper?.token || usersData.admin?.token;
+  // The lookup endpoint lives on the admin surface; use a platform admin token
+  // to resolve the shipper, then query the shipper's own data with that identity.
+  const token =
+    usersData.admin?.token ||
+    usersData.supperAdmin?.token ||
+    usersData.shipper?.token;
   const user = token
     ? await findUserByPhone({
         token,

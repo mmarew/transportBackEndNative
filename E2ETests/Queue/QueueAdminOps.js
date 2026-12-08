@@ -26,7 +26,6 @@ const {
   getQueueEntryByDriver,
   getJourneyDecisionCount,
   shipperToken,
-  dbToday,
   expectStatus,
 } = require("./helpers");
 
@@ -71,7 +70,8 @@ const testTQ34OverridePosition = async () => {
     }
 
     const qadminUserUniqueId = await getUserUniqueIdByPhone({
-      token: qadminToken(),
+      // The user-filter lookup is on the admin surface; use a platform admin.
+      token: usersData.admin?.token || qadminToken(),
       phoneNumber: usersData.queueOrgAdmin.phoneNumber,
     });
 

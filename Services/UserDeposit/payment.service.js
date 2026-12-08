@@ -112,7 +112,12 @@ const initiateSantimPayPaymentService = async ({
   userDepositCreatedBy,
 }) => {
   const { generatePaymentUrl } = require("../../Utils/SantimPayService");
-  const owner = resolvePaymentOwner({ ownerType, userUniqueId, driverUniqueId });
+
+  const owner = resolvePaymentOwner({
+    ownerType,
+    userUniqueId,
+    driverUniqueId,
+  });
 
   const { userDepositUniqueId } = await openPendingGatewayDeposit({
     sourceKey: "santimpay",
@@ -170,7 +175,11 @@ const initiateYagoutPayPaymentService = async ({
   userDepositCreatedBy,
 }) => {
   const { createCheckoutSession } = require("../../Utils/YagoutPayService");
-  const owner = resolvePaymentOwner({ ownerType, userUniqueId, driverUniqueId });
+  const owner = resolvePaymentOwner({
+    ownerType,
+    userUniqueId,
+    driverUniqueId,
+  });
 
   const { userDepositUniqueId } = await openPendingGatewayDeposit({
     sourceKey: "yagoutpay",
@@ -288,11 +297,14 @@ const applyGatewayResultToDeposit = async ({
       deposit.externalTransactionId &&
       deposit.externalTransactionId !== externalTransactionId
     ) {
-      logger.warn(`${gatewayName} webhook reference mismatch on completed deposit`, {
-        userDepositUniqueId: depositUniqueId,
-        storedTransactionId: deposit.externalTransactionId,
-        incomingTransactionId: externalTransactionId,
-      });
+      logger.warn(
+        `${gatewayName} webhook reference mismatch on completed deposit`,
+        {
+          userDepositUniqueId: depositUniqueId,
+          storedTransactionId: deposit.externalTransactionId,
+          incomingTransactionId: externalTransactionId,
+        },
+      );
     }
     return {
       userDepositUniqueId: depositUniqueId,
@@ -591,9 +603,8 @@ const handleYagoutPayWebhookService = async ({ rawBody, signatureHeader }) => {
   if (status === "COMPLETED") {
     try {
       const session = await getCheckoutSessionByRequestId(requestId);
-      const confirmed = YAGOUTPAY_SESSION_STATUS[
-        String(session?.status || "").toLowerCase()
-      ];
+      const confirmed =
+        YAGOUTPAY_SESSION_STATUS[String(session?.status || "").toLowerCase()];
       if (confirmed && confirmed !== "COMPLETED") {
         logger.warn("YagoutPay status check contradicts the webhook", {
           userDepositUniqueId: requestId,

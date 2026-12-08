@@ -43,6 +43,12 @@ const ADMIN_ONLY_GET_PATHS = [
   "/api/admin/userDelinquency",
   "/api/admin/userDelinquencyDecisions",
   "/api/admin/bannedUsers",
+  // Central-gate coverage: routes that previously accepted any valid session.
+  "/api/admin/statuses",
+  "/api/admin/tables",
+  "/api/admin/database/stats",
+  "/api/admin/getUserByFilterDetailed",
+  "/api/admin/getCanceledJourneyByFilter",
   ...ADMIN_REFERENCE_DATA_GET_PATHS,
 ];
 
@@ -73,6 +79,45 @@ const callGet = async (path, token, expectStatus) => {
     if (!error.response) throw error;
     const status = error.response.status;
     if (status === 404) return { notMounted: true };
+    if (!expectStatus.includes(status)) {
+      throw new Error(`expected ${expectStatus.join("/")}, got ${status}: ${errMsg(error)}`);
+    }
+    return error.response.data;
+  } finally {
+    disarmExpect(probe);
+  }
+};
+
+/**
+ * Generic negative/positive probe. Pass `token: null` for an unauthenticated
+ * request. Declares the expected status so the harness labels it as a guard
+ * probe instead of an unexpected backend failure.
+ */
+const callRequest = async ({
+  method,
+  path,
+  token = null,
+  expectStatus,
+  body,
+}) => {
+  const urlIncludes = path.split("?")[0];
+  const probe = armExpect(expectStatus, `${method} ${path} → ${expectStatus.join("/")}`, {
+    urlIncludes,
+  });
+  try {
+    const res = await axios.request({
+      method,
+      url: backendURL + path,
+      ...(token ? authConfig(token) : {}),
+      ...(body !== undefined ? { data: body } : {}),
+    });
+    if (!expectStatus.includes(res.status)) {
+      throw new Error(`expected ${expectStatus.join("/")}, got success (${res.status})`);
+    }
+    return res.data;
+  } catch (error) {
+    if (!error.response) throw error;
+    const status = error.response.status;
     if (!expectStatus.includes(status)) {
       throw new Error(`expected ${expectStatus.join("/")}, got ${status}: ${errMsg(error)}`);
     }
@@ -134,6 +179,147 @@ const runAdminRouteAuthorizationTests = async () => {
     } catch (error) {
       report.fail(`admin can read ${path}`, error.message);
     }
+  }
+
+  // Newly central-gated read routes must still serve an active admin.
+  const ADMIN_NEWLY_GUARDED_GET_PATHS = [
+    "/api/admin/statuses",
+    "/api/admin/vehicleTypes",
+    "/api/admin/tables",
+    "/api/admin/database/stats",
+    "/api/admin/userRoleStatus/current",
+  ];
+  for (const path of ADMIN_NEWLY_GUARDED_GET_PATHS) {
+    try {
+      const data = await callGet(path, adminToken, [200]);
+      if (data?.notMounted) {
+        report.skip(`admin can read ${path}`, "route not mounted");
+      } else {
+        report.pass(`admin can read ${path}`);
+      }
+    } catch (error) {
+      report.fail(`admin can read ${path}`, error.message);
+    }
+  }
+
+  // Vehicle types are non-sensitive reference data every authenticated client
+  // needs, so a shipper may read them. Writes stay admin-only (probed below).
+  try {
+    await callGet("/api/admin/vehicleTypes", shipperToken, [200]);
+    report.pass("shipper can read GET /api/admin/vehicleTypes (reference data)");
+  } catch (error) {
+    report.fail(
+      "shipper can read GET /api/admin/vehicleTypes (reference data)",
+      error.message,
+    );
+  }
+
+  // Writes on the admin surface are admin-only even for routes that previously
+  // accepted any valid session.
+  const writeProbes = [
+    {
+      method: "POST",
+      path: "/api/admin/statuses",
+      token: shipperToken,
+      body: { statusName: "unauthorized-probe" },
+      allowed: [401, 403],
+    },
+    {
+      method: "POST",
+      path: "/api/admin/vehicleTypes",
+      token: shipperToken,
+      body: { vehicleTypeName: "unauthorized-probe" },
+      allowed: [401, 403],
+    },
+    {
+      method: "DELETE",
+      path: "/api/admin/vehicleTypes/00000000-0000-4000-8000-000000000000",
+      token: shipperToken,
+      allowed: [401, 403],
+    },
+    {
+      method: "POST",
+      path: "/api/admin/canceledJourney",
+      token: shipperToken,
+      body: { canceledJourneyReason: "unauthorized-probe" },
+      allowed: [401, 403],
+    },
+    {
+      method: "DELETE",
+      path: "/api/admin/dropTables",
+      token: null,
+      body: { tables: ["__none__"] },
+      // 404 in production (maintenance surface hidden), 401 in development.
+      allowed: [401, 404],
+    },
+  ];
+
+  for (const probe of writeProbes) {
+    try {
+      await callRequest({
+        method: probe.method,
+        path: probe.path,
+        token: probe.token,
+        body: probe.body,
+        expectStatus: probe.allowed,
+      });
+      report.pass(
+        `${probe.token ? "shipper" : "anonymous"} denied on ${probe.method} ${probe.path}`,
+      );
+    } catch (error) {
+      report.fail(
+        `${probe.token ? "shipper" : "anonymous"} denied on ${probe.method} ${probe.path}`,
+        error.message,
+      );
+    }
+  }
+
+  // Schema DDL is no longer reachable over HTTP: the endpoint is a non-mutating
+  // migration hint even for an anonymous caller.
+  try {
+    await callRequest({
+      method: "POST",
+      path: "/api/admin/createTable",
+      token: null,
+      body: {},
+      expectStatus: [410],
+    });
+    report.pass("POST /api/admin/createTable is migration-managed (410, no DDL)");
+  } catch (error) {
+    report.fail("POST /api/admin/createTable is migration-managed (410, no DDL)", error.message);
+  }
+
+  // Operational endpoints that expose internals or mutate process state are
+  // no longer anonymous.
+  const anonymousOpsProbes = [
+    { path: "/api/utils/clear-cache", allowed: [401] },
+    { path: "/api/health/database", allowed: [401] },
+  ];
+  for (const probe of anonymousOpsProbes) {
+    try {
+      await callRequest({
+        method: "GET",
+        path: probe.path,
+        token: null,
+        expectStatus: probe.allowed,
+      });
+      report.pass(`anonymous denied on GET ${probe.path}`);
+    } catch (error) {
+      report.fail(`anonymous denied on GET ${probe.path}`, error.message);
+    }
+  }
+
+  // Liveness must stay public.
+  try {
+    await callRequest({
+      method: "GET",
+      path: "/api/health",
+      token: null,
+      expectStatus: [200, 503],
+    });
+    report.pass("GET /api/health remains public");
+  } catch (error) {
+    report.fail("GET /api/health remains public", error.message);
   }
 
   // Platform-wide dossiers stay closed to company admins (role 7); they use the

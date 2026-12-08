@@ -25,8 +25,9 @@ const devConfig = () => ({
 
 /**
  * POST /api/admin/createTable
- * Creates all tables from the predefined SQL schema.
- * Uses x-api-key for auth — safe to call on a fresh empty database.
+ * Schema DDL is no longer exposed over HTTP. The endpoint returns 410 and the
+ * deployment tooling (`npm run db:create` / `npm run db:migrate`) owns schema.
+ * Kept in the E2E flow so a misconfigured server still surfaces clearly.
  */
 const createTables = async () => {
   const url = backendURL + DATABASE_ENDPOINTS.CREATE_TABLE;
@@ -35,6 +36,13 @@ const createTables = async () => {
     console.log("✅ Tables created.");
     return res.data;
   } catch (error) {
+    if (error.response?.status === 410) {
+      console.log(
+        "ℹ️  createTable is migration-managed:",
+        error.response?.data?.error || "run npm run db:migrate",
+      );
+      return null;
+    }
     console.log("❌ Failed to create tables.");
     if (error.response) {
       console.log("Server responded with:", error.response.data);
@@ -186,7 +194,7 @@ const seedTestDocument = async ({
 /**
  * Full reset + seed flow.
  * Order matters:
- *   1. drop + create tables (no auth needed)
+ *   1. ensure the schema exists (managed by `npm run db:create` / startup)
  *   2. verify superAdmin OTP → sets token in usersData
  *   3. login superAdmin → sets token in usersData
  *   4. install predefined data (needs superAdmin token)

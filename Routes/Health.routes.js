@@ -9,9 +9,14 @@ const { getQueryStats } = require("../Middleware/QueryPerformance");
 const AppError = require("../Utils/AppError");
 const { currentDate } = require("../Utils/CurrentDate");
 const { HEALTH_ENDPOINTS } = require("./EndPoints/health.endpoints");
-const { clearCache: clearFixedDataCache } = require("../Services/FixedData.service");
 const { clearFixedDataCache: clearCacheController } = require("../Controllers/Health.controller");
 const { HTTP_STATUS } = require("../Utils/Constants");
+const { verifyTokenOfAxios } = require("../Middleware/VerifyToken");
+const { verifyAdminsIdentity } = require("../Middleware/VerifyUsersIdentity");
+
+// Liveness stays public. Anything that exposes database internals or mutates
+// process state is admin-only (CWE-862 / information disclosure).
+const adminOnly = [verifyTokenOfAxios, verifyAdminsIdentity];
 
 // Simple health check with DB reachability indicator
 router.get(HEALTH_ENDPOINTS.HEALTH_CHECK, async (req, res, next) => {
@@ -39,7 +44,7 @@ router.get(HEALTH_ENDPOINTS.HEALTH_CHECK, async (req, res, next) => {
 });
 
 // Enhanced database health check endpoint
-router.get(HEALTH_ENDPOINTS.DATABASE_HEALTH, async (req, res) => {
+router.get(HEALTH_ENDPOINTS.DATABASE_HEALTH, ...adminOnly, async (req, res) => {
   try {
     const health = await checkDatabaseHealth();
     const statusCode =
@@ -58,7 +63,7 @@ router.get(HEALTH_ENDPOINTS.DATABASE_HEALTH, async (req, res) => {
 });
 
 // Database statistics endpoint
-router.get(HEALTH_ENDPOINTS.DATABASE_STATS, async (req, res, next) => {
+router.get(HEALTH_ENDPOINTS.DATABASE_STATS, ...adminOnly, async (req, res, next) => {
   try {
     const stats = await getDatabaseStats();
     const queryStats = getQueryStats();
@@ -78,7 +83,7 @@ router.get(HEALTH_ENDPOINTS.DATABASE_STATS, async (req, res, next) => {
   }
 });
 
-// Clear FixedData cache (useful for test suites)
-router.get(HEALTH_ENDPOINTS.CLEAR_CACHE, clearCacheController);
+// Clear FixedData cache (used by test suites and ops; admin-only).
+router.get(HEALTH_ENDPOINTS.CLEAR_CACHE, ...adminOnly, clearCacheController);
 
 module.exports = router;
