@@ -16,7 +16,9 @@ const {
   initiateYagoutPay,
   getDepositQuery,
 } = require("../../Validations/UserDeposit.schema");
-const { USER_DEPOSIT_ENDPOINTS: EP } = require("../EndPoints/userDeposit.endpoints");
+const {
+  USER_DEPOSIT_ENDPOINTS: EP,
+} = require("../EndPoints/userDeposit.endpoints");
 
 // Create new deposit
 router.post(
