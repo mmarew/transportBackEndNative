@@ -12,16 +12,25 @@
 // These tests prove the denial with a shipper token across the admin-only GET
 // surface, and that an admin is still served.
 //
-// Lookup tables mounted under the same prefix (journeyStatus, delinquencyTypes,
-// cancellationReasons, tariffRateForVehicleType, vehicleOwnerships) are
-// read-only reference data used by the client apps; they require a session but
-// not an admin role, so they are intentionally absent from this list.
+// The five `/api/admin/*` reference-data routers (tariffRateForVehicleType,
+// vehicleOwnerships, cancellationReasons, journeyStatus, delinquencyTypes) are
+// mounted under the admin prefix too; a verified single-role Shipper could read
+// them before, so each router now enforces the same database-backed admin guard
+// as the sibling admin routers (router-level `router.use`, not per-route).
 
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
 const { report } = require("../Reporter");
 const { armExpect, disarmExpect } = require("../Expect");
+
+const ADMIN_REFERENCE_DATA_GET_PATHS = [
+  "/api/admin/tariffRateForVehicleType",
+  "/api/admin/vehicleOwnerships",
+  "/api/admin/cancellationReasons",
+  "/api/admin/journeyStatus",
+  "/api/admin/delinquencyTypes",
+];
 
 const ADMIN_ONLY_GET_PATHS = [
   "/api/admin/getOnlineDrivers",
@@ -34,6 +43,7 @@ const ADMIN_ONLY_GET_PATHS = [
   "/api/admin/userDelinquency",
   "/api/admin/userDelinquencyDecisions",
   "/api/admin/bannedUsers",
+  ...ADMIN_REFERENCE_DATA_GET_PATHS,
 ];
 
 const errMsg = (err) => {
@@ -109,6 +119,21 @@ const runAdminRouteAuthorizationTests = async () => {
     report.pass("admin can still read the banned-users list");
   } catch (error) {
     report.fail("admin can still read the banned-users list", error.message);
+  }
+
+  // The five reference-data routers must remain usable by an admin after the
+  // router-level guard was added.
+  for (const path of ADMIN_REFERENCE_DATA_GET_PATHS) {
+    try {
+      const data = await callGet(path, adminToken, [200]);
+      if (data?.notMounted) {
+        report.skip(`admin can read ${path}`, "route not mounted");
+      } else {
+        report.pass(`admin can read ${path}`);
+      }
+    } catch (error) {
+      report.fail(`admin can read ${path}`, error.message);
+    }
   }
 
   // Platform-wide dossiers stay closed to company admins (role 7); they use the

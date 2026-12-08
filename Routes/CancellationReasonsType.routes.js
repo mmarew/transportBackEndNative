@@ -6,6 +6,7 @@ const {
   getAllCancellationReasons,
 } = require("../Controllers/Cancellation.controller");
 const { verifyTokenOfAxios } = require("../Middleware/VerifyToken");
+const { verifyAdminsIdentity } = require("../Middleware/VerifyUsersIdentity");
 const Router = express.Router();
 
 const { validator } = require("../Middleware/Validator");
@@ -17,23 +18,24 @@ const {
 } = require("../Validations/CancellationReasons.schema");
 const { CANCELLATION_REASONS_TYPE_ENDPOINTS } = require("./EndPoints/cancellationReasonsType.endpoints");
 
+// CWE-862: this whole /api/admin/* router is admin-only. Enforce it once here
+// so every route it mounts — present and future — is covered.
+Router.use(verifyTokenOfAxios, verifyAdminsIdentity);
+
 Router.post(
   CANCELLATION_REASONS_TYPE_ENDPOINTS.ADD_CANCELLATION_REASONS,
-  verifyTokenOfAxios,
   validator(createCancellationReason),
   addCancellationReasons,
 );
 
 Router.get(
   CANCELLATION_REASONS_TYPE_ENDPOINTS.GET_ALL_CANCELLATION_REASONS,
-  verifyTokenOfAxios,
   validator(getCancellationReasonsQuery, "query"),
   getAllCancellationReasons,
 );
 
 Router.put(
   CANCELLATION_REASONS_TYPE_ENDPOINTS.UPDATE_CANCELLATION_REASONS,
-  verifyTokenOfAxios,
   validator(cancellationReasonParams, "params"),
   validator(updateCancellationReason),
   updateCancellationReasons,
@@ -41,7 +43,6 @@ Router.put(
 
 Router.delete(
   CANCELLATION_REASONS_TYPE_ENDPOINTS.DELETE_CANCELLATION_REASONS,
-  verifyTokenOfAxios,
   validator(cancellationReasonParams, "params"),
   deleteCancellationReasons,
 );

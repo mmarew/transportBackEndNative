@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const tariffRateForVehicleTypesController = require("../Controllers/TariffRateForVehicleTypes.controller");
 const { verifyTokenOfAxios } = require("../Middleware/VerifyToken");
+const { verifyAdminsIdentity } = require("../Middleware/VerifyUsersIdentity");
 
 const { validator } = require("../Middleware/Validator");
 const {
@@ -14,10 +15,13 @@ const {
   TARIFF_RATE_FOR_VEHICLE_TYPES_ENDPOINTS,
 } = require("./EndPoints/tariffRateForVehicleTypes.endpoints");
 
+// CWE-862: this whole /api/admin/* router is admin-only. Enforce it once here
+// so every route it mounts — present and future — is covered.
+router.use(verifyTokenOfAxios, verifyAdminsIdentity);
+
 // Create a new tariff rate for vehicle type
 router.post(
   TARIFF_RATE_FOR_VEHICLE_TYPES_ENDPOINTS.CREATE_TARIFF_RATE,
-  verifyTokenOfAxios,
   validator(createTariffRateForVehicle),
   tariffRateForVehicleTypesController.createTariffRateForVehicleType,
 );
@@ -30,7 +34,6 @@ router.post(
 //   GET /?tariffRateUniqueId=uuid&page=1&limit=5                      → filter by tariff rate
 router.get(
   TARIFF_RATE_FOR_VEHICLE_TYPES_ENDPOINTS.GET_ALL_TARIFF_RATES,
-  verifyTokenOfAxios,
   validator(getTariffRatesByFilterForVehicleTypesQuery, "query"),
   tariffRateForVehicleTypesController.getTariffRatesByFilterForVehicleTypes,
 );
@@ -38,7 +41,6 @@ router.get(
 // Update a tariff rate for vehicle type by UUID
 router.put(
   TARIFF_RATE_FOR_VEHICLE_TYPES_ENDPOINTS.UPDATE_TARIFF_RATE,
-  verifyTokenOfAxios,
   validator(tariffRateForVehicleParams, "params"),
   validator(updateTariffRateForVehicle),
   tariffRateForVehicleTypesController.updateTariffRateForVehicleType,
@@ -47,7 +49,6 @@ router.put(
 // Soft delete a tariff rate for vehicle type by UUID
 router.delete(
   TARIFF_RATE_FOR_VEHICLE_TYPES_ENDPOINTS.DELETE_TARIFF_RATE,
-  verifyTokenOfAxios,
   validator(tariffRateForVehicleParams, "params"),
   tariffRateForVehicleTypesController.deleteTariffRateForVehicleType,
 );
