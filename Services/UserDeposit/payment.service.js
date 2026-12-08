@@ -18,16 +18,19 @@ const AppError = require("../../Utils/AppError");
 /**
  * Shared shape for a gateway-initiated (hosted checkout) deposit.
  *
- * Both gateways follow the same contract: a PENDING UserDeposit row is created
- * before the checkout session, `depositURL` receives the hosted checkout URL,
- * and the gateway webhook moves the row to COMPLETED/FAILED and credits the
- * owner's UserBalance exactly once.
+ * Both gateways follow the same contract: the deposit unique id is generated up
+ * front (the gateway uses it as its own reference), the checkout session is
+ * created, and then the PENDING UserDeposit row is inserted exactly once with
+ * the final checkout URL. There is no placeholder URL and no follow-up UPDATE.
+ *
+ * Note the ordering is deliberate: the row only exists once the gateway has
+ * accepted the request. A gateway failure rolls back the surrounding
+ * transaction, so it cannot leave an orphan PENDING deposit behind.
  */
-const openPendingGatewayDeposit = async ({
+const ensureGatewayDepositSource = async ({
   sourceKey,
   sourceLabel,
   owner,
-  depositAmount,
   userDepositCreatedBy,
 }) => {
   const { createDepositSource } = require("../DepositSource.service");
@@ -54,30 +57,30 @@ const openPendingGatewayDeposit = async ({
     );
   }
 
-  const userDepositUniqueId = uuidv4();
-  // Placeholder required because UserDeposit.depositURL is NOT NULL. It is
-  // replaced with the real checkout URL immediately after the gateway call.
-  await createUserDeposit({
+  return depositSourceUniqueId;
+};
+
+/**
+ * Insert the gateway deposit with its final checkout URL in a single write.
+ */
+const createGatewayDeposit = async ({
+  userDepositUniqueId,
+  owner,
+  depositAmount,
+  depositSourceUniqueId,
+  depositURL,
+  userDepositCreatedBy,
+}) =>
+  createUserDeposit({
     userDepositUniqueId,
     userUniqueId: owner.userUniqueId,
     ownerType: owner.ownerType,
     depositAmount: parseFloat(depositAmount),
     depositSourceUniqueId,
-    depositURL: userDepositUniqueId,
+    depositURL,
     depositStatus: "PENDING",
     userDepositCreatedBy,
   });
-
-  return { userDepositUniqueId, depositSourceUniqueId };
-};
-
-const storeCheckoutUrl = async (userDepositUniqueId, paymentUrl) => {
-  const executor = transactionStorage.getStore() || pool;
-  await executor.query(
-    `UPDATE UserDeposit SET depositURL = ? WHERE userDepositUniqueId = ?`,
-    [paymentUrl, userDepositUniqueId],
-  );
-};
 
 const buildPaymentReason = (owner, depositAmount) =>
   owner.ownerType === "COMPANY"
@@ -119,13 +122,16 @@ const initiateSantimPayPaymentService = async ({
     driverUniqueId,
   });
 
-  const { userDepositUniqueId } = await openPendingGatewayDeposit({
+  const depositSourceUniqueId = await ensureGatewayDepositSource({
     sourceKey: "santimpay",
     sourceLabel: "SantimPay Automatic Payment",
     owner,
-    depositAmount,
     userDepositCreatedBy,
   });
+
+  // The gateway signs our deposit id into the checkout token, so generate it
+  // before the call; the row itself is written afterwards.
+  const userDepositUniqueId = uuidv4();
 
   // 4. Generate SantimPay payment URL
   const paymentUrl = await generatePaymentUrl({
@@ -135,10 +141,16 @@ const initiateSantimPayPaymentService = async ({
     phoneNumber: phoneNumber,
   });
 
-  // Persist the checkout URL as the deposit's original reference. The webhook
-  // stores the gateway txnId in externalTransactionId instead of overwriting
-  // this value.
-  await storeCheckoutUrl(userDepositUniqueId, paymentUrl);
+  // Persist the deposit with the final checkout URL in one write. The webhook
+  // stores the gateway txnId in externalTransactionId later.
+  await createGatewayDeposit({
+    userDepositUniqueId,
+    owner,
+    depositAmount,
+    depositSourceUniqueId,
+    depositURL: paymentUrl,
+    userDepositCreatedBy,
+  });
 
   return {
     userDepositUniqueId,
@@ -153,9 +165,9 @@ const initiateSantimPayPaymentService = async ({
  *
  * Same contract as SantimPay:
  * 1. Ensure the "yagoutpay" deposit source exists.
- * 2. Create a PENDING UserDeposit whose unique id is our `requestId` at the
- *    gateway (so a retried call returns the same open checkout session).
- * 3. Create the YagoutPay checkout session and store `checkoutUrl`.
+ * 2. Generate our deposit id and use it as the gateway `requestId` when
+ *    creating the checkout session.
+ * 3. Insert the PENDING deposit with the returned `checkoutUrl` in one write.
  * 4. Return `paymentUrl` for the app to open in a WebView.
  *
  * The webhook (not the redirect) settles the deposit, because a redirect is
@@ -181,13 +193,16 @@ const initiateYagoutPayPaymentService = async ({
     driverUniqueId,
   });
 
-  const { userDepositUniqueId } = await openPendingGatewayDeposit({
+  const depositSourceUniqueId = await ensureGatewayDepositSource({
     sourceKey: "yagoutpay",
     sourceLabel: "YagoutPay Automatic Payment",
     owner,
-    depositAmount,
     userDepositCreatedBy,
   });
+
+  // The gateway uses our deposit id as its requestId, so generate it first and
+  // write the deposit with the returned checkout URL in one insert.
+  const userDepositUniqueId = uuidv4();
 
   const session = await createCheckoutSession({
     requestId: userDepositUniqueId,
@@ -196,7 +211,14 @@ const initiateYagoutPayPaymentService = async ({
     customerPhone: phoneNumber,
   });
 
-  await storeCheckoutUrl(userDepositUniqueId, session.checkoutUrl);
+  await createGatewayDeposit({
+    userDepositUniqueId,
+    owner,
+    depositAmount,
+    depositSourceUniqueId,
+    depositURL: session.checkoutUrl,
+    userDepositCreatedBy,
+  });
 
   return {
     userDepositUniqueId,
