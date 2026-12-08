@@ -20,6 +20,7 @@ const path = require("path");
 const { v4: uuidv4 } = require("uuid");
 const logger = require("./logger");
 const Config = require("./Config");
+const { signUploadUrl } = require("./SignedUploadUrl");
 
 /**
  * Absolute path to the uploads folder on the VPS.
@@ -94,16 +95,20 @@ async function deleteFromFTP(filename) {
 }
 
 /**
- * Resolves a stored document path/URL to the current full public URL.
+ * Resolves a stored document path/URL to a signed, expiring public URL.
  *
  * Handles both formats:
  *   - New relative paths:  "/uploads/filename.png"
  *   - Legacy full URLs:    "https://old-domain.com/uploads/filename.png"
  *
- * Always returns: "{APP_API_URL}/uploads/filename.png"
+ * Always returns: "{APP_API_URL}/uploads/filename.png?exp=...&sig=..."
+ *
+ * The signature is what makes the file fetchable (see Utils/SignedUploadUrl.js).
+ * Stored values stay unsigned so changing APP_API_URL or the signing key never
+ * requires a data migration.
  *
  * @param {string|null} storedPath - The value from AttachedDocuments.attachedDocumentName
- * @returns {string|null} The full public URL, or null if input is falsy.
+ * @returns {string|null} The signed full URL, or null if input is falsy/unsafe.
  */
 function resolveDocumentUrl(storedPath) {
   if (!storedPath) {return null;}
@@ -112,13 +117,13 @@ function resolveDocumentUrl(storedPath) {
 
   // Already a relative path → just prepend base URL
   if (storedPath.startsWith("/uploads/")) {
-    return `${baseUrl}${storedPath}`;
+    return signUploadUrl(`${baseUrl}${storedPath}`);
   }
 
   // Legacy full URL → extract the /uploads/... part and re-attach current base
   const uploadsIdx = storedPath.indexOf("/uploads/");
   if (uploadsIdx !== -1) {
-    return `${baseUrl}${storedPath.slice(uploadsIdx)}`;
+    return signUploadUrl(`${baseUrl}${storedPath.slice(uploadsIdx)}`);
   }
 
   // Fallback: return as-is (external URL or unknown format)

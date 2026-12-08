@@ -33,6 +33,7 @@ const ADMIN_ONLY_GET_PATHS = [
   "/api/admin/userRoleStatusCurrent",
   "/api/admin/userDelinquency",
   "/api/admin/userDelinquencyDecisions",
+  "/api/admin/bannedUsers",
 ];
 
 const errMsg = (err) => {
@@ -103,6 +104,13 @@ const runAdminRouteAuthorizationTests = async () => {
     report.fail("admin can still read the user-delinquency list", error.message);
   }
 
+  try {
+    await callGet("/api/admin/bannedUsers", adminToken, [200]);
+    report.pass("admin can still read the banned-users list");
+  } catch (error) {
+    report.fail("admin can still read the banned-users list", error.message);
+  }
+
   // Platform-wide dossiers stay closed to company admins (role 7); they use the
   // company-scoped delinquency routes for their own drivers.
   const companyAdminToken = usersData?.companyAdmin?.token;
@@ -118,6 +126,16 @@ const runAdminRouteAuthorizationTests = async () => {
     report.pass("company admin denied the platform-wide delinquency list");
   } catch (error) {
     report.fail("company admin denied the platform-wide delinquency list", error.message);
+  }
+
+  try {
+    await callGet("/api/admin/bannedUsers", companyAdminToken, [401, 403]);
+    report.pass("company admin denied the platform-wide banned-users list");
+  } catch (error) {
+    report.fail(
+      "company admin denied the platform-wide banned-users list",
+      error.message,
+    );
   }
 };
 

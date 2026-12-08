@@ -102,6 +102,7 @@ const {
 const {
   runAdminRouteAuthorizationTests,
 } = require("./Security/AdminRouteAuthorization");
+const { runUploadAccessTests } = require("./Security/UploadAccess");
 const { runQueueTests } = require("./Queue");
 const {
   runVehicleRegistrationTargetTests,
@@ -219,6 +220,8 @@ const initiateTest = async () => {
       "runAdminRouteAuthorizationTests",
       runAdminRouteAuthorizationTests,
     )();
+    // CWE-306: /uploads must not be anonymously readable.
+    await safe("runUploadAccessTests", runUploadAccessTests)();
 
     // ── Document Endpoint Tests ────────────────────────────────────────────────
     const runDocumentTests = async () => {

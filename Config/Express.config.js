@@ -111,8 +111,21 @@ app.use(scannerBlock);
 
 // --- ROUTES ---
 
-// Serve static files from the 'uploads' directory
-app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
+// Uploaded files are private (compliance documents, licences, signatures).
+// Do NOT serve this directory with a bare express.static(): that made every
+// file readable by anyone who knew the URL (CWE-306). The guard accepts a
+// signed, expiring URL or a valid authenticated session.
+const { verifyUploadAccess } = require("../Middleware/VerifyUploadAccess");
+app.use(
+  "/uploads",
+  verifyUploadAccess,
+  express.static(path.join(__dirname, "../uploads"), {
+    setHeaders: (res) => {
+      // Responses can be user-specific, so never let a shared proxy cache them.
+      res.setHeader("Cache-Control", "private, max-age=300");
+    },
+  }),
+);
 app.use("/Assets", express.static(path.join(__dirname, "../Assets")));
 
 // API Documentation - Swagger UI.

@@ -6,7 +6,7 @@ const fs = require("fs");
 
 const BYTES_PER_KB = 1024;
 const path = require("path");
-const Config = require("../Utils/Config");
+const { resolveDocumentUrl } = require("../Utils/FTPHandler");
 const { HTTP_STATUS } = require("../Utils/Constants");
 
 const AdminController = {
@@ -160,7 +160,7 @@ const AdminController = {
             name: file,
             size: (stats.size / BYTES_PER_KB).toFixed(DOMAIN.DECIMAL_PLACES) + " KB",
             mtime: stats.mtime,
-            url: `${Config.APP_API_URL}/uploads/${file}`,
+            url: resolveDocumentUrl(`/uploads/${file}`),
           };
         })
         .sort((a, b) => b.mtime - a.mtime); // Newest first

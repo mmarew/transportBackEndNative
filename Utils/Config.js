@@ -36,6 +36,13 @@ const Config = {
   APP_API_URL: (
     process.env.APP_API_URL || "https://app.dynamicsroute.tech"
   ).replace(/\/+$/, ""),
+  // Lifetime of signed /uploads links handed to clients. Short enough that a
+  // leaked URL stops working, long enough that an open dashboard keeps loading
+  // its images. Capped at 7 days in Utils/SignedUploadUrl.js.
+  UPLOAD_URL_TTL_SECONDS: positiveNumber(
+    process.env.UPLOAD_URL_TTL_SECONDS,
+    24 * 60 * 60,
+  ),
   // OSRM routing (used by the driver route-corridor job search). The same
   // instance the mobile apps already call for route drawing.
   OSRM_BASE_URL: (
