@@ -236,6 +236,18 @@ const Config = {
     OTP_VERIFY_IP_RATE_MAX_ATTEMPTS:
       Number(process.env.OTP_VERIFY_IP_RATE_MAX_ATTEMPTS) ||
       (process.env.NODE_ENV === "production" ? 100 : 1000),
+    // Registration creates an account and immediately issues a phone OTP and
+    // an email verification token. Cap it per IP independently of the generic
+    // /api/user bucket so one host cannot drive an SMS/email flood.
+    REGISTRATION_RATE_MAX_ATTEMPTS:
+      Number(process.env.REGISTRATION_RATE_MAX_ATTEMPTS) ||
+      (process.env.NODE_ENV === "production" ? 10 : 500),
+    // Unauthenticated verification-link/email endpoints (verify email, verify
+    // phone, report wrong email). Generous enough for shared NATs, still
+    // bounded per IP.
+    VERIFICATION_RATE_MAX_ATTEMPTS:
+      Number(process.env.VERIFICATION_RATE_MAX_ATTEMPTS) ||
+      (process.env.NODE_ENV === "production" ? 100 : 2000),
     // CWE-799: per-identity OTP ISSUANCE throttle. This is independent of the
     // per-IP cap above and is stored in a shared DB table so every PM2 instance
     // counts the same bucket. These defaults stop the reported
