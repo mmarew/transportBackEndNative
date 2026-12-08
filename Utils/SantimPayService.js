@@ -237,11 +237,13 @@ async function generatePaymentUrl({
         // Surface a client-facing reason when the gateway rejected the
         // request itself. Credential/config failures are not the driver's
         // fault, so report those as a safe temporary-unavailable error.
-        const rawReason = [upstream?.Reason, upstream?.reason, upstream?.message]
-          .find(value => typeof value === "string" && value.trim());
+        const rawReason = [
+          upstream?.Reason,
+          upstream?.reason,
+          upstream?.message,
+        ].find((value) => typeof value === "string" && value.trim());
         const reason =
-          rawReason &&
-          rawReason.length <= DOMAIN.MAX_UPSTREAM_REASON_LENGTH
+          rawReason && rawReason.length <= DOMAIN.MAX_UPSTREAM_REASON_LENGTH
             ? rawReason.trim()
             : null;
         const AppError = require("./AppError");
@@ -252,7 +254,9 @@ async function generatePaymentUrl({
           )
         ) {
           throw new AppError(
-            "SantimPay is temporarily unavailable. Please try again later.",
+            "reason is" +
+              reason +
+              " \nSantimPay is temporarily unavailable. Please try again later.",
             HTTP_STATUS.BAD_GATEWAY,
           );
         }
@@ -327,10 +331,16 @@ function payloadMatchesBody(payload, body) {
     if (JSON.stringify(parsedBody[key]) === JSON.stringify(payload[key])) {
       return true;
     }
-    if (key === "Status" && JSON.stringify(parsedBody[key]) === JSON.stringify(payload.status)) {
+    if (
+      key === "Status" &&
+      JSON.stringify(parsedBody[key]) === JSON.stringify(payload.status)
+    ) {
       return true;
     }
-    if (key === "status" && JSON.stringify(parsedBody[key]) === JSON.stringify(payload.Status)) {
+    if (
+      key === "status" &&
+      JSON.stringify(parsedBody[key]) === JSON.stringify(payload.Status)
+    ) {
       return true;
     }
     return false;
