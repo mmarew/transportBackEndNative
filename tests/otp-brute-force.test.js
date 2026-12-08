@@ -239,4 +239,46 @@ describe("verifyUserByOTP identity non-disclosure (CWE-204)", () => {
       message: "Invalid OTP. Please check the OTP and try again.",
     });
   });
+
+  test("expired OTP is indistinguishable from a wrong OTP", async () => {
+    setCredential({ loginOtpExpiresAt: "2020-01-01 00:00:00" });
+
+    await expect(verifyUserByOTP(req())).rejects.toMatchObject({
+      statusCode: 401,
+      message: "Invalid OTP. Please check the OTP and try again.",
+    });
+  });
+
+  test("role mismatch is indistinguishable from a wrong OTP", async () => {
+    getData.mockResolvedValue([{ roleId: 1 }]);
+
+    await expect(verifyUserByOTP(req())).rejects.toMatchObject({
+      statusCode: 401,
+      message: "Invalid OTP. Please check the OTP and try again.",
+    });
+  });
+
+  test("account without a role is indistinguishable from a wrong OTP", async () => {
+    getData.mockResolvedValue([]);
+
+    await expect(verifyUserByOTP(req())).rejects.toMatchObject({
+      statusCode: 401,
+      message: "Invalid OTP. Please check the OTP and try again.",
+    });
+  });
+
+  test("multi-role account without a roleId is indistinguishable from a wrong OTP", async () => {
+    getData.mockResolvedValue([{ roleId: 2 }, { roleId: 1 }]);
+
+    await expect(
+      verifyUserByOTP({
+        body: { phoneNumber: PHONE, OTP },
+        ip: "127.0.0.1",
+        headers: { "user-agent": "otp-brute-force-test" },
+      }),
+    ).rejects.toMatchObject({
+      statusCode: 401,
+      message: "Invalid OTP. Please check the OTP and try again.",
+    });
+  });
 });

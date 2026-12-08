@@ -103,6 +103,7 @@ const {
   runAdminRouteAuthorizationTests,
 } = require("./Security/AdminRouteAuthorization");
 const { runUploadAccessTests } = require("./Security/UploadAccess");
+const { runOtpEnumerationTests } = require("./Security/OtpEnumeration");
 const { runQueueTests } = require("./Queue");
 const {
   runVehicleRegistrationTargetTests,
@@ -222,6 +223,8 @@ const initiateTest = async () => {
     )();
     // CWE-306: /uploads must not be anonymously readable.
     await safe("runUploadAccessTests", runUploadAccessTests)();
+    // CWE-204: OTP verification must not distinguish unknown accounts or roles.
+    await safe("runOtpEnumerationTests", runOtpEnumerationTests)();
 
     // ── Document Endpoint Tests ────────────────────────────────────────────────
     const runDocumentTests = async () => {

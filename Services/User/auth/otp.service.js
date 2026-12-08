@@ -362,10 +362,11 @@ const verifyUserByOTP = async (req) => {
 
     const otpExpiresAt = toEatDatetimeString(credential.loginOtpExpiresAt);
     if (otpExpiresAt && otpExpiresAt <= now) {
-      throw new AppError(
-        "OTP has expired. Please log in again to receive a new one.",
-        AppError.GONE,
-      );
+      // CWE-204: an unknown identity gets the generic 401 below. Returning a
+      // distinct 410/"expired" response here would reveal that the account
+      // exists. Burn equivalent hashing work so timing matches too.
+      await burnNonDisclosingOtpWork();
+      throw new AppError(GENERIC_OTP_FAILURE_MESSAGE, AppError.UNAUTHORIZED);
     }
     const attempts = Number(credential.loginOtpAttempts || 0);
     if (attempts >= DOMAIN.LOGIN_OTP_MAX_ATTEMPTS) {
@@ -486,22 +487,34 @@ const verifyUserByOTP = async (req) => {
     },
   });
   if (!userRoles || userRoles.length === 0) {
-    throw new AppError(
-      "No active role assigned to this account.",
-      AppError.FORBIDDEN,
-    );
+    // CWE-204: never disclose role/account state. Every rejection from here on
+    // uses the same status and message as a wrong OTP so "user not found in
+    // this role" can no longer be used to enumerate accounts or role links.
+    logger.application.securityEvent("otp_verification_role_rejected", {
+      ...securityContext(req),
+      roleId: roleId ? Number(roleId) : null,
+      reason: "no-role",
+    });
+    throw new AppError(GENERIC_OTP_FAILURE_MESSAGE, AppError.UNAUTHORIZED);
   }
   if (!roleId) {
     const roleIds = [...new Set(userRoles.map((row) => row.roleId))];
     if (roleIds.length > 1) {
-      throw new AppError(
-        "This account holds multiple roles. Sign in from the application for the role you need.",
-        AppError.BAD_REQUEST,
-      );
+      logger.application.securityEvent("otp_verification_role_rejected", {
+        ...securityContext(req),
+        roleId: null,
+        reason: "multiple-roles",
+      });
+      throw new AppError(GENERIC_OTP_FAILURE_MESSAGE, AppError.UNAUTHORIZED);
     }
     roleId = roleIds[0];
   } else if (!userRoles.some((row) => row.roleId === roleId)) {
-    throw new AppError("user not found in this role", AppError.UNAUTHORIZED);
+    logger.application.securityEvent("otp_verification_role_rejected", {
+      ...securityContext(req),
+      roleId: Number(roleId),
+      reason: "role-not-held",
+    });
+    throw new AppError(GENERIC_OTP_FAILURE_MESSAGE, AppError.UNAUTHORIZED);
   }
 
   // CWE-613: a correct OTP must not mint a session for a banned role. Checked
