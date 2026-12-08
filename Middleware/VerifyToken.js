@@ -395,6 +395,37 @@ const verifyIfUserIsAdminSuperAdminOrCompanyAdmin = async (req, res, next) => {
 };
 
 /**
+ * Middleware: restrict driver-only endpoints (for example a driver wallet
+ * top-up) to the driver role.
+ *
+ * Runs after `verifyTokenOfAxios`, so `req.user` is the DB-backed session
+ * identity; there is no second JWT parse and no risk of trusting a stale token
+ * role. 401 when identity is missing, 403 when the caller is authenticated but
+ * is not a driver (see the status-code convention at the top of this file).
+ *
+ * @param {import('express').Request} req - Express request.
+ * @param {import('express').Response} res - Express response.
+ * @param {import('express').NextFunction} next - Express next.
+ */
+const verifyIfUserIsDriver = (req, res, next) => {
+  const roleId = Number(req?.user?.roleId);
+
+  if (!Number.isInteger(roleId)) {
+    return next(
+      new AppError("Authorization header missing", AppError.UNAUTHORIZED),
+    );
+  }
+
+  if (roleId !== usersRoles.driverRoleId) {
+    return next(
+      new AppError("Only drivers can use this action", AppError.FORBIDDEN),
+    );
+  }
+
+  next();
+};
+
+/**
  * Roles allowed to CREATE an assignment (pair a company's slot with one of its
  * vehicles/driver): platform admin (3), platform super admin (6), company admin
  * (7) and company dispatcher (10).
@@ -574,6 +605,7 @@ module.exports = {
   verifyIfUserIsAdminOrSupperAdmin,
   verifyIfUserIsAdminOrSupperAdminOrCompanyAdmin,
   verifyIfUserIsAdminSuperAdminOrCompanyAdmin,
+  verifyIfUserIsDriver,
   verifyIfUserIsAdminSuperAdminCompanyAdminOrDispatcher,
   verifyIfUserIsQueueOrgAdmin,
   verifyIfUserIsAdminSuperAdminCompanyAdminOrQueueOrgAdmin,

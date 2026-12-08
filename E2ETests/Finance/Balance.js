@@ -5,6 +5,7 @@ const { pool } = require("../../Middleware/Database.config");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
 const { report } = require("../Reporter");
+const { armExpect, disarmExpect } = require("../Expect");
 
 const santimPayConfigured = [
   process.env.SANTIMPAY_MERCHANT_ID,
@@ -477,6 +478,38 @@ const testDeleteUserDeposit = async () => {
 };
 
 const testInitiateSantimPay = async () => {
+  // Driver-only endpoint: a shipper session must be rejected by the role guard
+  // before any gateway call or deposit row is created.
+  const shipperToken = usersData?.shipper?.token;
+  if (shipperToken) {
+    const path = "/api/finance/userDeposit/initiateSantimPay";
+    const probe = armExpect([403], `POST ${path} as shipper → 403`, {
+      urlIncludes: path,
+    });
+    try {
+      await axios.post(
+        backendURL + path,
+        { depositAmount: 1000 },
+        authConfig(shipperToken),
+      );
+      report.fail(
+        "shipper denied on POST initiateSantimPay",
+        "expected 403, got success",
+      );
+    } catch (err) {
+      if (err.response?.status === 403) {
+        report.pass("shipper denied on POST initiateSantimPay (driver-only)");
+      } else {
+        report.fail(
+          "shipper denied on POST initiateSantimPay",
+          `expected 403, got ${err.response?.status || errMsg(err)}`,
+        );
+      }
+    } finally {
+      disarmExpect(probe);
+    }
+  }
+
   const token = usersData?.driver?.token;
   if (!token)
     return report.skip(

@@ -4,6 +4,7 @@ const controller = require("../../Controllers/UserDeposit.controller");
 const {
   verifyTokenOfAxios,
   verifyIfUserIsAdminOrSupperAdmin,
+  verifyIfUserIsDriver,
 } = require("../../Middleware/VerifyToken");
 
 const { validator } = require("../../Middleware/Validator");
@@ -50,10 +51,12 @@ router.delete(
   controller.deleteUserDepositByUniqueId,
 );
 
-// Initiate SantimPay payment
+// Initiate SantimPay payment — driver wallet top-up only. Company deposits use
+// the company-scoped finance routes instead.
 router.post(
   EP.ROUTER.INITIATE_SANTIM_PAY,
   verifyTokenOfAxios,
+  verifyIfUserIsDriver,
   validator(initiateSantimPay),
   controller.initiateSantimPayPayment,
 );
@@ -66,10 +69,11 @@ router.post(
 //   controller.getSignedToken,
 // );
 
-// Initiate YagoutPay hosted checkout
+// Initiate YagoutPay hosted checkout — driver wallet top-up only.
 router.post(
   EP.ROUTER.INITIATE_YAGOUT_PAY,
   verifyTokenOfAxios,
+  verifyIfUserIsDriver,
   validator(initiateYagoutPay),
   controller.initiateYagoutPayPayment,
 );
