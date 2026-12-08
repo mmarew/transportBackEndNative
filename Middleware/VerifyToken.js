@@ -5,8 +5,14 @@ const { usersRoles } = require("../Utils/ListOfSeedData");
 const { pool } = require("./Database.config");
 const Config = require("../Utils/Config");
 const logger = require("../Utils/logger");
-const { validateSession, touchSession } = require("../Utils/SessionRegistry");
+const {
+  validateSession,
+  touchSession,
+  revokeSessionsForRole,
+  SESSION_REVOKE_REASONS,
+} = require("../Utils/SessionRegistry");
 const { getTokenFromRequest } = require("../Utils/AuthCookie");
+const { getUserRoleAccessBlock } = require("../Utils/UserAccessState");
 const secretKey = Config.SECRET_KEY;
 
 // lastSeenAt is audit data, not auth data: writing it on every request would
@@ -112,6 +118,55 @@ const verifyTokenOfAxios = async (req, res, next) => {
       return next(new AppError("Invalid token", AppError.UNAUTHORIZED));
     }
 
+    // CWE-613: a token minted before a ban must stop working immediately, not
+    // when it expires. The session row is authoritative for the role, and the
+    // check also covers auto-bans that only write BannedUsers. On a hit, every
+    // live session for the role is revoked so a later unban always requires a
+    // fresh OTP login instead of resurrecting an old token.
+    const sessionRoleId = session.roleId ?? data?.roleId;
+    let accessBlock;
+    try {
+      accessBlock = await getUserRoleAccessBlock(userUniqueId, sessionRoleId);
+    } catch (banCheckError) {
+      logger.error('[VerifyToken] Access-state lookup failed', {
+        userUniqueId,
+        roleId: sessionRoleId,
+        error: banCheckError.message,
+      });
+      return next(
+        new AppError(
+          "Unable to verify your account status. Please try again.",
+          AppError.SERVICE_UNAVAILABLE,
+        ),
+      );
+    }
+    if (accessBlock) {
+      logger.application.securityEvent("token_rejected_banned_role", {
+        userUniqueId,
+        roleId: sessionRoleId,
+        sid,
+        banUniqueId: accessBlock.banUniqueId,
+        statusId: accessBlock.statusId,
+      });
+      revokeSessionsForRole({
+        userUniqueId,
+        roleId: sessionRoleId,
+        reason: SESSION_REVOKE_REASONS.ADMIN_REVOKE,
+      }).catch((revokeError) => {
+        logger.debug('[VerifyToken] Failed to revoke banned role sessions', {
+          userUniqueId,
+          roleId: sessionRoleId,
+          error: revokeError.message,
+        });
+      });
+      return next(
+        new AppError(
+          "This account is suspended or banned. Please contact support.",
+          AppError.FORBIDDEN,
+        ),
+      );
+    }
+
     req.sessionUniqueId = sid;
 
     const lastSeenMs = session.lastSeenAt ? new Date(session.lastSeenAt).getTime() : 0;
@@ -168,6 +223,27 @@ const verifyTokenOfWS = async (tokenData) => {
       : null;
     if (!session) {
       return { valid: false, status: "error", error: "Invalid token" };
+    }
+
+    // Same CWE-613 guard as HTTP: a socket must not outlive a ban. Revoking the
+    // role's sessions also disconnects any already-open sockets.
+    const userUniqueId = decoded?.data?.userUniqueId;
+    const sessionRoleId = session.roleId ?? decoded?.data?.roleId;
+    const accessBlock = await getUserRoleAccessBlock(
+      userUniqueId,
+      sessionRoleId,
+    );
+    if (accessBlock) {
+      await revokeSessionsForRole({
+        userUniqueId,
+        roleId: sessionRoleId,
+        reason: SESSION_REVOKE_REASONS.ADMIN_REVOKE,
+      });
+      return {
+        valid: false,
+        status: "error",
+        error: "This account is suspended or banned",
+      };
     }
 
     decoded.sessionUniqueId = sid;

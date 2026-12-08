@@ -4,7 +4,7 @@ const { v4: uuidv4 } = require("uuid");
 const { currentDate } = require("../../Utils/CurrentDate");
 const AppError = require("../../Utils/AppError");
 const { PAGINATION } = require("../../Utils/Constants");
-const { db } = require("../CompanyHelper.service");
+const { db, assertCompanyAccess } = require("../CompanyHelper.service");
 const { getData } = require("../../CRUD/Read/ReadData");
 const logger = require("../../Utils/logger");
 
@@ -53,7 +53,17 @@ const submitBid = async (data) => {
     proposedShippingDate,
     proposedDeliveryDate,
     bidNotes,
+    actor,
   } = data;
+
+  // Authorization: bidding is a company-scoped action. The caller must be an
+  // active member of the company they are bidding for (platform admins may bid
+  // on any company). Without this, any authenticated user could create a bid in
+  // another company's name by passing its companyUniqueId.
+  if (!actor?.userUniqueId) {
+    throw new AppError("Authentication required", AppError.UNAUTHORIZED);
+  }
+  await assertCompanyAccess(actor, companyUniqueId);
 
   // Company must be approved (registration-level check)
   const [companyRow] = await getData({

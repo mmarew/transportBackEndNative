@@ -75,6 +75,8 @@ exports.deleteCompany = async (req, res, next) => {
 exports.getCompanyHistory = async (req, res, next) => {
   try {
     const { companyUniqueId } = req.params;
+    // Companies may only read their own profile history; platform admins bypass.
+    await assertCompanyAccess(req.user, companyUniqueId);
     const { page, limit, fieldName, source } = req.query;
     const result = await getHistory(companyUniqueId, { page, limit, fieldName, source });
     ServerResponder(res, result);

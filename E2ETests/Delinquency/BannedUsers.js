@@ -3,9 +3,48 @@
 
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
+const { authConfig } = require("../Utils");
+const { report } = require("../Reporter");
+const { apiVerifyUserByOTP } = require("../Auth/authApi");
 
 const BASE_URL = "/api/admin/bannedUsers";
 const bans = { data: null };
+
+// Resolve a ban target from its own live token. We intentionally use a
+// throwaway canonical user (shipper2) instead of the main driver so a ban does
+// not disturb the journey/status state later phases rely on.
+const resolveBanTarget = async (targetType) => {
+  const target = usersData?.[targetType];
+  if (!target?.token) return null;
+
+  try {
+    const res = await axios.get(
+      backendURL + "/me/account",
+      authConfig(target.token),
+    );
+    // ServerResponder returns the payload at the top level (no `data` wrapper)
+    // for account endpoints, so accept both shapes.
+    const data = res.data?.data ?? res.data;
+    const userData = data?.userData;
+    const userRoleUniqueId =
+      userData?.userRoleUniqueId || userData?.userRole?.userRoleUniqueId;
+    return {
+      type: targetType,
+      userRoleUniqueId,
+      phoneNumber: target.phoneNumber,
+      roleId: target.roleId,
+      // The account-status endpoint already reports the effective status (1 for
+      // a healthy shipper), which is what an unban should restore.
+      statusId: data?.status ?? userData?.statusId ?? 1,
+    };
+  } catch (error) {
+    console.warn(
+      `⚠️  Could not resolve ban target ${targetType}:`,
+      error.response?.data?.error || error.message,
+    );
+    return null;
+  }
+};
 
 // ── GET banned users ──────────────────────────────────────────────────────────
 const testGetBannedUsers = async ({ user } = {}) => {
@@ -148,7 +187,15 @@ const testDeactivateBan = async ({ user, banUniqueId }) => {
 };
 
 // ── UNBAN user (delete) ───────────────────────────────────────────────────────
-const testUnbanUser = async ({ user, banUniqueId }) => {
+// The controller reads query params (not a body), so banUniqueId + the identity
+// and target status are all sent in the URL.
+const testUnbanUser = async ({
+  user,
+  banUniqueId,
+  phoneNumber,
+  roleId,
+  newStatusId,
+} = {}) => {
   try {
     const token = user?.token;
     if (!token) throw new Error("token not found");
@@ -158,7 +205,7 @@ const testUnbanUser = async ({ user, banUniqueId }) => {
 
     const result = await axios.delete(backendURL + BASE_URL, {
       headers: { Authorization: "Bearer " + token },
-      data: { banUniqueId: id },
+      params: { banUniqueId: id, phoneNumber, roleId, newStatusId },
     });
     console.log("✅ User unbanned:", id);
     return result.data;
@@ -175,31 +222,39 @@ const testUnbanUser = async ({ user, banUniqueId }) => {
 const testBanWorkflow = async ({
   user = usersData.admin,
   userRoleUniqueId = undefined,
+  targetType = "shipper2",
 } = {}) => {
   console.log("\n── Ban Workflow ──");
 
-  // Try to get userRoleUniqueId from driver's accountData if not provided
-  let targetUserRoleUniqueId = userRoleUniqueId;
-
-  if (
-    !targetUserRoleUniqueId &&
-    usersData?.driver?.accountData?.userData?.userRoleUniqueId
-  ) {
-    targetUserRoleUniqueId =
-      usersData.driver.accountData.userData.userRoleUniqueId;
-    console.log(
-      "📋 Using userRoleUniqueId from driver accountData:",
-      targetUserRoleUniqueId,
-    );
+  // Prefer a throwaway canonical user (shipper2) so banning does not disturb
+  // the main driver's journey state. Fall back to the driver only if no
+  // standalone target is available.
+  let target = await resolveBanTarget(targetType);
+  if (!target) {
+    const driver = usersData?.driver;
+    const driverRole = driver?.accountData?.userData;
+    target = {
+      type: "driver",
+      userRoleUniqueId: driverRole?.userRoleUniqueId,
+      phoneNumber: driver?.phoneNumber,
+      roleId: driver?.roleId,
+      statusId: driver?.accountData?.status ?? 1,
+    };
   }
 
-  // If targetUserRoleUniqueId is still not available in driver accountData, skip test
+  const targetUserRoleUniqueId = userRoleUniqueId || target?.userRoleUniqueId;
   if (!targetUserRoleUniqueId) {
-    console.log(
-      "⏩ Skipping ban workflow — userRoleUniqueId not available in driver accountData",
+    report.skip(
+      "AUTHZ ban/session invalidation",
+      "no target userRoleUniqueId available",
     );
     return { skipped: true };
   }
+
+  const restoreStatusId =
+    !target.statusId || Number(target.statusId) === 6
+      ? 1
+      : Number(target.statusId);
 
   // GET (existing bans)
   await testGetBannedUsers({ user, actionsAfter: "initial fetch" });
@@ -215,6 +270,48 @@ const testBanWorkflow = async ({
     console.warn("⚠️  No banUniqueId returned - cannot continue ban workflow");
     return { skipped: true };
   }
+
+  // ── CWE-613 regression: a ban must invalidate the already-issued JWT and
+  // stop OTP verification, not merely the next login. ────────────────────────
+  if (usersData?.[target.type]?.token) {
+    const oldTokenProbe = await axios.get(backendURL + "/me/account", {
+      ...authConfig(usersData[target.type].token),
+      validateStatus: () => true,
+    });
+    if ([401, 403].includes(oldTokenProbe.status)) {
+      report.guard(
+        "AUTHZ ban/session invalidation — pre-ban JWT rejected",
+        oldTokenProbe.status,
+      );
+    } else {
+      report.fail(
+        "AUTHZ ban/session invalidation — pre-ban JWT still accepted",
+        `status ${oldTokenProbe.status}`,
+      );
+    }
+  }
+
+  const blockedOtp = await axios.post(
+    backendURL + "/api/user/verifyUserByOTP",
+    {
+      phoneNumber: target.phoneNumber,
+      OTP: usersData?.[target.type]?.OTP ?? 101010,
+      roleId: target.roleId,
+    },
+    { validateStatus: () => true },
+  );
+  if ([401, 403].includes(blockedOtp.status)) {
+    report.guard(
+      "AUTHZ ban/session invalidation — OTP verification refused",
+      blockedOtp.status,
+    );
+  } else {
+    report.fail(
+      "AUTHZ ban/session invalidation — banned account obtained a session",
+      `status ${blockedOtp.status}`,
+    );
+  }
+
   //get banned user after ban
   await testGetBannedUsers({ user, actionsAfter: "after ban" });
   // UPDATE
@@ -223,8 +320,41 @@ const testBanWorkflow = async ({
   // GET banned user (after update of ban)
   await testGetBannedUsers({ user, actionsAfter: "after update" });
 
-  // DEACTIVATE (lift ban at end of test)
+  // DEACTIVATE exercises the deactivate endpoint and lifts the active flag.
   await testDeactivateBan({ user, banUniqueId });
+
+  // Restore the pre-ban role status (deactivate alone leaves statusId=6).
+  await testUnbanUser({
+    user,
+    banUniqueId,
+    phoneNumber: target.phoneNumber,
+    roleId: target.roleId,
+    newStatusId: restoreStatusId,
+  });
+
+  // Post-unban: a fresh OTP login must succeed and the new token must work.
+  try {
+    await apiVerifyUserByOTP(target.type);
+    const freshTokenProbe = await axios.get(
+      backendURL + "/me/account",
+      authConfig(usersData[target.type].token),
+    );
+    if (freshTokenProbe.status === 200) {
+      report.pass(
+        "AUTHZ ban/session invalidation — OTP + fresh token work after unban",
+      );
+    } else {
+      report.fail(
+        "AUTHZ ban/session invalidation — fresh token rejected after unban",
+        `status ${freshTokenProbe.status}`,
+      );
+    }
+  } catch (error) {
+    report.fail(
+      "AUTHZ ban/session invalidation — re-login after unban failed",
+      error.response?.data?.error || error.message,
+    );
+  }
 
   console.log("── Ban Workflow complete ──\n");
   return { banUniqueId };

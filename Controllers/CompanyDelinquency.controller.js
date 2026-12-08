@@ -38,7 +38,10 @@ const deleteCompanyDelinquency = async (req, res, next) => {
 // GET /api/company/delinquency/pending
 const getPendingDelinquencies = async (req, res, next) => {
   try {
-    const result = await companyDelinquencyService.getPendingDelinquencies(req.query);
+    const result = await companyDelinquencyService.getPendingDelinquencies(
+      req.query,
+      req.user,
+    );
     ServerResponder(res, result);
   } catch (error) { next(error); }
 };

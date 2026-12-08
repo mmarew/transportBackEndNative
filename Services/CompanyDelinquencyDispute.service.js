@@ -17,6 +17,7 @@ const { pool } = require("../Middleware/Database.config");
 const { transactionStorage } = require("../Utils/TransactionContext");
 const { sendNotificationToTokens, getActiveTokensByUser } = require("./Firebase.service");
 const { usersRoles } = require("../Utils/ListOfSeedData");
+const { assertCompanyAccess } = require("./CompanyHelper.service");
 
 const exec = () => transactionStorage.getStore() || pool;
 
@@ -27,6 +28,7 @@ const createDelinquencyResponse = async ({
   companyDelinquencyUniqueId,
   companyDelinquencyResponse,
   createdBy, // userUniqueId of the company owner / dispatcher
+  actor = null,
 }) => {
   // Verify the delinquency exists and fetch deadline
   const [[delinquency]] = await exec().query(
@@ -40,6 +42,9 @@ const createDelinquencyResponse = async ({
   if (!delinquency) {
     throw new AppError("Delinquency not found", AppError.NOT_FOUND);
   }
+
+  // Companies may only dispute their own delinquency; platform admins bypass.
+  await assertCompanyAccess(actor || { userUniqueId: createdBy }, delinquency.companyUniqueId);
 
   // Prevent duplicate responses to the same delinquency
   const [[existing]] = await exec().query(
@@ -156,7 +161,7 @@ const createDelinquencyResponse = async ({
 // ─────────────────────────────────────────────────────────────────────────────
 // 2. Get company delinquency responses (paginated)
 // ─────────────────────────────────────────────────────────────────────────────
-const getDelinquencyResponses = async (filters = {}) => {
+const getDelinquencyResponses = async (filters = {}, actor = null) => {
   const {
     page = 1,
     limit = 10,
@@ -167,6 +172,22 @@ const getDelinquencyResponses = async (filters = {}) => {
 
   const where = ["r.companyDelinquencyResponseDeletedAt IS NULL"];
   const params = [];
+
+  // Scope reads to the caller's own company; platform admins may read across.
+  if (actor) {
+    const roleId = actor?.roleId;
+    const isPlatformAdmin =
+      roleId === usersRoles.adminRoleId || roleId === usersRoles.supperAdminRoleId;
+    if (!isPlatformAdmin) {
+      where.push(
+        `cd.companyUniqueId IN (
+           SELECT companyUniqueId FROM CompanyMembership
+           WHERE userUniqueId = ? AND membershipStatus = 'active' AND membershipDeletedAt IS NULL
+         )`,
+      );
+      params.push(actor.userUniqueId);
+    }
+  }
 
   if (companyDelinquencyUniqueId) {
     where.push("r.companyDelinquencyUniqueId = ?");
@@ -182,7 +203,11 @@ const getDelinquencyResponses = async (filters = {}) => {
   const offset = (page - 1) * limit;
 
   const [[{ total }]] = await exec().query(
-    `SELECT COUNT(*) AS total FROM CompanyDelinquencyResponse r WHERE ${whereClause}`,
+    `SELECT COUNT(*) AS total
+     FROM CompanyDelinquencyResponse r
+     LEFT JOIN CompanyDelinquency cd
+       ON r.companyDelinquencyUniqueId = cd.companyDelinquencyUniqueId
+     WHERE ${whereClause}`,
     params,
   );
 

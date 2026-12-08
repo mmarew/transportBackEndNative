@@ -13,6 +13,7 @@ const createDelinquencyResponse = async (req, res, next) => {
       disputeService.createDelinquencyResponse({
         ...req.body,
         createdBy: req.user.userUniqueId,
+        actor: req.user,
       }),
     );
     ServerResponder(res, result);
@@ -22,7 +23,7 @@ const createDelinquencyResponse = async (req, res, next) => {
 // GET /api/company/delinquency-response/response
 const getDelinquencyResponses = async (req, res, next) => {
   try {
-    const result = await disputeService.getDelinquencyResponses(req.query);
+    const result = await disputeService.getDelinquencyResponses(req.query, req.user);
     ServerResponder(res, result);
   } catch (error) { next(error); }
 };

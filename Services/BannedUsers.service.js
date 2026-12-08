@@ -6,6 +6,10 @@ const AppError = require("../Utils/AppError");
 const { transactionStorage } = require("../Utils/TransactionContext");
 const { TIME } = require("../Utils/Constants");
 const { pickSortColumn, pickSortOrder } = require("../Utils/SafeSort");
+const {
+  revokeSessionsForRole,
+  SESSION_REVOKE_REASONS,
+} = require("../Utils/SessionRegistry");
 
 const query = async (sql, values = []) => {
   const executor = transactionStorage.getStore() || pool;
@@ -116,6 +120,15 @@ const banUser = async (data) => {
     roleId: targetRoleId,
     newStatusId: 6,
     phoneNumber,
+  });
+
+  // CWE-613: a ban must invalidate every already-issued token for the role, not
+  // just prevent the next login. Session rows are the revocation point, and
+  // live sockets are disconnected by revokeSessionsForRole().
+  await revokeSessionsForRole({
+    userUniqueId: targetUserUniqueId,
+    roleId: targetRoleId,
+    reason: SESSION_REVOKE_REASONS.ADMIN_REVOKE,
   });
 
   return {
@@ -496,6 +509,15 @@ const checkAndApplyAutomaticUserBan = async ({
       [junctionRows],
     );
   }
+
+  // Auto-bans bypass updateUserRoleStatus(), so explicitly revoke the role's
+  // live sessions here as well (CWE-613) — the next request would otherwise
+  // still be authenticated until its JWT expired.
+  await revokeSessionsForRole({
+    userUniqueId,
+    roleId,
+    reason: SESSION_REVOKE_REASONS.ADMIN_REVOKE,
+  });
 
   logger.info("User auto-banned", {
     userUniqueId,

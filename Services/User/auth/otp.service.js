@@ -32,6 +32,7 @@ const {
   phoneNumberVariants,
   areSamePhone,
 } = require("../../../Utils/PhoneNumber");
+const { getUserRoleAccessBlock } = require("../../../Utils/UserAccessState");
 
 const {
   driversDocumentVehicleRequirement,
@@ -502,6 +503,30 @@ const verifyUserByOTP = async (req) => {
   } else if (!userRoles.some((row) => row.roleId === roleId)) {
     throw new AppError("user not found in this role", AppError.UNAUTHORIZED);
   }
+
+  // CWE-613: a correct OTP must not mint a session for a banned role. Checked
+  // after the role is proven (so this 403 is not an account-existence oracle)
+  // and before createSession(), so no token is ever issued.
+  const accessBlock = await getUserRoleAccessBlock(
+    userRow.userUniqueId,
+    Number(roleId),
+  );
+  if (accessBlock) {
+    if (!isTestOtp) {
+      await consumeOtp(executor, userRow.userUniqueId, now);
+    }
+    logger.application.securityEvent("otp_verification_blocked_banned", {
+      ...securityContext(req),
+      roleId: Number(roleId),
+      banUniqueId: accessBlock.banUniqueId,
+      statusId: accessBlock.statusId,
+    });
+    throw new AppError(
+      "This account is suspended or banned. Please contact support.",
+      AppError.FORBIDDEN,
+    );
+  }
+
   const { sessionUniqueId } = await createSession({
     userUniqueId: userRow.userUniqueId,
     roleId,

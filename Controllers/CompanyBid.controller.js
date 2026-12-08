@@ -10,6 +10,8 @@ exports.submitBid = async (req, res, next) => {
       service.submitBid({
         ...req.body,
         bidSubmittedByUserUniqueId: req.user.userUniqueId,
+        // Never let a request body opt out of the membership check.
+        actor: req.user,
       }),
     );
     ServerResponder(res, result, HTTP_STATUS.CREATED);
@@ -50,7 +52,7 @@ exports.deleteBid = async (req, res, next) => {
     const result = await executeInTransaction(() =>
       service.deleteBid(
         req.params.companyBidRequestUniqueId,
-        req.user.userUniqueId,
+        req.user,
       ),
     );
     ServerResponder(res, result);

@@ -13,6 +13,7 @@ const { updateData } = require("../../../CRUD/Update/Data.update");
 const { insertData } = require("../../../CRUD/Create/CreateData");
 const { v4: uuidv4 } = require("uuid");
 const { phoneNumberVariants } = require("../../../Utils/PhoneNumber");
+const { getUserRoleAccessBlock } = require("../../../Utils/UserAccessState");
 
 let registryService;
 
@@ -257,6 +258,22 @@ const loginUser = async (phoneNumber, roleId, email = null) => {
   // Deleted accounts, unknown identities and role mismatches all take the same
   // path: burn equivalent CPU, send nothing, and return the generic message.
   if (!userData || userData.isDeleted || userData.userDeletedAt || !roleEntry) {
+    await performNonDisclosingLoginWork();
+    return {
+      message: GENERIC_LOGIN_MESSAGE,
+      messageDetail: GENERIC_LOGIN_MESSAGE_DETAIL,
+    };
+  }
+
+  // CWE-613: banned/suspended roles must not receive a fresh OTP (and, once
+  // verifyUserByOTP runs, must not receive a session). Keep the response
+  // identical to every other non-usable account so login remains a
+  // non-disclosure oracle (CWE-204).
+  const accessBlock = await getUserRoleAccessBlock(
+    userData.userUniqueId,
+    Number(roleEntry.roleId),
+  );
+  if (accessBlock) {
     await performNonDisclosingLoginWork();
     return {
       message: GENERIC_LOGIN_MESSAGE,

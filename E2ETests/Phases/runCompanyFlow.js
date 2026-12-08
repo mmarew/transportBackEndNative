@@ -4,6 +4,7 @@ const {
   initiateCompanyBiddingWorkFlow,
   acceptCompanyOffer,
   getBids,
+  testBidCompanyScope,
 } = require("../Company/BidManagement");
 const { assignVehicleToCompany } = require("../Company/CompanyVehicle");
 const { assignDrivers } = require("../Company/AssignDrivers");
@@ -39,6 +40,15 @@ const runCompanyFlow = async () => {
   });
   if (!bidToAccept)
     throw new Error("Company failed to find or participate in a bid.");
+
+  // Security regression: only active members of the bidding company may create
+  // or delete its bids. The shipper who owns the batch is a non-member.
+  await testBidCompanyScope({
+    companyUniqueId: usersData?.companyAdmin?.companies?.[0]?.companyUniqueId,
+    companyBidRequestUniqueId: bidToAccept?.companyBidRequestUniqueId,
+    shipperRequestBatchUniqueId:
+      bidToAccept?.shipperRequestBatchUniqueId || bidToAccept?.batchUniqueId,
+  });
 
   await acceptCompanyOffer({ userType: "shipper", bid: bidToAccept });
 

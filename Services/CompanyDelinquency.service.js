@@ -28,7 +28,7 @@ const logger = require("../Utils/logger");
 
 const { pool } = require("../Middleware/Database.config");
 const { transactionStorage } = require("../Utils/TransactionContext");
-const { resolveOwnerUserUniqueId } = require("./CompanyHelper.service");
+const { resolveOwnerUserUniqueId, assertCompanyAccess } = require("./CompanyHelper.service");
 const {
   sendNotificationToTokens,
   getActiveTokensByUser,
@@ -357,12 +357,15 @@ const deleteCompanyDelinquency = async (
 // ─────────────────────────────────────────────────────────────────────────────
 // Get pending delinquencies for a company (no response + no admin decision yet)
 // ─────────────────────────────────────────────────────────────────────────────
-const getPendingDelinquencies = async (filters = {}) => {
+const getPendingDelinquencies = async (filters = {}, actor = null) => {
   const { companyUniqueId, page = 1, limit = 10 } = filters;
 
   if (!companyUniqueId) {
     throw new AppError("companyUniqueId is required", AppError.BAD_REQUEST);
   }
+
+  // Companies may only read their own delinquency list; platform admins bypass.
+  await assertCompanyAccess(actor, companyUniqueId);
 
   const offset = (page - 1) * limit;
 

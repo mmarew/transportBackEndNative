@@ -4,6 +4,7 @@ const {
   COMPANY_BID_ENDPOINTS,
 } = require("../../Routes/EndPoints/companyBid.endpoints");
 const { authConfig } = require("../Utils");
+const { report } = require("../Reporter");
 
 const logCompanyError = (message, error) => {
   console.error(
@@ -253,6 +254,75 @@ const testBidCRUDWorkflow = async ({ userType = "companyAdmin" } = {}) => {
   console.log("── Bid CRUD Workflow complete ──\n");
 };
 
+// ── Company-scope isolation for bids ─────────────────────────────────────────
+// A bid belongs to the company that submitted it. A non-member (the shipper
+// who owns the batch, or any other authenticated role) must not be able to
+// create a bid in that company's name or delete the company's existing bid.
+const testBidCompanyScope = async ({
+  companyUniqueId,
+  companyBidRequestUniqueId,
+  shipperRequestBatchUniqueId,
+} = {}) => {
+  const label = "AUTHZ company bid scope";
+  const outsiderToken = usersData?.shipper?.token;
+  const company = companyUniqueId || usersData?.companyAdmin?.companies?.[0]?.companyUniqueId;
+
+  if (!outsiderToken || !company) {
+    return report.skip(label, "shipper token or companyUniqueId missing");
+  }
+
+  const probe = (method, path, data) =>
+    axios.request({
+      method,
+      url: backendURL + path,
+      headers: { Authorization: "Bearer " + outsiderToken },
+      data,
+      validateStatus: () => true,
+    });
+
+  if (shipperRequestBatchUniqueId) {
+    const submit = await probe(
+      "post",
+      COMPANY_BID_ENDPOINTS.CREATE_BID,
+      {
+        shipperRequestBatchUniqueId,
+        companyUniqueId: company,
+        proposedCostPerVehicle: "90000",
+      },
+    );
+    if ([401, 403].includes(submit.status)) {
+      report.guard(
+        `${label} — shipper cannot submit a bid for the company`,
+        submit.status,
+      );
+    } else {
+      report.fail(
+        `${label} — shipper bid submission unexpectedly returned ${submit.status}`,
+      );
+    }
+  }
+
+  if (companyBidRequestUniqueId) {
+    const del = await probe(
+      "delete",
+      COMPANY_BID_ENDPOINTS.DELETE_BID.replace(
+        ":companyBidRequestUniqueId",
+        companyBidRequestUniqueId,
+      ),
+    );
+    if ([401, 403].includes(del.status)) {
+      report.guard(
+        `${label} — shipper cannot delete the company's bid`,
+        del.status,
+      );
+    } else {
+      report.fail(
+        `${label} — shipper bid deletion unexpectedly returned ${del.status}`,
+      );
+    }
+  }
+};
+
 const testGetCompanyBids = async () => {
   const token = usersData?.companyAdmin?.token;
   if (!token) {
@@ -281,5 +351,6 @@ module.exports = {
   deleteBid,
   markBidAsSeen,
   testBidCRUDWorkflow,
+  testBidCompanyScope,
   testGetCompanyBids,
 };

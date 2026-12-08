@@ -275,6 +275,37 @@ const revokeAllSessions = async ({
 };
 
 /**
+ * Revokes every live session for one (user, role). A ban is role-scoped: a
+ * user who is also an active shipper must keep that role's sessions when their
+ * driver role is banned, and vice versa.
+ *
+ * @returns {Promise<number>} number of rows revoked
+ */
+const revokeSessionsForRole = async ({ userUniqueId, roleId, reason }) => {
+  if (!userUniqueId || roleId === undefined || roleId === null) return 0;
+  const active = await listActiveSessions(userUniqueId);
+  const ids = active
+    .filter((row) => Number(row.roleId) === Number(roleId))
+    .map((row) => row.sessionUniqueId);
+
+  if (ids.length === 0) return 0;
+
+  const result = await updateData({
+    tableName: TABLE,
+    updateValues: {
+      revokedAt: currentDate(),
+      revokedReason: truncate(reason, 64) || SESSION_REVOKE_REASONS.ADMIN_REVOKE,
+    },
+    conditions: { sessionUniqueId: ids },
+  });
+
+  const { disconnectSessionSockets } = require("./SessionSocket");
+  ids.forEach((id) => disconnectSessionSockets(id));
+
+  return result?.affectedRows || 0;
+};
+
+/**
  * Deletes sessions that expired or were revoked longer than `retentionDays`
  * ago. Cutoffs are computed in the same EAT wall-clock domain as the stored
  * values, so this does not depend on the MySQL server's timezone.
@@ -309,5 +340,6 @@ module.exports = {
   revokeSession,
   listActiveSessions,
   revokeAllSessions,
+  revokeSessionsForRole,
   cleanupSessions,
 };

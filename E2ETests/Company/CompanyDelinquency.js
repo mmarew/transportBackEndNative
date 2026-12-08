@@ -5,6 +5,7 @@
 const axios = require("axios");
 const { backendURL, usersData, listOfDelinquencyTypes } = require("../constants");
 const { authConfig, getActiveDelinquencyType } = require("../Utils");
+const { report } = require("../Reporter");
 
 const BASE_URL = "/api/company/admin/delinquency";
 const cache = { data: null };
@@ -152,6 +153,143 @@ const testCreateCompanyDelinquencyResponse = async ({ user, companyDelinquencyUn
   }
 };
 
+// ── Company-scope isolation (own company only) ────────────────────────────────
+// Security regression: a non-member (shipper) must not be able to read or
+// answer another company's delinquency data, while platform admins keep full
+// access. The response list is scoped rather than rejected, so the assertion
+// there is "no rows leak", not "403".
+const testCompanyDelinquencyIsolation = async ({
+  companyUniqueId,
+  companyDelinquencyUniqueId,
+} = {}) => {
+  const label = "AUTHZ company delinquency scope";
+  const outsiderToken = usersData?.shipper?.token;
+  const adminToken = usersData?.admin?.token;
+  const companyToken = usersData?.companyAdmin?.token;
+
+  if (!companyUniqueId) {
+    report.skip(label, "no companyUniqueId available");
+    return;
+  }
+  if (!outsiderToken || !adminToken || !companyToken) {
+    report.skip(label, "shipper/admin/companyAdmin token missing");
+    return;
+  }
+
+  const probe = (method, path, token, data) =>
+    axios.request({
+      method,
+      url: backendURL + path,
+      headers: { Authorization: "Bearer " + token },
+      data,
+      validateStatus: () => true,
+    });
+
+  const pendingPath = `/api/company/delinquency-response/pending?companyUniqueId=${companyUniqueId}`;
+
+  // Non-member cannot read the company's pending delinquencies.
+  const outsiderPending = await probe("get", pendingPath, outsiderToken);
+  if ([401, 403].includes(outsiderPending.status)) {
+    report.guard(`${label} — shipper cannot read pending list`, outsiderPending.status);
+  } else {
+    report.fail(
+      `${label} — shipper pending list unexpectedly returned ${outsiderPending.status}`,
+    );
+  }
+
+  // Non-member cannot answer a delinquency that belongs to the company.
+  if (companyDelinquencyUniqueId) {
+    const outsiderResponse = await probe(
+      "post",
+      "/api/company/delinquency-response/response",
+      outsiderToken,
+      {
+        companyDelinquencyUniqueId,
+        companyDelinquencyResponse: "Unauthorized cross-company dispute attempt.",
+      },
+    );
+    if ([401, 403].includes(outsiderResponse.status)) {
+      report.guard(
+        `${label} — shipper cannot submit a dispute`,
+        outsiderResponse.status,
+      );
+    } else {
+      report.fail(
+        `${label} — shipper dispute unexpectedly returned ${outsiderResponse.status}`,
+      );
+    }
+  }
+
+  // Response list is filtered to the caller's memberships: 200 with zero rows.
+  const outsiderResponses = await probe(
+    "get",
+    companyDelinquencyUniqueId
+      ? `/api/company/delinquency-response/response?companyDelinquencyUniqueId=${companyDelinquencyUniqueId}`
+      : "/api/company/delinquency-response/response",
+    outsiderToken,
+  );
+  const leakedRows =
+    outsiderResponses.status === 200 &&
+    Array.isArray(outsiderResponses.data?.data) &&
+    outsiderResponses.data.data.length > 0;
+  if (outsiderResponses.status === 200 && !leakedRows) {
+    report.pass(`${label} — shipper response list is empty (no cross-company leak)`);
+  } else {
+    report.fail(
+      `${label} — shipper response list leaked data or returned ${outsiderResponses.status}`,
+    );
+  }
+
+  // Profile history is company-scoped too.
+  const outsiderHistory = await probe(
+    "get",
+    `/api/company/companies/${companyUniqueId}/profileHistory`,
+    outsiderToken,
+  );
+  if ([401, 403].includes(outsiderHistory.status)) {
+    report.guard(
+      `${label} — shipper cannot read company profile history`,
+      outsiderHistory.status,
+    );
+  } else {
+    report.fail(
+      `${label} — shipper profile history unexpectedly returned ${outsiderHistory.status}`,
+    );
+  }
+
+  // Platform admin still sees everything.
+  const adminPending = await probe("get", pendingPath, adminToken);
+  if (adminPending.status === 200) {
+    report.pass(`${label} — platform admin can read the pending list`);
+  } else {
+    report.fail(
+      `${label} — platform admin pending list returned ${adminPending.status}`,
+    );
+  }
+
+  const adminHistory = await probe(
+    "get",
+    `/api/company/companies/${companyUniqueId}/profileHistory`,
+    adminToken,
+  );
+  if (adminHistory.status === 200) {
+    report.pass(`${label} — platform admin can read company profile history`);
+  } else {
+    report.fail(
+      `${label} — platform admin profile history returned ${adminHistory.status}`,
+    );
+  }
+
+  const ownPending = await probe("get", pendingPath, companyToken);
+  if (ownPending.status === 200) {
+    report.pass(`${label} — company admin still reads its own pending list`);
+  } else {
+    report.fail(
+      `${label} — company admin own pending list returned ${ownPending.status}`,
+    );
+  }
+};
+
 // ── Full workflow ──────────────────────────────────────────────────────────────
 const testCompanyDelinquencyWorkflow = async ({ user = usersData.admin } = {}) => {
   console.log("\n── Company Delinquency Workflow ──");
@@ -184,6 +322,14 @@ const testCompanyDelinquencyWorkflow = async ({ user = usersData.admin } = {}) =
   // GET responses
   await testGetCompanyDelinquencyResponses({ user: usersData.companyAdmin });
 
+  // Own-company scope: outsiders cannot read or answer this company's data.
+  await testCompanyDelinquencyIsolation({
+    companyUniqueId:
+      created?.companyUniqueId ||
+      usersData?.companyAdmin?.companies?.[0]?.companyUniqueId,
+    companyDelinquencyUniqueId,
+  });
+
   // DELETE
   await testDeleteCompanyDelinquency({ user, companyDelinquencyUniqueId });
 
@@ -202,4 +348,5 @@ module.exports = {
   testDeleteCompanyDelinquency,
   testCreateCompanyDelinquencyResponse,
   testGetCompanyDelinquencyResponses,
+  testCompanyDelinquencyIsolation,
 };
