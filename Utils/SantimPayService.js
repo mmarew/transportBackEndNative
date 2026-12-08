@@ -255,7 +255,7 @@ async function generatePaymentUrl({
         ) {
           throw new AppError(
             "reason is" +
-              reason +
+              // reason +
               " \nSantimPay is temporarily unavailable. Please try again later.",
             HTTP_STATUS.BAD_GATEWAY,
           );
