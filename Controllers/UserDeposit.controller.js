@@ -1,5 +1,8 @@
 const ServerResponder = require("../Utils/ServerResponder");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
+const {
+  notifyDepositStatusChangedSafely,
+} = require("../Utils/DepositSocket");
 const service = require("../Services/UserDeposit");
 const { currentDate } = require("../Utils/CurrentDate");
 const { HTTP_STATUS, PAGINATION, DOMAIN } = require("../Utils/Constants");
@@ -229,6 +232,17 @@ exports.handleYagoutPayWebhook = async (req, res) => {
       });
     });
 
+    // The transaction is committed, so the wallet can now read the new row.
+    // Fire-and-forget: a live socket must never delay or fail the gateway ack.
+    if (result?.updated) {
+      void notifyDepositStatusChangedSafely({
+        ownerType: result.ownerType,
+        ownerUniqueId: result.userUniqueId,
+        userDepositUniqueId: result.userDepositUniqueId,
+        status: result.status,
+      });
+    }
+
     // Always acknowledge so YagoutPay does not retry a delivery we cannot use.
     ServerResponder(res, result, HTTP_STATUS.OK);
   } catch (error) {
@@ -258,6 +272,17 @@ exports.handleSantimPayWebhook = async (req, res) => {
         signedToken,
       });
     });
+
+    // The transaction is committed, so the wallet can now read the new row.
+    // Fire-and-forget: a live socket must never delay or fail the gateway ack.
+    if (result?.updated) {
+      void notifyDepositStatusChangedSafely({
+        ownerType: result.ownerType,
+        ownerUniqueId: result.userUniqueId,
+        userDepositUniqueId: result.userDepositUniqueId,
+        status: result.status,
+      });
+    }
 
     // Always return 200 to SantimPay to acknowledge receipt
     ServerResponder(res, result, HTTP_STATUS.OK);

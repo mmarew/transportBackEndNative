@@ -29,6 +29,9 @@ const { TIME } = require("../../Utils/Constants");
 const {
   applyGatewayResultToDeposit,
 } = require("./payment.service");
+const {
+  notifyDepositStatusChangedSafely,
+} = require("../../Utils/DepositSocket");
 const AppError = require("../../Utils/AppError");
 
 const SANTIMPAY_SOURCE_KEY = "santimpay";
@@ -174,6 +177,17 @@ const reconcileSantimPayDeposit = async (deposit) => {
       }),
     );
 
+    if (result?.updated) {
+      // Same event as the webhook path: the wallet listens for it and refetches
+      // instead of waiting for the next manual refresh.
+      void notifyDepositStatusChangedSafely({
+        ownerType: deposit.ownerType,
+        ownerUniqueId: deposit.userUniqueId,
+        userDepositUniqueId,
+        status: result.status,
+      });
+    }
+
     return {
       userDepositUniqueId,
       gatewayStatus,
@@ -230,7 +244,7 @@ const listPendingSantimPayDeposits = async ({
   }
 
   const sql = `
-    SELECT dd.userDepositUniqueId
+    SELECT dd.userDepositUniqueId, dd.ownerType, dd.userUniqueId
     FROM UserDeposit dd
     JOIN DepositSource ds
       ON ds.depositSourceUniqueId = dd.depositSourceUniqueId

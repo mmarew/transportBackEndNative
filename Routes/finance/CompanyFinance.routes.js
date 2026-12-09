@@ -47,7 +47,7 @@ router.post(
 router.post(
   EP.ROUTER.RECONCILE_COMPANY_DEPOSITS,
   validator(schema.companyParams, "params"),
-  validator(schema.reconcileCompanyDeposits),
+  validator(schema.reconcileCompanyDeposits, "body", { allowEmptyBody: true }),
   controller.reconcileCompanyDeposits,
 );
 

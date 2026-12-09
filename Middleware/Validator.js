@@ -2,7 +2,7 @@ const AppError = require("../Utils/AppError");
 const Joi = require("joi");
 const logger = require("../Utils/logger");
 
-const validator = (schema, source = "body") => {
+const validator = (schema, source = "body", options = {}) => {
   return (req, res, next) => {
     const data = req[source];
     const path = req.path || req.originalUrl || req.url;
@@ -15,10 +15,12 @@ const validator = (schema, source = "body") => {
       dataKeys: data && typeof data === "object" ? Object.keys(data) : [],
     });
 
-    // Handle empty body for POST requests
+    // Handle empty body for POST requests. Routes whose schema genuinely allows
+    // an empty payload (e.g. "reconcile everything for this owner") opt out.
     if (
       source === "body" &&
       req.method === "POST" &&
+      options.allowEmptyBody !== true &&
       (!data || Object.keys(data).length === 0)
     ) {
       return next(

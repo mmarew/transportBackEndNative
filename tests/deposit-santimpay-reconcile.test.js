@@ -26,6 +26,9 @@ jest.mock("../Utils/SantimPayService", () => ({
 jest.mock("../Services/UserDeposit/payment.service", () => ({
   applyGatewayResultToDeposit: jest.fn(),
 }));
+jest.mock("../Utils/DepositSocket", () => ({
+  notifyDepositStatusChangedSafely: jest.fn(),
+}));
 
 const { pool } = require("../Middleware/Database.config");
 const {
@@ -37,6 +40,9 @@ const {
 const {
   applyGatewayResultToDeposit,
 } = require("../Services/UserDeposit/payment.service");
+const {
+  notifyDepositStatusChangedSafely,
+} = require("../Utils/DepositSocket");
 const {
   reconcileSantimPayDeposit,
   reconcileSantimPayDeposits,
@@ -50,6 +56,7 @@ beforeEach(() => {
   pool.query.mockReset();
   checkTransactionStatus.mockReset();
   applyGatewayResultToDeposit.mockReset();
+  notifyDepositStatusChangedSafely.mockReset();
   // `resetMocks` also clears implementations created in the module factory.
   executeInTransaction.mockImplementation(async (callback) => callback());
   applyGatewayResultToDeposit.mockResolvedValue({
@@ -72,6 +79,8 @@ describe("reconcileSantimPayDeposit", () => {
 
     const result = await reconcileSantimPayDeposit({
       userDepositUniqueId: DEPOSIT_ID,
+      ownerType: "COMPANY",
+      userUniqueId: "company-1",
     });
 
     // The gateway is looked up by our deposit id, not externalTransactionId.
@@ -92,6 +101,13 @@ describe("reconcileSantimPayDeposit", () => {
       userDepositUniqueId: DEPOSIT_ID,
       gatewayStatus: "FAILED",
       updated: true,
+    });
+    // The wallet is told to refetch after the committed transition.
+    expect(notifyDepositStatusChangedSafely).toHaveBeenCalledWith({
+      ownerType: "COMPANY",
+      ownerUniqueId: "company-1",
+      userDepositUniqueId: DEPOSIT_ID,
+      status: "FAILED",
     });
   });
 
@@ -127,6 +143,7 @@ describe("reconcileSantimPayDeposit", () => {
     });
 
     expect(applyGatewayResultToDeposit).not.toHaveBeenCalled();
+    expect(notifyDepositStatusChangedSafely).not.toHaveBeenCalled();
     expect(result).toMatchObject({ gatewayStatus: "PENDING", updated: false });
   });
 

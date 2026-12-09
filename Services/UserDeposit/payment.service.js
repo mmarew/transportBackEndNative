@@ -444,6 +444,8 @@ const applyGatewayResultToDeposit = async ({
       status: "FAILED",
       updated: mismatchResult.affectedRows === 1,
       reason: "AMOUNT_MISMATCH",
+      userUniqueId: deposit.userUniqueId,
+      ownerType: deposit.ownerType,
     };
   }
 
@@ -508,6 +510,8 @@ const applyGatewayResultToDeposit = async ({
     txnId: externalTransactionId,
     status: newStatus,
     updated: true,
+    userUniqueId: deposit.userUniqueId,
+    ownerType: deposit.ownerType,
   };
 };
 
