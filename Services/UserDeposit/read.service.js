@@ -31,7 +31,10 @@ const getUserDeposit = async (filters = {}) => {
     depositAmount,
     startDate,
     endDate,
+    fromDate,
+    toDate,
     depositSourceUniqueId,
+    depositSourceLabel,
     accountUniqueId,
     depositURL,
     depositURLMatch,
@@ -96,13 +99,13 @@ const getUserDeposit = async (filters = {}) => {
     whereConditions.push("dd.depositAmount = ?");
     params.push(parseFloat(depositAmount));
   }
-  if (startDate) {
+  if (startDate || fromDate) {
     whereConditions.push("dd.depositTime >= ?");
-    params.push(startDate);
+    params.push(startDate || fromDate);
   }
-  if (endDate) {
+  if (endDate || toDate) {
     whereConditions.push("dd.depositTime <= ?");
-    params.push(endDate);
+    params.push(endDate || toDate);
   }
   if (createdStart) {
     whereConditions.push("dd.userDepositCreatedAt >= ?");
@@ -115,6 +118,12 @@ const getUserDeposit = async (filters = {}) => {
   if (depositSourceUniqueId) {
     whereConditions.push("dd.depositSourceUniqueId = ?");
     params.push(depositSourceUniqueId);
+  }
+  if (depositSourceLabel) {
+    // Exact, trimmed match on the joined DepositSource label. The count query
+    // joins DepositSource too, otherwise this predicate would break the COUNT.
+    whereConditions.push("ds.sourceLabel = ?");
+    params.push(String(depositSourceLabel).trim());
   }
   if (accountUniqueId) {
     whereConditions.push("dd.accountUniqueId = ?");
@@ -201,6 +210,7 @@ const getUserDeposit = async (filters = {}) => {
       ON dd.ownerType = 'DRIVER' AND dd.userUniqueId = u.userUniqueId
     LEFT JOIN TransportCompany c
       ON dd.ownerType = 'COMPANY' AND dd.userUniqueId = c.companyUniqueId
+    LEFT JOIN DepositSource ds ON dd.depositSourceUniqueId = ds.depositSourceUniqueId
     ${whereClause}
   `;
   const executor = transactionStorage.getStore() || pool;

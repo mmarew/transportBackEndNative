@@ -62,6 +62,7 @@ const {
 const depositController = require("../Controllers/UserDeposit.controller");
 const companyFinanceController = require("../Controllers/CompanyFinance.controller");
 const { usersRoles } = require("../Utils/ListOfSeedData");
+const { getDepositQuery } = require("../Validations/UserDeposit.schema");
 const AppError = require("../Utils/AppError");
 
 const ROOT = path.join(__dirname, "..");
@@ -249,6 +250,61 @@ describe("company account status scoping", () => {
 
     expect(next).toHaveBeenCalledWith(forbidden);
     expect(resolveCompanyAccessStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/finance/userDeposit query validation", () => {
+  // Mirrors Middleware/Validator.js options.
+  const validate = (query) =>
+    getDepositQuery.validate(query, {
+      abortEarly: false,
+      allowUnknown: true,
+      stripUnknown: true,
+    });
+
+  it("accepts depositSourceLabel and keeps it in the validated query", () => {
+    const { error, value } = validate({
+      depositStatus: "PENDING",
+      depositSourceLabel: "000",
+    });
+
+    expect(error).toBeUndefined();
+    expect(value.depositSourceLabel).toBe("000");
+  });
+
+  it("rejects unknown query keys instead of silently ignoring them", () => {
+    const { error } = validate({ depositSourceLabel: "000", notAFilter: "x" });
+
+    expect(error).toBeDefined();
+    expect(error.message).toContain("notAFilter");
+  });
+
+  it("accepts a comma-separated status list", () => {
+    const { error } = validate({ depositStatus: "requested,approved" });
+    expect(error).toBeUndefined();
+  });
+
+  it.each(["refunded", "requested,refunded", ""])(
+    "rejects an invalid depositStatus (%s)",
+    (depositStatus) => {
+      const { error } = validate({ depositStatus });
+      expect(error).toBeDefined();
+    },
+  );
+
+  it("rejects an unknown sortBy and accepts an allow-listed one", () => {
+    expect(validate({ sortBy: "netBalance" }).error).toBeDefined();
+    expect(validate({ sortBy: "depositAmount" }).error).toBeUndefined();
+  });
+
+  it("accepts the documented date aliases", () => {
+    const { error } = validate({
+      fromDate: "2026-01-01T00:00:00.000Z",
+      toDate: "2026-01-31T00:00:00.000Z",
+      createdStart: "2026-01-01T00:00:00.000Z",
+    });
+
+    expect(error).toBeUndefined();
   });
 });
 
