@@ -15,14 +15,30 @@ exports.createUserDeposit = async (req, res, next) => {
   try {
     const result = await executeInTransaction(async () => {
       const userUniqueId = req?.user?.userUniqueId;
-      // Driver route: the owner is always the authenticated user.
-      req.body.ownerType = "DRIVER";
-      req.body.userUniqueId = userUniqueId;
-      req.body.driverUniqueId = userUniqueId;
-      req.body.userDepositCreatedBy = userUniqueId;
-      const depositTime = currentDate();
-      req.body.depositTime = depositTime;
-      return await service.createUserDeposit(req.body);
+      const body = req?.body || {};
+      // This route is the driver's *manual* deposit request. The owner, the
+      // status and the primary key are server-side decisions: without an
+      // explicit allow-list a driver could mass-assign depositStatus
+      // ("approved"/"COMPLETED"), userDepositUniqueId or any other column
+      // through the .unknown(true) validator. Only the fields a depositor may
+      // legitimately supply are copied; an admin approves the request later.
+      const deposit = {
+        depositAmount: body.depositAmount,
+        accountUniqueId: body.accountUniqueId,
+        depositSourceUniqueId: body.depositSourceUniqueId,
+        depositURL: body.depositURL,
+        externalTransactionId: body.externalTransactionId,
+        // Driver route: the owner is always the authenticated user.
+        ownerType: "DRIVER",
+        userUniqueId,
+        driverUniqueId: userUniqueId,
+        userDepositCreatedBy: userUniqueId,
+        depositTime: currentDate(),
+        // Manual deposits always start as `requested`; only an admin can
+        // approve them (PUT /api/finance/userDeposit/:id).
+        depositStatus: "requested",
+      };
+      return await service.createUserDeposit(deposit);
     });
     ServerResponder(res, result);
   } catch (error) {
@@ -56,6 +72,12 @@ exports.getUserDeposit = async (req, res, next) => {
       ...query,
       ownerType,
       userUniqueId,
+      // A non-admin must never be able to steer the read with the deprecated
+      // driver alias either. The service prefers userUniqueId, but pinning the
+      // alias here keeps the isolation intact if that ordering changes.
+      driverUniqueId: isPlatformAdmin(req?.user)
+        ? query?.driverUniqueId
+        : undefined,
       page: parseInt(query?.page) || 1,
       limit: parseInt(query?.limit) || PAGINATION.DEFAULT_PAGE_SIZE,
       sortBy: query?.sortBy || "depositTime",

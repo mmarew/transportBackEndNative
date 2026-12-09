@@ -520,7 +520,7 @@ const handleSantimPayWebhookService = async ({ webhookData, signedToken }) => {
     throw new AppError("Invalid webhook signature", AppError.UNAUTHORIZED);
   }
 
-  const { txnId, thirdPartyId, Status, amount, paymentVia, message } =
+  const { txnId, thirdPartyId, Status, amount, totalAmount, paymentVia, message } =
     webhookData;
   if (!txnId || !thirdPartyId || !Status) {
     throw new AppError(
@@ -529,11 +529,21 @@ const handleSantimPayWebhookService = async ({ webhookData, signedToken }) => {
     );
   }
 
+  // SantimPay reports `amount` net of its commission and `totalAmount` gross.
+  // Our deposit row stores the gross amount the payer was charged, so a
+  // completed callback must be checked against `totalAmount`; comparing the net
+  // `amount` would mark every real payment FAILED with AMOUNT_MISMATCH. Fall
+  // back to `amount` for gateways/tests that only send one field.
+  const grossAmount =
+    totalAmount !== undefined && totalAmount !== null && totalAmount !== ""
+      ? totalAmount
+      : amount;
+
   return applyGatewayResultToDeposit({
     depositUniqueId: thirdPartyId,
     externalTransactionId: txnId,
     status: Status,
-    amount,
+    amount: grossAmount,
     currency: webhookData.currency ?? webhookData.Currency,
     message,
     paymentVia,

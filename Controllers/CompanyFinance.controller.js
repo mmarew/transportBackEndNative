@@ -15,6 +15,7 @@ const {
   assertCompanyPayerAccess,
   assertOwnerExists,
 } = require("../Services/PaymentOwner.service");
+const { assertCompanyAccess } = require("../Services/CompanyHelper.service");
 
 // The owner of a company payment is always the company from the URL. The
 // caller must be an active owner/manager member (or a platform admin), and the
@@ -243,8 +244,13 @@ exports.getCompanyAccountStatus = async (req, res, next) => {
     if (!companyUniqueId) {
       return next(new AppError("Company ID is required", AppError.BAD_REQUEST));
     }
-    const actor = req?.user;
-    const status = await resolveCompanyAccessStatus(companyUniqueId, actor);
+    // The status payload includes the company's wallet balance and
+    // subscription, so it is not public. Platform admins pass; everyone else
+    // must be an active member of this exact company. `assertCompanyAccess` is
+    // used (not `authorizeCompany`) so a pending/unapproved company's own
+    // members can still read their approval state.
+    await assertCompanyAccess(req?.user, companyUniqueId);
+    const status = await resolveCompanyAccessStatus(companyUniqueId);
     ServerResponder(res, {
       companyUniqueId,
       status: status.status,

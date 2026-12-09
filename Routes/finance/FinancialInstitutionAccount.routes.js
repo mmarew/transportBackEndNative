@@ -1,7 +1,10 @@
 const express = require("express");
 const router = express.Router();
 const controller = require("../../Controllers/FinancialInstitutionAccount.controller");
-const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
+const {
+  verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
+} = require("../../Middleware/VerifyToken");
 
 const { validator } = require("../../Middleware/Validator");
 const {
@@ -15,6 +18,7 @@ const { FINANCIAL_INSTITUTION_ACCOUNT_ENDPOINTS: EP } = require("../EndPoints/fi
 router.post(
   EP.ROUTER.CREATE_FINANCIAL_INSTITUTION_ACCOUNT,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(createAccount),
   controller.createFinancialInstitutionAccount,
 );
@@ -29,6 +33,7 @@ router.get(
 router.put(
   EP.ROUTER.UPDATE_FINANCIAL_INSTITUTION_ACCOUNT,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(accountParams, "params"),
   validator(updateAccount),
   controller.updateFinancialInstitutionAccountByUniqueId,
@@ -37,6 +42,7 @@ router.put(
 router.delete(
   EP.ROUTER.DELETE_FINANCIAL_INSTITUTION_ACCOUNT,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(accountParams, "params"),
   controller.deleteFinancialInstitutionAccountByUniqueId,
 );
