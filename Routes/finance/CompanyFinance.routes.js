@@ -5,6 +5,9 @@ const router = express.Router();
 const controller = require("../../Controllers/CompanyFinance.controller");
 const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
 const { validator } = require("../../Middleware/Validator");
+const {
+  requireYagoutPayEnabled,
+} = require("../../Middleware/RequireYagoutPayEnabled");
 const schema = require("../../Validations/CompanyFinance.schema");
 const {
   COMPANY_FINANCE_ENDPOINTS: EP,
@@ -34,8 +37,10 @@ router.post(
   controller.initiateCompanySantimPay,
 );
 
+// Switched off for now (YAGOUTPAY_ENABLED unset): SantimPay is the live rail.
 router.post(
   EP.ROUTER.INITIATE_COMPANY_YAGOUT_PAY,
+  requireYagoutPayEnabled,
   validator(schema.companyParams, "params"),
   validator(schema.initiateCompanyYagoutPay),
   controller.initiateCompanyYagoutPay,

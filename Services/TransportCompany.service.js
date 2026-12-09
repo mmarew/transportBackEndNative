@@ -226,13 +226,37 @@ exports.getCompanies = async (filters = {}, user = {}) => {
   // - Admins/SuperAdmins: see all companies
   // - Drivers and queue org admins: see all APPROVED companies
   //   (drivers need them for vehicle registration; queue admins need company lookup)
-  // - Other non-admins (shippers, companyAdmin, etc.): only see companies they belong to
+  // - Company admins and dispatchers (logged in with those roles): only the
+  //   companies they created or can administer. A driver-role membership does
+  //   not count here — that link is used only for the driver login.
+  // - Other non-admins (shippers, etc.): only see companies they belong to
   if (!isAdmin) {
     if (
       user.roleId === usersRoles.driverRoleId ||
       user.roleId === usersRoles.queueOrgAdminRoleId
     ) {
       clauses.push("TransportCompany.approvalStatus = 'approved'");
+    } else if (
+      user.roleId === usersRoles.companyAdminRoleId ||
+      user.roleId === usersRoles.dispatcherRoleId
+    ) {
+      clauses.push(
+        `(TransportCompany.companyCreatedBy = ?
+          OR TransportCompany.companyUniqueId IN (
+            SELECT companyUniqueId FROM CompanyMembership
+            WHERE userUniqueId = ?
+              AND membershipDeletedAt IS NULL
+              AND membershipStatus = 'active'
+              AND companyRoleUniqueId IN (?, ?, ?)
+          ))`,
+      );
+      params.push(
+        user.userUniqueId,
+        user.userUniqueId,
+        companyRoles.ownerUniqueId,
+        companyRoles.managerUniqueId,
+        companyRoles.dispatcherUniqueId,
+      );
     } else {
       clauses.push(
         `TransportCompany.companyUniqueId IN (

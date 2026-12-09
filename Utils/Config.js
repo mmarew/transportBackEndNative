@@ -204,6 +204,9 @@ const Config = {
 
   // Payment Gateway (YagoutPay)
   YAGOUTPAY: {
+    // Off by default: SantimPay is the only live deposit rail for now. Routes
+    // close until YAGOUTPAY_ENABLED=true (see Middleware/RequireYagoutPayEnabled).
+    ENABLED: String(process.env.YAGOUTPAY_ENABLED || "").toLowerCase() === "true",
     CLIENT_ID: process.env.YAGOUTPAY_CLIENT_ID,
     CLIENT_SECRET: process.env.YAGOUTPAY_CLIENT_SECRET,
     // Unset = live gateway. Use https://portal.yagoutpay.com/api/sandbox/v1

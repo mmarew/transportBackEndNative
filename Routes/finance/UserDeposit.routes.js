@@ -9,6 +9,9 @@ const {
 
 const { validator } = require("../../Middleware/Validator");
 const {
+  requireYagoutPayEnabled,
+} = require("../../Middleware/RequireYagoutPayEnabled");
+const {
   createUserDeposit,
   updateUserDeposit,
   depositParams,
@@ -72,8 +75,10 @@ router.post(
 // );
 
 // Initiate YagoutPay hosted checkout — driver wallet top-up only.
+// Switched off for now (YAGOUTPAY_ENABLED unset): SantimPay is the live rail.
 router.post(
   EP.ROUTER.INITIATE_YAGOUT_PAY,
+  requireYagoutPayEnabled,
   verifyTokenOfAxios,
   verifyIfUserIsDriver,
   validator(initiateYagoutPay),
@@ -84,7 +89,11 @@ router.post(
 router.post(EP.ROUTER.SANTIM_PAY_WEBHOOK, controller.handleSantimPayWebhook);
 
 // YagoutPay webhook (no auth required - YagoutPay signs every delivery, the
-// handler verifies the HMAC over the raw body)
-router.post(EP.ROUTER.YAGOUT_PAY_WEBHOOK, controller.handleYagoutPayWebhook);
+// handler verifies the HMAC over the raw body). Closed while the rail is off.
+router.post(
+  EP.ROUTER.YAGOUT_PAY_WEBHOOK,
+  requireYagoutPayEnabled,
+  controller.handleYagoutPayWebhook,
+);
 
 module.exports = router;
