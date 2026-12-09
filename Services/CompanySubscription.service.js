@@ -311,6 +311,18 @@ async function resolveCompanyAccessStatus(companyUniqueId) {
     };
   }
 
+  // The wallet balance is independent of the access status: a company with an
+  // active (e.g. free trial) plan can still hold funds for its next purchase.
+  // Always report it so the UI does not mistake "no balance field" for "empty
+  // wallet" and disable the subscribe button.
+  const [[balanceRow]] = await connection.query(
+    `SELECT netBalance FROM UserBalance
+       WHERE ownerType = 'COMPANY' AND userUniqueId = ?
+       ORDER BY userBalanceId DESC LIMIT 1`,
+    [companyUniqueId],
+  );
+  const netBalance = Number(balanceRow?.netBalance || 0);
+
   // ── 4. Active subscription ──
   const [[activeSub]] = await connection.query(
     `SELECT us.*, sp.isFree, sp.audience, spp.price
@@ -349,18 +361,11 @@ async function resolveCompanyAccessStatus(companyUniqueId) {
             : 0,
       },
       gracePeriod: null,
-      balance: null,
+      balance: netBalance,
     };
   }
 
   // ── 5. Active balance (≥ 1 ETB) ──
-  const [[balanceRow]] = await connection.query(
-    `SELECT netBalance FROM UserBalance
-       WHERE ownerType = 'COMPANY' AND userUniqueId = ?
-       ORDER BY userBalanceId DESC LIMIT 1`,
-    [companyUniqueId],
-  );
-  const netBalance = Number(balanceRow?.netBalance || 0);
   if (netBalance > 0) {
     return {
       status: "active_balance",

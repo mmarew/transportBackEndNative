@@ -107,4 +107,30 @@ describe("company access document status resolution", () => {
     expect(result.status).toBe("pending_approval");
     expect(mockQuery).toHaveBeenCalledTimes(3);
   });
+
+  test("reports the wallet balance alongside an active subscription", async () => {
+    mockQuery
+      .mockResolvedValueOnce([[{ approvalStatus: "approved" }], []])
+      .mockResolvedValueOnce([[], []])
+      .mockResolvedValueOnce([[], []])
+      .mockResolvedValueOnce([[{ netBalance: "45020.00" }], []])
+      .mockResolvedValueOnce([[
+        {
+          userSubscriptionUniqueId: "sub-1",
+          isFree: 1,
+          audience: "COMPANY",
+          price: "0.00",
+          startDate: "2026-12-07",
+          endDate: "2027-01-06",
+        },
+      ], []]);
+
+    const result = await resolveCompanyAccessStatus("company-uuid");
+
+    expect(result).toMatchObject({
+      status: "active",
+      balance: 45020,
+      subscription: { type: "free" },
+    });
+  });
 });
