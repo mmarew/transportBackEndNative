@@ -34,7 +34,7 @@ exports.createDepositSource = async (req, res, next) => {
 
 exports.getAllDepositSources = async (req, res, next) => {
   try {
-    const result = await service.getAllDepositSources();
+    const result = await service.getAllDepositSources(req.query, req.user);
     ServerResponder(res, result);
   } catch (error) {
     next(error);

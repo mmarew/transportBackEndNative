@@ -1232,6 +1232,11 @@ const subscriptionPlanPricingLists = [
 ];
 const depositSources = [
   {
+    sourceKey: "Transport company",
+    sourceLabel:
+      "when transport company make direct deposit to there account for there expences",
+  },
+  {
     sourceKey: "Driver",
     sourceLabel: "when drivers make direct deposit to there account",
   },
@@ -1239,6 +1244,11 @@ const depositSources = [
   {
     sourceKey: "Bonus",
     sourceLabel: "When one driver make direct transfer to other driver",
+  },
+
+  {
+    sourceKey: "Transport company",
+    sourceLabel: "when companies make direct deposit to their company wallet",
   },
 ];
 const commissionStatusList = [

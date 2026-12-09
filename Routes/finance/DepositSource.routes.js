@@ -12,6 +12,7 @@ const {
   createDepositSource,
   updateDepositSource,
   depositSourceParams,
+  getAllDepositSourcesQuery,
 } = require("../../Validations/DepositSource.schema");
 const { DEPOSIT_SOURCE_ENDPOINTS: EP } = require("../EndPoints/depositSource.endpoints");
 
@@ -28,6 +29,7 @@ router.post(
 router.get(
   EP.ROUTER.GET_ALL_DEPOSIT_SOURCES,
   verifyTokenOfAxios,
+  validator(getAllDepositSourcesQuery, "query"),
   controller.getAllDepositSources,
 );
 

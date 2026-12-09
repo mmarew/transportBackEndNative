@@ -11,6 +11,10 @@ exports.updateDepositSource = Joi.object({
   sourceLabel: Joi.string().optional(),
 }).unknown(true);
 
+exports.getAllDepositSourcesQuery = Joi.object({
+  sourceKey: Joi.string().optional(),
+}).unknown(true);
+
 exports.depositSourceParams = Joi.object({
   depositSourceUniqueId: uuidSchema.required(),
 });

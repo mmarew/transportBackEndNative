@@ -4,6 +4,15 @@ const { currentDate } = require("../Utils/CurrentDate");
 const AppError = require("../Utils/AppError");
 const { transactionStorage } = require("../Utils/TransactionContext");
 const { insertHistoryRecord } = require("./History/History.service");
+const { usersRoles } = require("../Utils/ListOfSeedData");
+
+// Each wallet owner may only pick the deposit sources that belong to it. The
+// role comes from the session token, never from the client.
+const ROLE_DEPOSIT_SOURCE_KEYS = {
+  [usersRoles.driverRoleId]: "Driver",
+  [usersRoles.companyAdminRoleId]: "Transport company",
+  [usersRoles.dispatcherRoleId]: "Transport company",
+};
 
 // Create
 const createDepositSource = async ({ sourceKey, sourceLabel, user }) => {
@@ -40,11 +49,23 @@ const createDepositSource = async ({ sourceKey, sourceLabel, user }) => {
   };
 };
 
-// Get all
-const getAllDepositSources = async () => {
+// Get all — soft-deleted rows are never listed.
+// Drivers get the Driver source, company admins and dispatchers the Transport
+// company source. Platform admins get everything, or one sourceKey if asked.
+const getAllDepositSources = async (filters = {}, user = {}) => {
   const executor = transactionStorage.getStore() || pool;
-  const sql = `SELECT * FROM DepositSource ORDER BY depositSourceCreatedAt DESC`;
-  const [result] = await executor.query(sql);
+  const clauses = ["depositSourceDeletedAt IS NULL"];
+  const params = [];
+
+  const roleSourceKey = ROLE_DEPOSIT_SOURCE_KEYS[user?.roleId];
+  const sourceKey = roleSourceKey || filters?.sourceKey;
+  if (sourceKey) {
+    clauses.push("sourceKey = ?");
+    params.push(sourceKey);
+  }
+
+  const sql = `SELECT * FROM DepositSource WHERE ${clauses.join(" AND ")} ORDER BY depositSourceCreatedAt DESC`;
+  const [result] = await executor.query(sql, params);
   return { message: "Deposit sources fetched successfully", data: result };
 };
 
