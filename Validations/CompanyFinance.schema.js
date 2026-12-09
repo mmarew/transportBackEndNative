@@ -55,6 +55,12 @@ exports.createCompanySubscription = Joi.object({
   subscriptionPlanPricingUniqueId: uuidSchema.required(),
 }).unknown(false);
 
+// On-demand SantimPay status refresh. Optionally narrow to one deposit; the
+// controller always scopes the lookup to the company in the URL.
+exports.reconcileCompanyDeposits = Joi.object({
+  userDepositUniqueId: uuidSchema.optional(),
+}).unknown(false);
+
 exports.companyListQuery = Joi.object({
   page: Joi.number().integer().min(1).default(1),
   limit: Joi.number()

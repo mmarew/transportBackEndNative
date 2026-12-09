@@ -10,6 +10,8 @@ const COMPANY_FINANCE_ENDPOINTS = {
     "/api/finance/company/:companyUniqueId/userDeposit/initiateSantimPay",
   INITIATE_COMPANY_YAGOUT_PAY:
     "/api/finance/company/:companyUniqueId/userDeposit/initiateYagoutPay",
+  RECONCILE_COMPANY_DEPOSITS:
+    "/api/finance/company/:companyUniqueId/userDeposit/reconcile",
   GET_COMPANY_BALANCE:
     "/api/finance/company/:companyUniqueId/userBalance",
   CREATE_COMPANY_SUBSCRIPTION:
@@ -29,6 +31,8 @@ const COMPANY_FINANCE_ENDPOINTS = {
       "/:companyUniqueId/userDeposit/initiateSantimPay",
     INITIATE_COMPANY_YAGOUT_PAY:
       "/:companyUniqueId/userDeposit/initiateYagoutPay",
+    RECONCILE_COMPANY_DEPOSITS:
+      "/:companyUniqueId/userDeposit/reconcile",
     GET_COMPANY_BALANCE: "/:companyUniqueId/userBalance",
     CREATE_COMPANY_SUBSCRIPTION:
       "/:companyUniqueId/userSubscription",

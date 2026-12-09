@@ -358,7 +358,9 @@ const applyGatewayResultToDeposit = async ({
     case "FAILED":
     case "DECLINED":
     case "CANCELLED":
+    case "CANCELED":
     case "EXPIRED":
+    case "REVERSED":
       newStatus = "FAILED";
       break;
     case "PENDING":
@@ -680,6 +682,9 @@ module.exports = {
   getSignedTokenService,
   handleSantimPayWebhookService,
   handleYagoutPayWebhookService,
+  // Exported for the status reconciler: a polled terminal result must go
+  // through the same lock/amount/balance rules as the webhook.
+  applyGatewayResultToDeposit,
 };
 
 const { createUserDeposit } = require("./create.service");

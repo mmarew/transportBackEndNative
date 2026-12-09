@@ -144,7 +144,11 @@ const getDriverLastBalanceByUserUniqueId = async (
   ]);
 
   if (results.length === 0) {
-    throw new AppError("Driver balance not found", AppError.NOT_FOUND);
+    // This helper serves both owner types, so the not-found message must name
+    // the owner that was actually queried (company routes used to leak the
+    // driver wording).
+    const ownerLabel = resolvedOwnerType === "COMPANY" ? "Company" : "Driver";
+    throw new AppError(`${ownerLabel} balance not found`, AppError.NOT_FOUND);
   }
 
   // Enrich the last balance record using the same logic as getuserBalanceByDateRange

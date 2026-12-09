@@ -128,4 +128,22 @@ describe("companyListQuery — wallet filters survive stripping", () => {
       expect(error.details.some((detail) => detail.path[0] in query)).toBe(true);
     }
   });
+
+  it("accepts an empty reconcile body and rejects mass-assigned owner fields", () => {
+    const validId = "8f14e45f-ea3a-4a57-9c2e-2b5d5b5f5c11";
+
+    expect(schema.reconcileCompanyDeposits.validate({}).error).toBeUndefined();
+    expect(
+      schema.reconcileCompanyDeposits.validate({
+        userDepositUniqueId: validId,
+      }).error,
+    ).toBeUndefined();
+    expect(
+      schema.reconcileCompanyDeposits.validate({ userDepositUniqueId: "nope" })
+        .error,
+    ).toBeDefined();
+    expect(
+      schema.reconcileCompanyDeposits.validate({ ownerType: "COMPANY" }).error,
+    ).toBeDefined();
+  });
 });

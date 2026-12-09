@@ -262,6 +262,13 @@ exports.handleSantimPayWebhook = async (req, res) => {
     // Always return 200 to SantimPay to acknowledge receipt
     ServerResponder(res, result, HTTP_STATUS.OK);
   } catch (error) {
+    const logger = require("../Utils/logger");
+    logger.error("SantimPay webhook processing failed", {
+      message: error.message,
+      txnId: req?.body?.txnId,
+      thirdPartyId: req?.body?.thirdPartyId,
+      status: req?.body?.Status,
+    });
     // Still return 200 to prevent SantimPay from retrying, but log it locally if needed
     // or just return a controlled error response with 200
     ServerResponder(

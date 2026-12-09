@@ -18,6 +18,21 @@ jvTIJQdQVjj4z354gSJ3oBUI5JQXDW3pPSfqhCXyuqu3xsqJVapup3RpuA==
 
 const PRODUCTION_BASE_URL = "https://services.santimpay.com/api/v1/gateway";
 
+// SantimPay's gateway sits behind Cloudflare bot protection. Requests that
+// announce themselves with the default `axios/<version>` User-Agent are
+// answered with a 403 HTML challenge instead of JSON, which made every status
+// check fail and left cancelled payments stuck on PENDING. A descriptive UA
+// plus an explicit JSON Accept keeps callers on the API path.
+const SANTIMPAY_REQUEST_CONFIG = {
+  headers: {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+    "User-Agent":
+      "dynamics-transport-backend/1.0 (+https://app.dynamicsroute.tech)",
+  },
+  timeout: 20000,
+};
+
 /**
  * Formats a phone number for SantimPay requirements (+2519...).
  * @param {string} phoneNumber - The raw phone number string.
@@ -213,6 +228,7 @@ async function generatePaymentUrl({
       const response = await axios.post(
         `${client.baseUrl}/initiate-payment`,
         payload,
+        SANTIMPAY_REQUEST_CONFIG,
       );
 
       if (response.status === HTTP_STATUS.OK && response.data.url) {
@@ -291,19 +307,42 @@ async function checkTransactionStatus(id) {
         id,
         merchantId: client.merchantId,
         signedToken: token,
+        // Match the vendor SDK: ask for the full transaction payload so
+        // totalAmount/currency/message are present for the reconciler.
+        fullParams: true,
       },
+      SANTIMPAY_REQUEST_CONFIG,
     );
 
     if (response.status === HTTP_STATUS.OK) {
+      // A 200 carrying an HTML challenge would otherwise be treated as a
+      // transaction object and produce a confusing "empty transaction" result.
+      assertJsonResponse(response.data, response.status);
       return response.data;
     } else {
       throw new Error("Failed to check transaction status");
     }
   } catch (error) {
-    if (error.response && error.response.data) {
-      throw error.response.data;
+    const body = error?.response?.data;
+    if (typeof body === "string") {
+      // Never surface a raw HTML challenge page (Cloudflare/WAF) as the error;
+      // it is unreadable in logs and hides the real cause.
+      throw new Error(
+        `SantimPay gateway returned a non-JSON response (HTTP ${error?.response?.status ?? "unknown"})`,
+      );
+    }
+    if (body) {
+      throw body;
     }
     throw error;
+  }
+}
+
+function assertJsonResponse(data, status) {
+  if (typeof data === "string" && data.trimStart().startsWith("<")) {
+    throw new Error(
+      `SantimPay gateway returned a non-JSON response (HTTP ${status})`,
+    );
   }
 }
 

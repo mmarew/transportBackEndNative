@@ -147,6 +147,22 @@ exports.initiateCompanyYagoutPay = async (req, res, next) => {
   }
 };
 
+exports.reconcileCompanyDeposits = async (req, res, next) => {
+  try {
+    const owner = await authorizeCompany(req);
+    const result = await depositService.reconcileSantimPayDeposits({
+      ...owner,
+      userDepositUniqueId: req?.body?.userDepositUniqueId,
+    });
+    ServerResponder(res, {
+      message: "Deposit statuses reconciled",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.getCompanyBalance = async (req, res, next) => {
   try {
     const owner = await authorizeCompany(req);

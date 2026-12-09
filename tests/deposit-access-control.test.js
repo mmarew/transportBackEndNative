@@ -24,6 +24,7 @@ jest.mock("../Services/UserDeposit", () => ({
   handleSantimPayWebhookService: jest.fn(),
   handleYagoutPayWebhookService: jest.fn(),
   getSignedTokenService: jest.fn(),
+  reconcileSantimPayDeposits: jest.fn(),
 }));
 jest.mock("../Utils/ServerResponder", () => jest.fn());
 jest.mock("../Utils/DatabaseTransaction", () => ({
@@ -56,6 +57,10 @@ const {
 const {
   assertCompanyAccess,
 } = require("../Services/CompanyHelper.service");
+const {
+  assertCompanyPayerAccess,
+  assertOwnerExists,
+} = require("../Services/PaymentOwner.service");
 const {
   resolveCompanyAccessStatus,
 } = require("../Services/CompanySubscription.service");
@@ -211,6 +216,57 @@ describe("POST /api/finance/userDeposit mass-assignment guard", () => {
       externalTransactionId: "bank-ref-1",
       depositTime: "2026-01-01T00:00:00.000Z",
     });
+  });
+});
+
+describe("company deposit reconciliation scoping", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    assertCompanyPayerAccess.mockResolvedValue(undefined);
+    assertOwnerExists.mockResolvedValue(undefined);
+    depositService.reconcileSantimPayDeposits.mockResolvedValue({
+      checked: 1,
+      updated: 1,
+      results: [],
+    });
+  });
+
+  it("scopes the refresh to the company in the URL", async () => {
+    const next = jest.fn();
+
+    await companyFinanceController.reconcileCompanyDeposits(
+      {
+        user: driver,
+        params: { companyUniqueId: "company-1" },
+        body: { userDepositUniqueId: "deposit-1" },
+      },
+      res,
+      next,
+    );
+
+    expect(next).not.toHaveBeenCalled();
+    expect(assertCompanyPayerAccess).toHaveBeenCalledWith(driver, "company-1");
+    expect(depositService.reconcileSantimPayDeposits).toHaveBeenCalledWith({
+      ownerType: "COMPANY",
+      userUniqueId: "company-1",
+      userDepositUniqueId: "deposit-1",
+    });
+    expect(ServerResponder).toHaveBeenCalled();
+  });
+
+  it("does not touch a company the caller cannot access", async () => {
+    const forbidden = new AppError("Access denied", AppError.FORBIDDEN);
+    assertCompanyPayerAccess.mockRejectedValue(forbidden);
+    const next = jest.fn();
+
+    await companyFinanceController.reconcileCompanyDeposits(
+      { user: driver, params: { companyUniqueId: "company-2" }, body: {} },
+      res,
+      next,
+    );
+
+    expect(next).toHaveBeenCalledWith(forbidden);
+    expect(depositService.reconcileSantimPayDeposits).not.toHaveBeenCalled();
   });
 });
 

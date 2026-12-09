@@ -41,6 +41,16 @@ router.post(
   controller.initiateCompanyYagoutPay,
 );
 
+// On-demand reconciliation for a hosted checkout whose webhook never arrived
+// (for example the payer cancelled the USSD prompt). Only terminal gateway
+// results are applied, and the lookup is scoped to the company in the URL.
+router.post(
+  EP.ROUTER.RECONCILE_COMPANY_DEPOSITS,
+  validator(schema.companyParams, "params"),
+  validator(schema.reconcileCompanyDeposits),
+  controller.reconcileCompanyDeposits,
+);
+
 router.get(
   EP.ROUTER.GET_COMPANY_BALANCE,
   validator(schema.companyParams, "params"),

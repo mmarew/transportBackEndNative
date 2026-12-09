@@ -5,6 +5,7 @@ const readService = require("./read.service");
 const updateService = require("./update.service");
 const deleteService = require("./delete.service");
 const paymentService = require("./payment.service");
+const reconcileService = require("./reconcile.service");
 const helpersService = require("./helpers.service");
 
 module.exports = {
@@ -13,5 +14,6 @@ module.exports = {
   ...updateService,
   ...deleteService,
   ...paymentService,
+  ...reconcileService,
   ...helpersService
 };

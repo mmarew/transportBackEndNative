@@ -205,6 +205,32 @@ const onStartUp = async () => {
         message: createTableError.message,
       });
     }
+
+    // Repair SantimPay hosted-checkout deposits whose webhook never arrived.
+    // A payer who refuses the USSD prompt is reported by SantimPay as FAILED;
+    // without this sweeper the deposit would stay PENDING forever.
+    try {
+      const {
+        startSantimPayReconciliationService,
+      } = require("./Services/UserDeposit/reconcile.service");
+      global.santimPayReconciliationControl =
+        startSantimPayReconciliationService({
+          intervalSeconds: parseInt(
+            Config.SANTIMPAY_RECONCILE_INTERVAL_SECONDS,
+            10,
+          ),
+          minAgeMinutes: parseInt(
+            Config.SANTIMPAY_RECONCILE_MIN_AGE_MINUTES,
+            10,
+          ),
+          limit: parseInt(Config.SANTIMPAY_RECONCILE_BATCH_SIZE, 10),
+          runImmediately: true,
+        });
+    } catch (reconcileStartError) {
+      logger.error("SantimPay reconciliation service failed to start", {
+        message: reconcileStartError.message,
+      });
+    }
   } catch (error) {
     logger.error("Startup Error", error);
     process.exit(1);
@@ -252,6 +278,10 @@ const startServer = async () => {
       // Stop session cleanup if it's running
       if (global.sessionCleanupControl) {
         global.sessionCleanupControl.stop();
+      }
+      // Stop SantimPay reconciliation if it's running
+      if (global.santimPayReconciliationControl) {
+        global.santimPayReconciliationControl.stop();
       }
       // Stop Telegram bot polling if it's running
       if (global.telegramPollingControl) {

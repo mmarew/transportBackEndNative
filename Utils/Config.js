@@ -109,6 +109,17 @@ const Config = {
   SHIPPER_STATUS_RECONCILE_INTERVAL:
     process.env.SHIPPER_STATUS_RECONCILE_INTERVAL || "60",
 
+  // SantimPay hosted-checkout reconciliation. If the notifyUrl webhook never
+  // arrives (tunnel down, rejected signature, gateway hiccup), the status API
+  // is polled for PENDING deposits so a cancelled/expired payment does not
+  // stay PENDING forever.
+  SANTIMPAY_RECONCILE_INTERVAL_SECONDS:
+    process.env.SANTIMPAY_RECONCILE_INTERVAL_SECONDS || "120",
+  SANTIMPAY_RECONCILE_MIN_AGE_MINUTES:
+    process.env.SANTIMPAY_RECONCILE_MIN_AGE_MINUTES || "2",
+  SANTIMPAY_RECONCILE_BATCH_SIZE:
+    process.env.SANTIMPAY_RECONCILE_BATCH_SIZE || "25",
+
   // System Admin (Initialization)
   SUPER_ADMIN: {
     FULL_NAME: process.env.SUPER_ADMIN_FULL_NAME,
