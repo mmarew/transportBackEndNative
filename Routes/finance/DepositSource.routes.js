@@ -14,7 +14,9 @@ const {
   depositSourceParams,
   getAllDepositSourcesQuery,
 } = require("../../Validations/DepositSource.schema");
-const { DEPOSIT_SOURCE_ENDPOINTS: EP } = require("../EndPoints/depositSource.endpoints");
+const {
+  DEPOSIT_SOURCE_ENDPOINTS: EP,
+} = require("../EndPoints/depositSource.endpoints");
 
 // Create new source
 router.post(
