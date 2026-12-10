@@ -114,6 +114,7 @@ const {
 const {
   runVehicleDriverCreateTests,
 } = require("./Vehicles/VehicleDriverCreate");
+const { runCoverageGapTests } = require("./CoverageGaps");
 
 const { runReferenceCRUD } = require("./Phases/runReferenceCRUD");
 const { runIndividualFlow } = require("./Phases/runIndividualFlow");
@@ -446,6 +447,13 @@ const initiateTest = async () => {
     // Provisions its own driver/vehicle and cleans up its link.
     await safe("runVehicleDriverCreateTests", () =>
       runVehicleDriverCreateTests({ reset: false }))();
+
+    // ── Coverage gap: routes registered but never referenced by the main
+    // ── phases above (finance, sessions, company statuses, queue staff
+    // ── membership/bidding, and miscellaneous admin/reference endpoints).
+    // Self-contained throwaway fixtures; schema-destructive admin routes are
+    // intentionally excluded.
+    await safe("runCoverageGapTests", runCoverageGapTests)();
 
     const passed = report.summary();
     // Negative-traffic accounting: 🛡 = a test declared the rejection up-front
