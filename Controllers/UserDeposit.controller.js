@@ -110,6 +110,26 @@ exports.updateUserDepositByUniqueId = async (req, res, next) => {
         body,
       );
     });
+
+    // Manual approvals/rejections change the wallet balance too, but until now
+    // only the gateway webhook/reconciler pushed `deposit_status`. Without this
+    // an admin approving a bank transfer left the driver's (or company's)
+    // wallet stale until a manual refresh. Fire after the commit, never await,
+    // so a socket hiccup cannot fail the admin's approval.
+    if (req?.body?.depositStatus !== undefined) {
+      const deposit = Array.isArray(result?.data)
+        ? result.data[0]
+        : result?.data;
+      if (deposit) {
+        void notifyDepositStatusChangedSafely({
+          ownerType: deposit.ownerType,
+          ownerUniqueId: deposit.userUniqueId,
+          userDepositUniqueId: deposit.userDepositUniqueId,
+          status: deposit.depositStatus,
+        });
+      }
+    }
+
     ServerResponder(res, result);
   } catch (error) {
     next(error);

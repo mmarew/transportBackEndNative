@@ -3,10 +3,11 @@
 /**
  * Deposit status push notifications.
  *
- * A hosted checkout is settled by the gateway webhook (or, when that delivery
- * is missed, by the reconciler). Either way the wallet screen would keep
- * showing the old row until the user refreshed, so this helper pushes a small
- * `deposit_status` event to the owner's live sockets:
+ * A deposit reaches a terminal state when the gateway webhook settles it, when
+ * the reconciler repairs a missed webhook, or when an admin approves/rejects a
+ * manual bank transfer (PUT /api/finance/userDeposit/:id). Either way the wallet
+ * screen would keep showing the old row until the user refreshed, so this helper
+ * pushes a small `deposit_status` event to the owner's live sockets:
  *
  *   { type: "deposit_status", data: { ownerType, ownerUniqueId,
  *     userDepositUniqueId, status } }

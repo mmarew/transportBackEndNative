@@ -166,7 +166,9 @@ const runQueueMembershipCoverageTests = async () => {
         config,
       );
       const rows = res?.data?.data || [];
-      if (rows.some((r) => r.queueOrganizationMembershipUniqueId === membershipId)) {
+      if (
+        rows.some((r) => r.queueOrganizationMembershipUniqueId === membershipId)
+      ) {
         report.pass("Deactivated membership appears in the inactive filter");
       } else {
         report.fail(
@@ -193,7 +195,9 @@ const runQueueMembershipCoverageTests = async () => {
         config,
       );
       const rows = res?.data?.data || [];
-      if (rows.some((r) => r.queueOrganizationMembershipUniqueId === membershipId)) {
+      if (
+        rows.some((r) => r.queueOrganizationMembershipUniqueId === membershipId)
+      ) {
         report.pass("Reactivated membership appears in the active filter");
       } else {
         report.fail(
@@ -220,7 +224,11 @@ const runQueueMembershipCoverageTests = async () => {
         config,
       );
       const rows = res?.data?.data || [];
-      if (!rows.some((r) => r.queueOrganizationMembershipUniqueId === membershipId)) {
+      if (
+        !rows.some(
+          (r) => r.queueOrganizationMembershipUniqueId === membershipId,
+        )
+      ) {
         report.pass("Deleted membership is absent from the member list");
       } else {
         report.fail(
@@ -229,7 +237,10 @@ const runQueueMembershipCoverageTests = async () => {
         );
       }
     } catch (err) {
-      report.fail("Deleted membership is absent from the member list", errMsg(err));
+      report.fail(
+        "Deleted membership is absent from the member list",
+        errMsg(err),
+      );
     }
   }
 
