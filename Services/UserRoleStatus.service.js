@@ -13,6 +13,17 @@ const AppError = require("../Utils/AppError");
 const { usersRoles, USER_STATUS } = require("../Utils/ListOfSeedData");
 const { transactionStorage } = require("../Utils/TransactionContext");
 const { pickSortColumn, pickSortOrder } = require("../Utils/SafeSort");
+const { PAGINATION } = require("../Utils/Constants");
+
+const WILDCARD_RE = /[*%_]/;
+const assertNoWildcard = (value, field) => {
+  if (typeof value === "string" && WILDCARD_RE.test(value)) {
+    throw new AppError(
+      `${field} must not contain wildcard characters (*, %, _)`,
+      AppError.BAD_REQUEST,
+    );
+  }
+};
 // Create UserRoleStatus
 const createUserRoleStatus = async (body) => {
   const { statusId, userRoleId, userRoleStatusDescription, createdByUserId } =
@@ -237,8 +248,21 @@ const getUserRoleStatusCurrent = async ({ data }) => {
     search,
   } = data;
 
-  // Calculate pagination
-  const offset = (page - 1) * limit;
+  // Reject wildcard characters in free-text filters.
+  assertNoWildcard(search, "search");
+  assertNoWildcard(roleName, "roleName");
+  assertNoWildcard(statusName, "statusName");
+
+  // Clamp pagination to safe bounds.
+  const safePage = Math.max(1, parseInt(page, 10) || 1);
+  const safeLimit = Math.max(
+    1,
+    Math.min(
+      parseInt(limit, 10) || PAGINATION.DEFAULT_PAGE_SIZE,
+      PAGINATION.MAX_PAGE_SIZE,
+    ),
+  );
+  const offset = (safePage - 1) * safeLimit;
 
   // Build WHERE clause based on filters
   let whereConditions = ["1 = 1"];
@@ -372,7 +396,7 @@ const getUserRoleStatusCurrent = async ({ data }) => {
     `;
 
   // Add pagination parameters
-  queryParams.push(parseInt(limit), offset);
+  queryParams.push(safeLimit, offset);
 
   // Execute queries
   const executor = transactionStorage.getStore() || pool;
@@ -381,17 +405,17 @@ const getUserRoleStatusCurrent = async ({ data }) => {
   const [results] = await executor.query(dataQuery, queryParams);
 
   const total = countResult[0].total;
-  const totalPages = Math.ceil(total / limit);
+  const totalPages = Math.ceil(total / safeLimit);
 
   // Prepare response
   const response = {
     message: "User role statuses fetched successfully",
     data: results,
     pagination: {
-      currentPage: parseInt(page),
+      currentPage: safePage,
       totalPages: totalPages,
       totalItems: total,
-      limit: parseInt(limit),
+      limit: safeLimit,
     },
     filters: {
       userRoleId,

@@ -7,6 +7,7 @@
 
 
 const services = require("../../Services/User.service");
+const AppError = require("../../Utils/AppError");
 
 const ServerResponder = require("../../Utils/ServerResponder");
 
@@ -30,6 +31,24 @@ const getUserByFilterDetailed = async (req, res, next) => {
 
     // Accept filters via query string, and optional pagination
     const filters = req.query || {};
+
+    // Reject wildcard characters in free-text search filters.
+    const wildcardFields = ["search", "fullName", "email", "phoneNumber"];
+    for (const field of wildcardFields) {
+      const value = filters[field];
+      const values = Array.isArray(value) ? value : [value];
+      for (const item of values) {
+        if (typeof item === "string" && /[*%_]/.test(item)) {
+          return next(
+            new AppError(
+              `${field} must not contain wildcard characters (*, %, _)`,
+              AppError.BAD_REQUEST,
+            ),
+          );
+        }
+      }
+    }
+
     const page = req.query.page || 1;
     const limit = req.query.limit || PAGINATION.DEFAULT_PAGE_SIZE;
     // include role/status information by default (do not expect includeRoles from client)

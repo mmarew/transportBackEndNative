@@ -97,6 +97,28 @@ const getUsersByRoleUniqueId = async (roleUniqueId, page = 1, limit = 10, search
 };
 
 const getUserByFilterDetailed = async (filters = {}, page = 1, limit = 10, connection = null) => {
+  // Reject wildcard characters in free-text filters.
+  const wildcardFields = ["search", "fullName", "email"];
+  for (const field of wildcardFields) {
+    const value = filters?.[field];
+    if (typeof value === "string" && /[*%_]/.test(value)) {
+      throw new AppError(
+        `${field} must not contain wildcard characters (*, %, _)`,
+        AppError.BAD_REQUEST,
+      );
+    }
+  }
+  const phoneValue = filters?.phoneNumber;
+  const phoneValues = Array.isArray(phoneValue) ? phoneValue : [phoneValue];
+  for (const value of phoneValues) {
+    if (typeof value === "string" && /[*%_]/.test(value)) {
+      throw new AppError(
+        "phoneNumber must not contain wildcard characters (*, %, _)",
+        AppError.BAD_REQUEST,
+      );
+    }
+  }
+
   // Normalize pagination
   page = Math.max(1, parseInt(page) || 1);
   limit = Math.max(1, Math.min(PAGINATION.MAX_PAGE_SIZE, parseInt(limit) || PAGINATION.DEFAULT_PAGE_SIZE));

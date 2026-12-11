@@ -35,6 +35,21 @@ const getUserRoleStatusCurrent = async (req, res, next) => {
     if (userUniqueId === "self") {
       req.query.userUniqueId = req.user.userUniqueId;
     }
+
+    // Reject wildcard characters in free-text search filters.
+    const wildcardFields = ["search", "roleName", "statusName"];
+    for (const field of wildcardFields) {
+      const value = req?.query?.[field];
+      if (typeof value === "string" && /[*%_]/.test(value)) {
+        return next(
+          new AppError(
+            `${field} must not contain wildcard characters (*, %, _)`,
+            AppError.BAD_REQUEST,
+          ),
+        );
+      }
+    }
+
     const result = await userRoleStatusService.getUserRoleStatusCurrent({
       data: req.query,
     });

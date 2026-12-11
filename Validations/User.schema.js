@@ -162,14 +162,28 @@ exports.ownerUserIdParams = Joi.object({
   ownerUserUniqueId: Joi.string().required(),
 });
 
+const rejectUserFilterWildcard = (value, helpers) => {
+  if (typeof value === "string" && /[*%_]/.test(value)) {
+    return helpers.error("string.wildcard");
+  }
+  return value;
+};
+
 exports.getUserFilter = Joi.object({
   page: Joi.number().integer().min(1).default(1),
   limit: Joi.number().integer().min(1).max(PAGINATION.MAX_PAGE_SIZE).default(PAGINATION.DEFAULT_PAGE_SIZE),
-  search: Joi.string().optional().allow(""),
+  search: Joi.string()
+    .optional()
+    .allow("")
+    .custom(rejectUserFilterWildcard)
+    .messages({ "string.wildcard": "search must not contain wildcard characters (*, %, _)" }),
   userUniqueId: Joi.string().optional(),
   phoneNumber: phoneSearchSchema("phoneNumber"),
   email: Joi.string().optional(),
-  fullName: Joi.string().optional(),
+  fullName: Joi.string()
+    .optional()
+    .custom(rejectUserFilterWildcard)
+    .messages({ "string.wildcard": "fullName must not contain wildcard characters (*, %, _)" }),
   roleId: Joi.number()
     .integer()
     .valid(

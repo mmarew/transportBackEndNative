@@ -93,6 +93,22 @@ const routesArray = [
     handler: require("./JourneyStatus.routes"),
   },
   {
+    path: "/api/users/journeyStatus",
+    handler: require("./UserJourneyStatus.routes"),
+  },
+  {
+    path: "/api/users/cancellationReasons",
+    handler: require("./UserCancellationReasons.routes"),
+  },
+  {
+    path: "/api/users/userRoleStatusCurrent",
+    handler: require("./UserUserRoleStatus.routes"),
+  },
+  {
+    path: "/api/users/vehicleTypes",
+    handler: require("./UserVehicleType.routes"),
+  },
+  {
     path: "/api/admin/delinquencyTypes",
     handler: require("./DelinquencyTypes.routes"),
   },
