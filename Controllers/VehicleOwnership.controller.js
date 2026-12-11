@@ -2,6 +2,7 @@ const {
   createVehicleOwnership,
   updateVehicleOwnership,
   deleteVehicleOwnership,
+  deleteCompanyOwnedOwnership,
   getVehicleOwnershipsByFilter,
 } = require("../Services/VehicleOwnership.service");
 const ServerResponder = require("../Utils/ServerResponder");
@@ -34,7 +35,21 @@ const deleteVehicleOwnershipController = async (req, res, next) => {
   try {
     const { ownershipUniqueId } = req.params;
     const response = await executeInTransaction(async () => {
-      return await deleteVehicleOwnership(ownershipUniqueId);
+      return await deleteVehicleOwnership(ownershipUniqueId, {
+        actorUserUniqueId: req.user?.userUniqueId || null,
+      });
+    });
+    ServerResponder(res, response);
+  } catch (error) {
+    next(error);
+  }
+};
+
+const deleteCompanyVehicleOwnershipController = async (req, res, next) => {
+  try {
+    const { ownershipUniqueId } = req.params;
+    const response = await executeInTransaction(async () => {
+      return await deleteCompanyOwnedOwnership(ownershipUniqueId, req.user);
     });
     ServerResponder(res, response);
   } catch (error) {
@@ -70,5 +85,6 @@ module.exports = {
   createVehicleOwnershipController,
   updateVehicleOwnershipController,
   deleteVehicleOwnershipController,
+  deleteCompanyVehicleOwnershipController,
   listVehicleOwnershipsController,
 };

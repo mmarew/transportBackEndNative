@@ -7,7 +7,6 @@ const {
   db,
   paginate,
   paginatedQuery,
-  assertCompanyAccess,
   assertCompanyManageAccess,
 } = require("./CompanyHelper.service");
 const { getData } = require("../CRUD/Read/ReadData");
@@ -26,6 +25,12 @@ const FLEET_MANAGER_ROLE_IDS = [
   companyRoles.dispatcherUniqueId,
 ];
 const { insertHistoryRecord } = require("./History/History.service");
+const {
+  OWNER_ROLE_IDS,
+  getActiveOwnership,
+  endActiveOwnership,
+  createVehicleOwnership,
+} = require("./VehicleOwnership.service");
 
 const FLEET_AVAILABILITY_STATUSES = ["active", "inactive"];
 
@@ -33,12 +38,18 @@ const FLEET_AVAILABILITY_STATUSES = ["active", "inactive"];
  * `assignmentStatus` was the old name on CompanyVehicle. Accept it as a legacy
  * input alias, but make `fleetAvailabilityStatus` the canonical name everywhere.
  */
-const resolveFleetAvailabilityStatus = (data = {}, { required = false } = {}) => {
+const resolveFleetAvailabilityStatus = (
+  data = {},
+  { required = false } = {},
+) => {
   const hasCanonical = data.fleetAvailabilityStatus !== undefined;
   const hasLegacy = data.assignmentStatus !== undefined;
   if (!hasCanonical && !hasLegacy) {
     if (required) {
-      throw new AppError("Missing fleetAvailabilityStatus", AppError.BAD_REQUEST);
+      throw new AppError(
+        "Missing fleetAvailabilityStatus",
+        AppError.BAD_REQUEST,
+      );
     }
     return { provided: false, value: "active" };
   }
@@ -144,7 +155,8 @@ exports.assignVehicle = async (data) => {
     tableName: "TransportCompany",
     conditions: { companyUniqueId, isDeleted: 0 },
   });
-  if (!companyCheck) throw new AppError("Company not found", AppError.NOT_FOUND);
+  if (!companyCheck)
+    throw new AppError("Company not found", AppError.NOT_FOUND);
 
   // HTTP callers must own/manage the target company. Trusted internal callers
   // (vehicle registration) have already performed the ownership check and do
@@ -154,6 +166,19 @@ exports.assignVehicle = async (data) => {
       actor,
       companyUniqueId,
       FLEET_MANAGER_ROLE_IDS,
+    );
+  }
+
+  // A vehicle owned by a different company cannot be pulled into this fleet.
+  const activeOwnership = await getActiveOwnership(vehicleUniqueId);
+  if (
+    activeOwnership &&
+    Number(activeOwnership.roleId) === OWNER_ROLE_IDS.COMPANY &&
+    activeOwnership.ownerUniqueId !== companyUniqueId
+  ) {
+    throw new AppError(
+      "Vehicle is owned by another company",
+      AppError.CONFLICT,
     );
   }
 
@@ -175,7 +200,59 @@ exports.assignVehicle = async (data) => {
     const existing = dup[0].companyName
       ? `"${dup[0].companyName}"`
       : "another company";
-    throw new AppError(`Vehicle is already assigned to ${existing}`, AppError.CONFLICT);
+    throw new AppError(
+      `Vehicle is already assigned to ${existing}`,
+      AppError.CONFLICT,
+    );
+  }
+
+  // An unowned vehicle becomes company-owned when it joins a fleet. A vehicle
+  // already owned by an individual keeps that ownership (fleet link only).
+  if (!activeOwnership) {
+    await createVehicleOwnership({
+      vehicleUniqueId,
+      ownerUniqueId: companyUniqueId,
+      roleId: OWNER_ROLE_IDS.COMPANY,
+      ownershipStartDate: assignmentStartDate,
+      vehicleOwnershipCreatedBy: createdByUserUniqueId,
+    });
+  }
+
+  // Reactivate a previously removed (soft-deleted) link instead of inserting a
+  // duplicate row that would violate uq_company_vehicle.
+  const [existingRow] = await db().query(
+    `SELECT companyVehicleUniqueId FROM CompanyVehicle
+     WHERE companyUniqueId = ? AND vehicleUniqueId = ?
+     LIMIT 1`,
+    [companyUniqueId, vehicleUniqueId],
+  );
+  if (existingRow.length > 0) {
+    const companyVehicleUniqueId = existingRow[0].companyVehicleUniqueId;
+    await insertHistoryRecord({
+      sourceTable: "CompanyVehicle",
+      conditions: { companyVehicleUniqueId },
+      changeType: "UPDATE",
+      changedByUserId: createdByUserUniqueId,
+    });
+    await db().query(
+      `UPDATE CompanyVehicle
+       SET fleetAvailabilityStatus = 'active',
+           assignmentStartDate = ?, assignmentEndDate = ?,
+           companyVehicleDeletedAt = NULL, companyVehicleDeletedBy = NULL,
+           companyVehicleUpdatedBy = ?, companyVehicleUpdatedAt = ?
+       WHERE companyVehicleUniqueId = ?`,
+      [
+        assignmentStartDate,
+        assignmentEndDate || null,
+        createdByUserUniqueId,
+        currentDate(),
+        companyVehicleUniqueId,
+      ],
+    );
+    return {
+      message: "Company vehicle operation completed",
+      data: { companyVehicleUniqueId },
+    };
   }
 
   const companyVehicleUniqueId = uuidv4();
@@ -185,11 +262,20 @@ exports.assignVehicle = async (data) => {
        fleetAvailabilityStatus, assignmentStartDate, assignmentEndDate,
        companyVehicleCreatedBy, companyVehicleCreatedAt)
      VALUES (?, ?, ?, 'active', ?, ?, ?, ?)`,
-    [companyVehicleUniqueId, companyUniqueId, vehicleUniqueId,
-      assignmentStartDate, assignmentEndDate || null,
-      createdByUserUniqueId, currentDate()],
+    [
+      companyVehicleUniqueId,
+      companyUniqueId,
+      vehicleUniqueId,
+      assignmentStartDate,
+      assignmentEndDate || null,
+      createdByUserUniqueId,
+      currentDate(),
+    ],
   );
-  return { message: "Vehicle already assigned to this company", data: { companyVehicleUniqueId } };
+  return {
+    message: "Company vehicle operation completed",
+    data: { companyVehicleUniqueId },
+  };
 };
 
 /**
@@ -217,7 +303,8 @@ exports.moveVehicle = async (data) => {
     tableName: "TransportCompany",
     conditions: { companyUniqueId, isDeleted: 0 },
   });
-  if (!companyCheck) throw new AppError("Company not found", AppError.NOT_FOUND);
+  if (!companyCheck)
+    throw new AppError("Company not found", AppError.NOT_FOUND);
 
   // Moving a vehicle affects both the target fleet and the fleet it currently
   // belongs to, so HTTP callers need management access to both. Platform admins
@@ -238,6 +325,51 @@ exports.moveVehicle = async (data) => {
     [vehicleUniqueId],
   );
 
+  // Company-owned vehicles transfer legal ownership with the fleet move. A
+  // vehicle owned by an individual keeps that ownership; only its fleet link
+  // moves. A third company's vehicle is never silently taken over.
+  const activeOwnership = await getActiveOwnership(vehicleUniqueId);
+  if (
+    activeOwnership &&
+    Number(activeOwnership.roleId) === OWNER_ROLE_IDS.COMPANY
+  ) {
+    const sourceCompanyUniqueId = activeOwnership.ownerUniqueId;
+    if (sourceCompanyUniqueId !== companyUniqueId) {
+      const sourceIsCurrentFleet =
+        existing.length > 0 &&
+        existing[0].companyUniqueId === sourceCompanyUniqueId;
+      if (!sourceIsCurrentFleet) {
+        throw new AppError(
+          "Vehicle is owned by another company",
+          AppError.CONFLICT,
+        );
+      }
+
+      await endActiveOwnership({
+        vehicleUniqueId,
+        roleId: OWNER_ROLE_IDS.COMPANY,
+        ownerUniqueId: sourceCompanyUniqueId,
+        endDate: assignmentStartDate,
+        changedBy: createdByUserUniqueId,
+      });
+      await createVehicleOwnership({
+        vehicleUniqueId,
+        ownerUniqueId: companyUniqueId,
+        roleId: OWNER_ROLE_IDS.COMPANY,
+        ownershipStartDate: assignmentStartDate,
+        vehicleOwnershipCreatedBy: createdByUserUniqueId,
+      });
+    }
+  } else if (!activeOwnership) {
+    await createVehicleOwnership({
+      vehicleUniqueId,
+      ownerUniqueId: companyUniqueId,
+      roleId: OWNER_ROLE_IDS.COMPANY,
+      ownershipStartDate: assignmentStartDate,
+      vehicleOwnershipCreatedBy: createdByUserUniqueId,
+    });
+  }
+
   if (existing.length > 0) {
     if (existing[0].companyUniqueId === companyUniqueId) {
       return {
@@ -255,15 +387,28 @@ exports.moveVehicle = async (data) => {
     }
     await insertHistoryRecord({
       sourceTable: "CompanyVehicle",
-      conditions: { companyVehicleUniqueId: existing[0].companyVehicleUniqueId },
+      conditions: {
+        companyVehicleUniqueId: existing[0].companyVehicleUniqueId,
+      },
       changeType: "DELETE",
+      changedByUserId: createdByUserUniqueId,
     });
 
     await db().query(
       `UPDATE CompanyVehicle
-       SET fleetAvailabilityStatus = 'inactive', companyVehicleDeletedAt = ?, companyVehicleDeletedBy = ?
+       SET fleetAvailabilityStatus = 'inactive',
+           assignmentEndDate = COALESCE(assignmentEndDate, ?),
+           companyVehicleDeletedAt = ?, companyVehicleDeletedBy = ?,
+           companyVehicleUpdatedAt = ?, companyVehicleUpdatedBy = ?
        WHERE companyVehicleUniqueId = ?`,
-      [currentDate(), createdByUserUniqueId, existing[0].companyVehicleUniqueId],
+      [
+        currentDate(),
+        currentDate(),
+        createdByUserUniqueId,
+        currentDate(),
+        createdByUserUniqueId,
+        existing[0].companyVehicleUniqueId,
+      ],
     );
   }
 
@@ -300,8 +445,10 @@ exports.moveVehicle = async (data) => {
       ],
     );
     return {
-      message: "Vehicle already assigned to this company",
-      data: { companyVehicleUniqueId: previousAssignment.companyVehicleUniqueId },
+      message: "Company vehicle operation completed",
+      data: {
+        companyVehicleUniqueId: previousAssignment.companyVehicleUniqueId,
+      },
     };
   }
 
@@ -312,11 +459,20 @@ exports.moveVehicle = async (data) => {
        fleetAvailabilityStatus, assignmentStartDate, assignmentEndDate,
        companyVehicleCreatedBy, companyVehicleCreatedAt)
      VALUES (?, ?, ?, 'active', ?, ?, ?, ?)`,
-    [companyVehicleUniqueId, companyUniqueId, vehicleUniqueId,
-      assignmentStartDate, assignmentEndDate || null,
-      createdByUserUniqueId, currentDate()],
+    [
+      companyVehicleUniqueId,
+      companyUniqueId,
+      vehicleUniqueId,
+      assignmentStartDate,
+      assignmentEndDate || null,
+      createdByUserUniqueId,
+      currentDate(),
+    ],
   );
-  return { message: "Vehicle already assigned to this company", data: { companyVehicleUniqueId } };
+  return {
+    message: "Company vehicle operation completed",
+    data: { companyVehicleUniqueId },
+  };
 };
 
 /**
@@ -494,8 +650,7 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
     }) => ({
       ...row,
       // Canonical value is dispatch-aware; a non-active vehicle is never shown as available.
-      fleetAvailabilityStatus:
-        effectiveFleetAvailabilityStatus || "inactive",
+      fleetAvailabilityStatus: effectiveFleetAvailabilityStatus || "inactive",
       // Raw stored fleet-pool flag, kept under its established name.
       fleetAssignmentStatus:
         fleetAvailabilityStatusRaw || fleetAvailabilityStatus || "inactive",
@@ -506,8 +661,33 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
   return result;
 };
 
-exports.removeVehicle = async (companyVehicleUniqueId, deletedBy, user = {}) => {
-  await assertCompanyVehicleAccess(user, companyVehicleUniqueId);
+exports.removeVehicle = async (
+  companyVehicleUniqueId,
+  deletedBy,
+  user = {},
+) => {
+  const [rows] = await db().query(
+    `SELECT companyVehicleUniqueId, companyUniqueId, vehicleUniqueId
+     FROM CompanyVehicle
+     WHERE companyVehicleUniqueId = ? AND companyVehicleDeletedAt IS NULL
+     LIMIT 1`,
+    [companyVehicleUniqueId],
+  );
+  const fleetRow = rows[0];
+  if (!fleetRow) {
+    throw new AppError(
+      "Fleet assignment not found or already removed",
+      AppError.NOT_FOUND,
+    );
+  }
+
+  // Fleet removal is a dispatch action, but it also ends company ownership;
+  // require owner/manager/dispatcher rather than plain membership.
+  await assertCompanyManageAccess(
+    user,
+    fleetRow.companyUniqueId,
+    FLEET_MANAGER_ROLE_IDS,
+  );
 
   await insertHistoryRecord({
     sourceTable: "CompanyVehicle",
@@ -516,14 +696,36 @@ exports.removeVehicle = async (companyVehicleUniqueId, deletedBy, user = {}) => 
     changedByUserId: deletedBy,
   });
 
+  const now = currentDate();
   const [res] = await db().query(
     `UPDATE CompanyVehicle
-     SET fleetAvailabilityStatus = 'inactive', companyVehicleDeletedAt = ?, companyVehicleDeletedBy = ?
+     SET fleetAvailabilityStatus = 'inactive',
+         assignmentEndDate = COALESCE(assignmentEndDate, ?),
+         companyVehicleDeletedAt = ?, companyVehicleDeletedBy = ?,
+         companyVehicleUpdatedAt = ?, companyVehicleUpdatedBy = ?
      WHERE companyVehicleUniqueId = ? AND companyVehicleDeletedAt IS NULL`,
-    [currentDate(), deletedBy, companyVehicleUniqueId],
+    [now, now, deletedBy, now, deletedBy, companyVehicleUniqueId],
   );
-  if (res.affectedRows === 0) {throw new AppError("Fleet assignment not found or already removed", AppError.NOT_FOUND);}
-  return { message: "Company vehicles list fetched", data: null };
+  if (res.affectedRows === 0) {
+    throw new AppError(
+      "Fleet assignment not found or already removed",
+      AppError.NOT_FOUND,
+    );
+  }
+
+  // If this company legally owns the vehicle, removing it from the fleet ends
+  // and soft-deletes that ownership (the vehicle itself still exists). A
+  // driver/individual ownership is never touched.
+  await endActiveOwnership({
+    vehicleUniqueId: fleetRow.vehicleUniqueId,
+    roleId: OWNER_ROLE_IDS.COMPANY,
+    ownerUniqueId: fleetRow.companyUniqueId,
+    endDate: now,
+    changedBy: deletedBy,
+    softDelete: true,
+  });
+
+  return { message: "Vehicle removed from company fleet", data: null };
 };
 
 // Resolve the owning company for a fleet row and verify the caller may touch it.
@@ -539,7 +741,11 @@ async function assertCompanyVehicleAccess(user, companyVehicleUniqueId) {
       AppError.NOT_FOUND,
     );
   }
-  return assertCompanyAccess(user, rows[0].companyUniqueId);
+  return assertCompanyManageAccess(
+    user,
+    rows[0].companyUniqueId,
+    FLEET_MANAGER_ROLE_IDS,
+  );
 }
 
 // Partial update of a fleet assignment's status and/or dates (D2).

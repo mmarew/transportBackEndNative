@@ -335,6 +335,144 @@ const ensureAssignmentStatusColumnRenames = async (connection) => {
   }
 };
 
+/**
+ * Move VehicleOwnership from a Users-only owner to a polymorphic owner.
+ *
+ * - `userUniqueId` is renamed to `ownerUniqueId`.
+ * - The Users FK is dropped because the owner may now be a
+ *   TransportCompany.companyUniqueId.
+ * - `roleId` becomes the owner-type discriminator:
+ *   2 = driver, 4 = vehicle owner (other individual), 8 = company.
+ * - Existing driver owners are promoted from 4 to 2.
+ * - Company fleet members that have no active ownership get a company
+ *   ownership row backfilled (roleId 8).
+ *
+ * Idempotent: every step checks information_schema first. Fresh databases get
+ * the final shape from Database/schema/07_vehicles_drivers.js.
+ */
+const ensureVehicleOwnershipOwnerModel = async (connection) => {
+  const dbName = dbConfig.database;
+
+  const [tableRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.tables
+     WHERE table_schema = ? AND table_name = 'VehicleOwnership'`,
+    [dbName],
+  );
+  if (Number(tableRows[0].cnt) === 0) return;
+
+  // 1. Drop the Users FK on the old owner column, if it still exists.
+  const [fkRows] = await connection.query(
+    `SELECT constraint_name AS constraintName
+     FROM information_schema.key_column_usage
+     WHERE table_schema = ? AND table_name = 'VehicleOwnership'
+       AND column_name = 'userUniqueId'
+       AND referenced_table_name = 'Users'`,
+    [dbName],
+  );
+  for (const row of fkRows) {
+    await connection.query(
+      `ALTER TABLE VehicleOwnership DROP FOREIGN KEY \`${row.constraintName}\``,
+    );
+    logger.info(
+      `Migration: dropped VehicleOwnership.userUniqueId FK ${row.constraintName}`,
+    );
+  }
+
+  // 2. Rename userUniqueId -> ownerUniqueId.
+  const [colRows] = await connection.query(
+    `SELECT column_name AS columnName
+     FROM information_schema.columns
+     WHERE table_schema = ? AND table_name = 'VehicleOwnership'
+       AND column_name IN ('userUniqueId', 'ownerUniqueId')`,
+    [dbName],
+  );
+  const columns = new Set(colRows.map((row) => row.columnName));
+  if (columns.has("userUniqueId") && !columns.has("ownerUniqueId")) {
+    await connection.query(
+      `ALTER TABLE VehicleOwnership
+       CHANGE COLUMN \`userUniqueId\` \`ownerUniqueId\` VARCHAR(36) NULL`,
+    );
+    logger.info(
+      "Migration: renamed VehicleOwnership.userUniqueId -> ownerUniqueId",
+    );
+  } else if (!columns.has("ownerUniqueId")) {
+    await connection.query(
+      `ALTER TABLE VehicleOwnership
+       ADD COLUMN \`ownerUniqueId\` VARCHAR(36) NULL`,
+    );
+    logger.info("Migration: added VehicleOwnership.ownerUniqueId column");
+  }
+
+  // 3. Owner lookup index.
+  const [indexRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.statistics
+     WHERE table_schema = ? AND table_name = 'VehicleOwnership'
+       AND index_name = 'idx_vehicleOwnership_owner'`,
+    [dbName],
+  );
+  if (Number(indexRows[0].cnt) === 0) {
+    await connection.query(
+      `ALTER TABLE VehicleOwnership
+       ADD INDEX idx_vehicleOwnership_owner (ownerUniqueId, roleId)`,
+    );
+    logger.info(
+      "Migration: added VehicleOwnership.idx_vehicleOwnership_owner index",
+    );
+  }
+
+  // 4. Classify existing driver owners as roleId 2 (they were all roleId 4).
+  const [reclassify] = await connection.query(
+    `UPDATE VehicleOwnership vo
+     JOIN UserRole ur
+       ON ur.userUniqueId = vo.ownerUniqueId
+      AND ur.roleId = 2
+      AND ur.userRoleDeletedAt IS NULL
+     SET vo.roleId = 2
+     WHERE vo.roleId = 4`,
+  );
+  if (reclassify.affectedRows > 0) {
+    logger.info(
+      `Migration: reclassified ${reclassify.affectedRows} VehicleOwnership rows as driver ownership`,
+    );
+  }
+
+  // 5. Backfill company ownership for active fleet links with no active owner.
+  const [backfill] = await connection.query(
+    `INSERT INTO VehicleOwnership (
+       ownershipUniqueId, vehicleUniqueId, ownerUniqueId, roleId,
+       ownershipStartDate, ownershipEndDate,
+       vehicleOwnershipCreatedBy, vehicleOwnershipCreatedAt
+     )
+     SELECT UUID(), cv.vehicleUniqueId, cv.companyUniqueId, 8,
+            cv.assignmentStartDate, NULL,
+            cv.companyVehicleCreatedBy, NOW()
+     FROM CompanyVehicle cv
+     WHERE cv.companyVehicleDeletedAt IS NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM VehicleOwnership vo
+         WHERE vo.vehicleUniqueId = cv.vehicleUniqueId
+           AND vo.vehicleOwnershipDeletedAt IS NULL
+           AND (vo.ownershipEndDate IS NULL OR vo.ownershipEndDate > NOW())
+       )`,
+  );
+  if (backfill.affectedRows > 0) {
+    logger.info(
+      `Migration: backfilled ${backfill.affectedRows} company VehicleOwnership rows`,
+    );
+  }
+
+  // 6. Report ownerless rows instead of deleting them.
+  const [ownerless] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM VehicleOwnership
+     WHERE ownerUniqueId IS NULL AND vehicleOwnershipDeletedAt IS NULL`,
+  );
+  if (Number(ownerless[0].cnt) > 0) {
+    logger.warn(
+      `Migration: ${ownerless[0].cnt} active VehicleOwnership rows have no ownerUniqueId`,
+    );
+  }
+};
+
 const ensureCompanyMembershipStatusColumn = async (connection) => {
   const dbName = dbConfig.database;
 
@@ -1240,7 +1378,9 @@ const ensureUnifiedPaymentOwnerColumns = async (connection) => {
         `ALTER TABLE UserSubscriptionHistory
          ADD COLUMN userUniqueId VARCHAR(36) NULL`,
       );
-      logger.info("Migration: added UserSubscriptionHistory.userUniqueId column");
+      logger.info(
+        "Migration: added UserSubscriptionHistory.userUniqueId column",
+      );
     }
     await ensureOwnerType("UserSubscriptionHistory");
   }
@@ -1263,7 +1403,9 @@ const ensureUnifiedPaymentOwnerColumns = async (connection) => {
          ENUM('Deposit','Commission','Transfer','Refund','Subscription',
               'freeGift','Expense','Adjustment') NOT NULL`,
       );
-      logger.info("Migration: extended UserBalanceHistory.transactionType enum");
+      logger.info(
+        "Migration: extended UserBalanceHistory.transactionType enum",
+      );
     }
   }
 };
@@ -1356,6 +1498,7 @@ const runSchemaMigrations = async () => {
 
     await ensureVehicleStatusDescriptionColumn(adminConnection);
     await ensureAssignmentStatusColumnRenames(adminConnection);
+    await ensureVehicleOwnershipOwnerModel(adminConnection);
     await ensureCompanyMembershipStatusColumn(adminConnection);
     await ensureQueueOrgReferences(adminConnection);
     await ensureBatchCreatedByColumn(adminConnection);

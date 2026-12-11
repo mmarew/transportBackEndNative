@@ -89,7 +89,7 @@ const getOfflineDrivers = async req => {
             GROUP BY userUniqueId
         ) latest ON dr1.userUniqueId = latest.userUniqueId AND dr1.driverRequestCreatedAt = latest.latestRequestTime
     ) dr ON u.userUniqueId = dr.userUniqueId
-    LEFT JOIN VehicleOwnership vo ON u.userUniqueId = vo.userUniqueId AND vo.ownershipEndDate IS NULL
+    LEFT JOIN VehicleOwnership vo ON u.userUniqueId = vo.ownerUniqueId AND vo.ownershipEndDate IS NULL
     LEFT JOIN Vehicle v ON vo.vehicleUniqueId = v.vehicleUniqueId
     LEFT JOIN VehicleTypes vt ON v.vehicleTypeUniqueId = vt.vehicleTypeUniqueId
     ${whereClause}
@@ -148,7 +148,7 @@ const getOfflineDrivers = async req => {
         ) latest ON dr1.userUniqueId = latest.userUniqueId AND dr1.driverRequestCreatedAt = latest.latestRequestTime
     ) dr ON u.userUniqueId = dr.userUniqueId
     INNER JOIN Roles r ON ur.roleId = r.roleId
-    LEFT JOIN VehicleOwnership vo ON u.userUniqueId = vo.userUniqueId AND vo.ownershipEndDate IS NULL
+    LEFT JOIN VehicleOwnership vo ON u.userUniqueId = vo.ownerUniqueId AND vo.ownershipEndDate IS NULL
     LEFT JOIN Vehicle v ON vo.vehicleUniqueId = v.vehicleUniqueId
     LEFT JOIN VehicleTypes vt ON v.vehicleTypeUniqueId = vt.vehicleTypeUniqueId
     ${whereClause}

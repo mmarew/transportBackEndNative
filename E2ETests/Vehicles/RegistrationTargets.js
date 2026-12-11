@@ -328,8 +328,22 @@ const runVehicleRegistrationTargetTests = async ({
     if ((await activeDriverLinks(vehicleUniqueId)) !== 0) {
       throw new Error("A VehicleDriver row was created for a vehicle-only registration");
     }
-    if ((await activeOwnerships(vehicleUniqueId)) !== 0) {
-      throw new Error("A VehicleOwnership row was created for a vehicle-only registration");
+    // A vehicle-only company registration still has a legal owner: the company.
+    if ((await activeOwnerships(vehicleUniqueId)) !== 1) {
+      throw new Error("Expected one company VehicleOwnership row for a vehicle-only registration");
+    }
+    const [ownerRows] = await pool.query(
+      `SELECT ownerUniqueId, roleId FROM VehicleOwnership
+       WHERE vehicleUniqueId = ? AND vehicleOwnershipDeletedAt IS NULL`,
+      [vehicleUniqueId],
+    );
+    if (
+      ownerRows[0]?.ownerUniqueId !== companyUniqueId ||
+      Number(ownerRows[0]?.roleId) !== usersRoles.companyRoleId
+    ) {
+      throw new Error(
+        "Vehicle-only registration ownership must be the company (roleId 8)",
+      );
     }
     if ((await activeFleetLinks(vehicleUniqueId, companyUniqueId)) !== 1) {
       throw new Error("Vehicle was not linked to the company fleet");
@@ -529,8 +543,25 @@ const runVehicleRegistrationTargetTests = async ({
       if ((await activeDriverLinks(vehicleUniqueId)) !== 0) {
         throw new Error("New plate must not be linked to the target driver");
       }
-      if ((await activeOwnerships(vehicleUniqueId)) !== 0) {
-        throw new Error("New plate must not create another ownership row for the driver");
+      // The driver cannot take a second active link, but the company that
+      // registered the plate is still its legal owner.
+      if ((await activeOwnerships(vehicleUniqueId)) !== 1) {
+        throw new Error(
+          "Expected one company ownership row for the new company plate",
+        );
+      }
+      const [ownerRows] = await pool.query(
+        `SELECT ownerUniqueId, roleId FROM VehicleOwnership
+         WHERE vehicleUniqueId = ? AND vehicleOwnershipDeletedAt IS NULL`,
+        [vehicleUniqueId],
+      );
+      if (
+        ownerRows[0]?.ownerUniqueId !== companyUniqueId ||
+        Number(ownerRows[0]?.roleId) !== usersRoles.companyRoleId
+      ) {
+        throw new Error(
+          "New company plate ownership must be the company (roleId 8)",
+        );
       }
       if ((await activeFleetLinks(vehicleUniqueId, companyUniqueId)) !== 1) {
         throw new Error("New plate was not added to the company fleet");

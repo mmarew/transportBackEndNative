@@ -59,6 +59,8 @@ describe("driver company vehicle registration", () => {
     expect(executeInTransaction).toHaveBeenCalled();
     expect(createVehicle).toHaveBeenCalledWith(body, user, user.userUniqueId, {
       vehicleOnly: false,
+      companyUniqueId: body.companyUniqueId,
+      isDriverOwnerOfVehicle: undefined,
     });
     expect(assignVehicle).toHaveBeenCalledWith({
       companyUniqueId: body.companyUniqueId,

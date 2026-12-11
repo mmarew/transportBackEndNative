@@ -30,14 +30,22 @@ const testCreateVehicleOwnership = async ({ user, payload } = {}) => {
     if (!token) throw new Error("token not found");
 
     const vehicleUniqueId = payload?.vehicleUniqueId || usersData?.driver?.accountData?.vehicle?.vehicleUniqueId;
-    const ownerUserUniqueId = payload?.ownerUserUniqueId || usersData?.driver?.accountData?.userData?.userUniqueId;
+    const ownerUniqueId =
+      payload?.ownerUniqueId ||
+      payload?.ownerUserUniqueId ||
+      usersData?.driver?.accountData?.userData?.userUniqueId;
 
-    if (!vehicleUniqueId || !ownerUserUniqueId) {
+    if (!vehicleUniqueId || !ownerUniqueId) {
       console.warn("⏩ testCreateVehicleOwnership skipped — driver accountData not available");
       return { skipped: true };
     }
 
-    const defaultPayload = { vehicleUniqueId, ownerUserUniqueId, ...payload };
+    const defaultPayload = {
+      vehicleUniqueId,
+      ownerUniqueId,
+      ownershipStartDate: new Date().toISOString(),
+      ...payload,
+    };
     const result = await axios.post(backendURL + BASE_URL, defaultPayload, authConfig(token));
     console.log("✅ VehicleOwnership created:", result.data.ownershipUniqueId || result.data.data?.ownershipUniqueId);
     return result.data;

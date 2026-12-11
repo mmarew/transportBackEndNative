@@ -110,7 +110,7 @@ const getAllActiveDrivers = async req => {
     FROM Users u
     INNER JOIN UserRole ur ON u.userUniqueId = ur.userUniqueId
     INNER JOIN UserRoleStatusCurrent ursc ON ursc.userRoleId = ur.userRoleId
-    LEFT JOIN VehicleOwnership vo ON u.userUniqueId = vo.userUniqueId
+    LEFT JOIN VehicleOwnership vo ON u.userUniqueId = vo.ownerUniqueId
     LEFT JOIN Vehicle v ON vo.vehicleUniqueId = v.vehicleUniqueId
     LEFT JOIN VehicleTypes vt ON v.vehicleTypeUniqueId = vt.vehicleTypeUniqueId
     ${whereClause}
@@ -144,7 +144,7 @@ const getAllActiveDrivers = async req => {
     INNER JOIN UserRole ur ON u.userUniqueId = ur.userUniqueId
     INNER JOIN UserRoleStatusCurrent ursc ON ursc.userRoleId = ur.userRoleId
     INNER JOIN Roles r ON ur.roleId = r.roleId
-    LEFT JOIN VehicleOwnership vo ON u.userUniqueId = vo.userUniqueId AND vo.ownershipEndDate IS NULL
+    LEFT JOIN VehicleOwnership vo ON u.userUniqueId = vo.ownerUniqueId AND vo.ownershipEndDate IS NULL
     LEFT JOIN Vehicle v ON vo.vehicleUniqueId = v.vehicleUniqueId
     LEFT JOIN VehicleTypes vt ON v.vehicleTypeUniqueId = vt.vehicleTypeUniqueId
     ${whereClause}

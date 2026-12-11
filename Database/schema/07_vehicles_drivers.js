@@ -72,8 +72,8 @@ CREATE TABLE IF NOT EXISTS VehicleOwnership (
     ownershipId INT AUTO_INCREMENT PRIMARY KEY,
     ownershipUniqueId VARCHAR(36) UNIQUE NOT NULL,  -- UUID for ownership
     vehicleUniqueId VARCHAR(36) NOT NULL,  -- Foreign key to Vehicle
-    userUniqueId VARCHAR(36) Default NULL,  -- Foreign key to Users
-    roleId INT NOT NULL,  -- Foreign key to Roles
+    ownerUniqueId VARCHAR(36) DEFAULT NULL,  -- Owner UUID: Users.userUniqueId or TransportCompany.companyUniqueId
+    roleId INT NOT NULL,  -- Owner type: 2 = driver, 4 = vehicle owner (other individual), 8 = company
     ownershipStartDate DATETIME NOT NULL,  -- Ownership start date
     ownershipEndDate DATETIME NULL,  -- Ownership end date
     vehicleOwnershipCreatedBy VARCHAR(36) NOT NULL,  -- Who created the ownership
@@ -82,8 +82,8 @@ CREATE TABLE IF NOT EXISTS VehicleOwnership (
     vehicleOwnershipCreatedAt DATETIME NOT NULL,  -- When the ownership was created
     vehicleOwnershipUpdatedAt DATETIME NULL,  -- When the ownership was updated
     vehicleOwnershipDeletedAt DATETIME NULL,  -- When the ownership was deleted
+    INDEX idx_vehicleOwnership_owner (ownerUniqueId, roleId),
     FOREIGN KEY (vehicleUniqueId) REFERENCES Vehicle(vehicleUniqueId),
-    FOREIGN KEY (userUniqueId) REFERENCES Users(userUniqueId),
     FOREIGN KEY (roleId) REFERENCES Roles(roleId),
     FOREIGN KEY (vehicleOwnershipCreatedBy) REFERENCES Users(userUniqueId),
     FOREIGN KEY (vehicleOwnershipUpdatedBy) REFERENCES Users(userUniqueId),

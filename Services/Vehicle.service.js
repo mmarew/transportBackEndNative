@@ -4,9 +4,7 @@ const { getData } = require("../CRUD/Read/ReadData");
 const { insertData } = require("../CRUD/Create/CreateData");
 const { updateData } = require("../CRUD/Update/Data.update");
 const { createVehicleOwnership } = require("./VehicleOwnership.service");
-const {
-  recalculateVehicleStatus,
-} = require("./VehicleStatus.service");
+const { recalculateVehicleStatus } = require("./VehicleStatus.service");
 const { removeWhiteSpace } = require("../Validator/Validation");
 const { createVehicleDriver } = require("./VehicleDriver.service");
 const { usersRoles } = require("../Utils/ListOfSeedData");
@@ -18,12 +16,21 @@ const messageTypes = require("../Utils/MessageTypes");
 const { performJoinSelect } = require("../CRUD/Read/ReadData");
 const { pickSortColumn, pickSortOrder } = require("../Utils/SafeSort");
 const { insertHistoryRecord } = require("./History/History.service");
+const { assertCompanyManageAccess } = require("./CompanyHelper.service");
 
 // create vehicle and create ownership based on status of vehicle.
-// `options.vehicleOnly` registers the vehicle without any driver link, ownership
-// row or notification. Used by the "no-driver-is-assigned-yet" target.
+// `options.vehicleOnly` registers the vehicle without a driver link. Company
+// vehicle registration still creates the company ownership row.
 const createVehicle = async (data, user, driverUserUniqueId, options = {}) => {
   const vehicleOnly = options?.vehicleOnly === true;
+  const companyUniqueId =
+    options?.companyUniqueId || data?.companyUniqueId || null;
+  const isDriverOwnerOfVehicle =
+    options?.isDriverOwnerOfVehicle !== undefined
+      ? options.isDriverOwnerOfVehicle === true
+      : data?.isDriverOwnerOfVehicle !== false;
+  const companyOwnsVehicle =
+    Boolean(companyUniqueId) && !isDriverOwnerOfVehicle;
 
   let vehicleTypeUniqueId = data?.vehicleTypeUniqueId,
     licensePlate = data?.licensePlate,
@@ -99,6 +106,16 @@ const createVehicle = async (data, user, driverUserUniqueId, options = {}) => {
   }
 
   if (vehicleOnly) {
+    // A company-registered vehicle with no driver still has a legal owner:
+    // the company. Without this row the company would only have a fleet link.
+    if (companyUniqueId) {
+      await ensureVehicleOwnership({
+        vehicleUniqueId,
+        ownerUniqueId: companyUniqueId,
+        roleId: usersRoles.companyRoleId,
+        createdByUserUniqueId: user?.userUniqueId,
+      });
+    }
     return {
       message: "Vehicle created successfully",
       data: { vehicleUniqueId, vehicleOnly: true },
@@ -121,6 +138,16 @@ const createVehicle = async (data, user, driverUserUniqueId, options = {}) => {
   }
 
   if (driverHasOtherVehicle) {
+    // The driver cannot take a second active VehicleDriver link, but a company
+    // that registered this vehicle still legally owns it.
+    if (companyOwnsVehicle) {
+      await ensureVehicleOwnership({
+        vehicleUniqueId,
+        ownerUniqueId: companyUniqueId,
+        roleId: usersRoles.companyRoleId,
+        createdByUserUniqueId: user?.userUniqueId,
+      });
+    }
     return {
       message: "Vehicle created successfully",
       data: {
@@ -130,14 +157,22 @@ const createVehicle = async (data, user, driverUserUniqueId, options = {}) => {
     };
   }
 
-  // Create vehicle ownership record
-  await createVehicleOwnership({
-    vehicleUniqueId,
-    userUniqueId: driverUserUniqueId,
-    roleId: usersRoles.vehicleOwnerRoleId,
-    ownershipStartDate: currentDate(),
-    vehicleOwnershipCreatedBy: user?.userUniqueId,
-  });
+  // Create vehicle ownership record. Omitting roleId lets the service derive
+  // driver (2), other individual (4) or company (8) from the owner UUID.
+  if (companyOwnsVehicle) {
+    await ensureVehicleOwnership({
+      vehicleUniqueId,
+      ownerUniqueId: companyUniqueId,
+      roleId: usersRoles.companyRoleId,
+      createdByUserUniqueId: user?.userUniqueId,
+    });
+  } else {
+    await ensureVehicleOwnership({
+      vehicleUniqueId,
+      ownerUniqueId: driverUserUniqueId,
+      createdByUserUniqueId: user?.userUniqueId,
+    });
+  }
 
   // Assign driver to vehicle
   await createVehicleDriver({
@@ -187,32 +222,107 @@ const createVehicle = async (data, user, driverUserUniqueId, options = {}) => {
   return { message: "Vehicle created successfully", data: { vehicleUniqueId } };
 };
 
-const updateVehicle = async (vehicleUniqueId, updateValues, user) => {
+const getActiveVehicleOwnership = async (vehicleUniqueId, executor) => {
+  const [rows] = await executor.query(
+    `SELECT ownershipUniqueId, ownerUniqueId, roleId
+     FROM VehicleOwnership
+     WHERE vehicleUniqueId = ?
+       AND vehicleOwnershipDeletedAt IS NULL
+       AND (ownershipEndDate IS NULL OR ownershipEndDate > NOW())
+     ORDER BY ownershipStartDate DESC
+     LIMIT 1`,
+    [vehicleUniqueId],
+  );
+  return rows[0] || null;
+};
+
+// Create the legal ownership row unless the vehicle is already owned. A repeat
+// registration by the same owner is a no-op (keeps re-posting a plate
+// idempotent); a different owner is a conflict so an existing driver,
+// individual or other-company ownership is never silently overwritten.
+const ensureVehicleOwnership = async ({
+  vehicleUniqueId,
+  ownerUniqueId,
+  roleId,
+  createdByUserUniqueId,
+}) => {
+  const executor = transactionStorage.getStore() || pool;
+  const activeOwnership = await getActiveVehicleOwnership(
+    vehicleUniqueId,
+    executor,
+  );
+  if (activeOwnership) {
+    if (activeOwnership.ownerUniqueId === ownerUniqueId) {
+      return activeOwnership;
+    }
+    throw new AppError(
+      "Vehicle is already owned by another user or company",
+      AppError.CONFLICT,
+    );
+  }
+  return createVehicleOwnership({
+    vehicleUniqueId,
+    ownerUniqueId,
+    roleId,
+    ownershipStartDate: currentDate(),
+    vehicleOwnershipCreatedBy: createdByUserUniqueId,
+  });
+};
+
+// Authorize a mutation on a vehicle. Platform admins may touch anything.
+// Everyone else must either own it individually or manage the company that
+// owns it. An unowned vehicle may still be touched by its active driver.
+const assertVehicleMutationAccess = async (vehicleUniqueId, user, executor) => {
   const roleId = user?.roleId;
   const userUniqueId = user?.userUniqueId;
+  const isPlatformAdmin =
+    roleId === usersRoles.adminRoleId ||
+    roleId === usersRoles.supperAdminRoleId;
+  if (isPlatformAdmin) return null;
 
-  if (
-    roleId !== usersRoles.adminRoleId &&
-    roleId !== usersRoles.supperAdminRoleId
-  ) {
-    // Verify ownership or assignment
-    const verification = await pool.query(
-      `SELECT 1 FROM Vehicle v
-       LEFT JOIN VehicleOwnership vo ON v.vehicleUniqueId = vo.vehicleUniqueId AND vo.ownershipEndDate IS NULL
-       LEFT JOIN VehicleDriver vd ON v.vehicleUniqueId = vd.vehicleUniqueId AND vd.driverLinkStatus = 'active' AND vd.assignmentEndDate IS NULL
-       WHERE v.vehicleUniqueId = ? 
-         AND (vo.userUniqueId = ? OR vd.driverUserUniqueId = ?)
-         AND v.vehicleDeletedAt IS NULL`,
-      [vehicleUniqueId, userUniqueId, userUniqueId],
-    );
+  const activeOwnership = await getActiveVehicleOwnership(
+    vehicleUniqueId,
+    executor,
+  );
 
-    if (!verification[0].length) {
-      throw new AppError(
-        "Unauthorized: You do not own or drive this vehicle",
-        AppError.FORBIDDEN,
-      );
+  if (activeOwnership) {
+    const ownerRoleId = Number(activeOwnership.roleId);
+    const isSelfOwner =
+      (ownerRoleId === usersRoles.driverRoleId ||
+        ownerRoleId === usersRoles.vehicleOwnerRoleId) &&
+      activeOwnership.ownerUniqueId === userUniqueId;
+    if (isSelfOwner) return activeOwnership;
+
+    if (ownerRoleId === usersRoles.companyRoleId) {
+      try {
+        await assertCompanyManageAccess(user, activeOwnership.ownerUniqueId);
+        return activeOwnership;
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error;
+      }
     }
+  } else {
+    // Backward compatibility: an unowned vehicle can still be removed by the
+    // driver currently assigned to it.
+    const [driverRows] = await executor.query(
+      `SELECT 1 FROM VehicleDriver
+       WHERE vehicleUniqueId = ? AND driverUserUniqueId = ?
+         AND driverLinkStatus = 'active' AND assignmentEndDate IS NULL
+       LIMIT 1`,
+      [vehicleUniqueId, userUniqueId],
+    );
+    if (driverRows.length) return null;
   }
+
+  throw new AppError(
+    "Unauthorized: You do not own this vehicle or manage the company that owns it",
+    AppError.FORBIDDEN,
+  );
+};
+
+const updateVehicle = async (vehicleUniqueId, updateValues, user) => {
+  const executor = transactionStorage.getStore() || pool;
+  await assertVehicleMutationAccess(vehicleUniqueId, user, executor);
 
   await insertHistoryRecord({
     sourceTable: "Vehicle",
@@ -238,44 +348,114 @@ const updateVehicle = async (vehicleUniqueId, updateValues, user) => {
 };
 
 const deleteVehicle = async (vehicleUniqueId, user) => {
-  const roleId = user?.roleId;
   const userUniqueId = user?.userUniqueId;
+  const executor = transactionStorage.getStore() || pool;
 
-  if (
-    roleId !== usersRoles.adminRoleId &&
-    roleId !== usersRoles.supperAdminRoleId
-  ) {
-    // Verify ownership or assignment
-    const verification = await pool.query(
-      `SELECT 1 FROM Vehicle v
-       LEFT JOIN VehicleOwnership vo ON v.vehicleUniqueId = vo.vehicleUniqueId AND vo.ownershipEndDate IS NULL
-       LEFT JOIN VehicleDriver vd ON v.vehicleUniqueId = vd.vehicleUniqueId AND vd.driverLinkStatus = 'active' AND vd.assignmentEndDate IS NULL
-       WHERE v.vehicleUniqueId = ? 
-         AND (vo.userUniqueId = ? OR vd.driverUserUniqueId = ?)
-         AND v.vehicleDeletedAt IS NULL`,
-      [vehicleUniqueId, userUniqueId, userUniqueId],
+  const [vehicleRows] = await executor.query(
+    `SELECT vehicleUniqueId FROM Vehicle
+     WHERE vehicleUniqueId = ? AND vehicleDeletedAt IS NULL
+     LIMIT 1`,
+    [vehicleUniqueId],
+  );
+  if (!vehicleRows.length) {
+    throw new AppError(
+      "Failed to delete vehicle or vehicle not found",
+      AppError.NOT_FOUND,
     );
+  }
 
-    if (!verification[0].length) {
-      throw new AppError(
-        "Unauthorized: You do not own or drive this vehicle",
-        AppError.FORBIDDEN,
-      );
-    }
+  await assertVehicleMutationAccess(vehicleUniqueId, user, executor);
+
+  // Snapshot every dependent row before the cascade. Vehicle ownership is now
+  // a legal/business record, so it must be auditable.
+  const [ownershipRows] = await executor.query(
+    `SELECT ownershipUniqueId FROM VehicleOwnership
+     WHERE vehicleUniqueId = ? AND vehicleOwnershipDeletedAt IS NULL`,
+    [vehicleUniqueId],
+  );
+  for (const row of ownershipRows) {
+    await insertHistoryRecord({
+      sourceTable: "VehicleOwnership",
+      conditions: { ownershipUniqueId: row.ownershipUniqueId },
+      changeType: "DELETE",
+      changedByUserId: userUniqueId,
+    });
+  }
+
+  const [driverRows] = await executor.query(
+    `SELECT vehicleDriverUniqueId FROM VehicleDriver
+     WHERE vehicleUniqueId = ? AND vehicleDriverDeletedAt IS NULL`,
+    [vehicleUniqueId],
+  );
+  for (const row of driverRows) {
+    await insertHistoryRecord({
+      sourceTable: "VehicleDriver",
+      conditions: { vehicleDriverUniqueId: row.vehicleDriverUniqueId },
+      changeType: "DELETE",
+      changedByUserId: userUniqueId,
+    });
+  }
+
+  const [fleetRows] = await executor.query(
+    `SELECT companyVehicleUniqueId FROM CompanyVehicle
+     WHERE vehicleUniqueId = ? AND companyVehicleDeletedAt IS NULL`,
+    [vehicleUniqueId],
+  );
+  for (const row of fleetRows) {
+    await insertHistoryRecord({
+      sourceTable: "CompanyVehicle",
+      conditions: { companyVehicleUniqueId: row.companyVehicleUniqueId },
+      changeType: "DELETE",
+      changedByUserId: userUniqueId,
+    });
   }
 
   await insertHistoryRecord({
     sourceTable: "Vehicle",
     conditions: { vehicleUniqueId },
     changeType: "DELETE",
-    changedByUserId: user?.userUniqueId,
+    changedByUserId: userUniqueId,
   });
+
+  const now = currentDate();
+
+  // Deleting the vehicle ends the owner's legal ownership too. A company admin
+  // deleting a company-owned vehicle therefore also deletes the ownership row.
+  await executor.query(
+    `UPDATE VehicleOwnership
+     SET ownershipEndDate = COALESCE(ownershipEndDate, ?),
+         vehicleOwnershipUpdatedAt = ?, vehicleOwnershipUpdatedBy = ?,
+         vehicleOwnershipDeletedAt = ?, vehicleOwnershipDeletedBy = ?
+     WHERE vehicleUniqueId = ? AND vehicleOwnershipDeletedAt IS NULL`,
+    [now, now, userUniqueId, now, userUniqueId, vehicleUniqueId],
+  );
+
+  await executor.query(
+    `UPDATE VehicleDriver
+     SET driverLinkStatus = 'inactive',
+         assignmentEndDate = COALESCE(assignmentEndDate, ?),
+         vehicleDriverUpdatedAt = ?, vehicleDriverUpdatedBy = ?,
+         vehicleDriverDeletedAt = ?, vehicleDriverDeletedBy = ?
+     WHERE vehicleUniqueId = ? AND vehicleDriverDeletedAt IS NULL`,
+    [now, now, userUniqueId, now, userUniqueId, vehicleUniqueId],
+  );
+
+  await executor.query(
+    `UPDATE CompanyVehicle
+     SET fleetAvailabilityStatus = 'inactive',
+         assignmentEndDate = COALESCE(assignmentEndDate, ?),
+         companyVehicleUpdatedAt = ?, companyVehicleUpdatedBy = ?,
+         companyVehicleDeletedAt = ?, companyVehicleDeletedBy = ?
+     WHERE vehicleUniqueId = ? AND companyVehicleDeletedAt IS NULL`,
+    [now, now, userUniqueId, now, userUniqueId, vehicleUniqueId],
+  );
 
   const result = await updateData({
     tableName: "Vehicle",
     conditions: { vehicleUniqueId },
     updateValues: {
-      vehicleDeletedAt: currentDate(),
+      vehicleDeletedAt: now,
+      vehicleDeletedBy: userUniqueId,
     },
   });
 
@@ -335,7 +515,7 @@ const getVehicles = async (query) => {
 
   // Include vehicles user owns (VehicleOwnership) OR is assigned to as driver (VehicleDriver)
   if (ownerUserUniqueId) {
-    whereConditions.push("(vo.userUniqueId = ? OR vd.driverUserUniqueId = ?)");
+    whereConditions.push("(vo.ownerUniqueId = ? OR vd.driverUserUniqueId = ?)");
     params.push(ownerUserUniqueId, ownerUserUniqueId);
   }
 
@@ -374,7 +554,9 @@ const getVehicles = async (query) => {
       v.*,
       vt.vehicleTypeName,
       vt.vehicleTypeDescription,
-      MAX(vo.userUniqueId) as ownerUniqueId,
+      MAX(vo.ownerUniqueId) as ownerUniqueId,
+      MAX(vo.ownerUniqueId) as vehicleOwnerUniqueId,
+      MAX(vo.roleId) as vehicleOwnerRoleId,
       MAX(vs.VehicleStatusTypeId) as VehicleStatusTypeId,
       MAX(vs.statusDescription) as statusDescription,
       MAX(vst.VehicleStatusTypeUniqueId) as VehicleStatusTypeUniqueId,
@@ -382,7 +564,7 @@ const getVehicles = async (query) => {
       MAX(vst.VehicleStatusTypeDescription) as VehicleStatusTypeDescription
     FROM Vehicle v
     LEFT JOIN VehicleTypes vt ON v.vehicleTypeUniqueId = vt.vehicleTypeUniqueId
-    LEFT JOIN VehicleOwnership vo ON v.vehicleUniqueId = vo.vehicleUniqueId AND vo.ownershipEndDate IS NULL
+    LEFT JOIN VehicleOwnership vo ON v.vehicleUniqueId = vo.vehicleUniqueId AND vo.ownershipEndDate IS NULL AND vo.vehicleOwnershipDeletedAt IS NULL
     LEFT JOIN VehicleDriver vd ON v.vehicleUniqueId = vd.vehicleUniqueId AND vd.driverLinkStatus = 'active' AND vd.assignmentEndDate IS NULL
     LEFT JOIN (
       SELECT vs.*
@@ -406,7 +588,7 @@ const getVehicles = async (query) => {
   const countSql = `
     SELECT COUNT(DISTINCT v.vehicleUniqueId) as total
     FROM Vehicle v
-    LEFT JOIN VehicleOwnership vo ON v.vehicleUniqueId = vo.vehicleUniqueId AND vo.ownershipEndDate IS NULL
+    LEFT JOIN VehicleOwnership vo ON v.vehicleUniqueId = vo.vehicleUniqueId AND vo.ownershipEndDate IS NULL AND vo.vehicleOwnershipDeletedAt IS NULL
     LEFT JOIN VehicleDriver vd ON v.vehicleUniqueId = vd.vehicleUniqueId AND vd.driverLinkStatus = 'active' AND vd.assignmentEndDate IS NULL
     ${whereClause}
   `;

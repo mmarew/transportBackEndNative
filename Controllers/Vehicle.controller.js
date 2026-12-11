@@ -89,7 +89,11 @@ const createVehicleController = async (req, res, next) => {
         req.body,
         user,
         driverUserUniqueId,
-        { vehicleOnly: noDriverAssigned },
+        {
+          vehicleOnly: noDriverAssigned,
+          companyUniqueId,
+          isDriverOwnerOfVehicle: req.body?.isDriverOwnerOfVehicle,
+        },
       );
 
       const { vehicleUniqueId } = vehicleResponse.data;

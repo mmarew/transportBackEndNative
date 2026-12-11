@@ -302,7 +302,7 @@ const takeFromStreet = async (body, user) => {
         },
       ],
       conditions: {
-        "VehicleOwnership.userUniqueId": userUniqueId,
+        "VehicleOwnership.ownerUniqueId": userUniqueId,
       },
       limit: 1,
     });

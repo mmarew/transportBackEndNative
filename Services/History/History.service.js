@@ -40,6 +40,7 @@ const HISTORY_REGISTRY = {
   CommissionRates: { entityPrefix: "commissionRate", sourcePk: "commissionRateId" },
   CompanyRoles: { entityPrefix: "companyRole", sourcePk: "companyRoleId" },
   Vehicle: { entityPrefix: "vehicle", sourcePk: "vehicleId" },
+  VehicleOwnership: { entityPrefix: "vehicleOwnership", sourcePk: "ownershipId" },
   CompanyVehicle: { entityPrefix: "companyVehicle", sourcePk: "companyVehicleId" },
   VehicleDriver: { entityPrefix: "vehicleDriver", sourcePk: "vehicleDriverId" },
   CompanyMembership: { entityPrefix: "companyMembership", sourcePk: "membershipId" },

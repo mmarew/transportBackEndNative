@@ -275,6 +275,29 @@ CREATE TABLE IF NOT EXISTS \`VehicleHistory\` (
     INDEX idx_vehicleHistory_changedBy (changedByUserId)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS \`VehicleOwnershipHistory\` (
+    \`vehicleOwnershipHistoryId\` INT NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT 'history row PK',
+    \`vehicleOwnershipHistoryUniqueId\` VARCHAR(36) NOT NULL COMMENT 'history row UUID',
+    \`ownershipId\` int NOT NULL,
+    \`ownershipUniqueId\` varchar(36) NOT NULL,
+    \`vehicleUniqueId\` varchar(36) NOT NULL,
+    \`ownerUniqueId\` varchar(36) DEFAULT NULL COMMENT 'Users.userUniqueId or TransportCompany.companyUniqueId',
+    \`roleId\` int NOT NULL COMMENT '2 = driver, 4 = vehicle owner, 8 = company',
+    \`ownershipStartDate\` datetime NOT NULL,
+    \`ownershipEndDate\` datetime DEFAULT NULL,
+    \`vehicleOwnershipCreatedBy\` varchar(36) NOT NULL,
+    \`vehicleOwnershipUpdatedBy\` varchar(36) DEFAULT NULL,
+    \`vehicleOwnershipDeletedBy\` varchar(36) DEFAULT NULL,
+    \`vehicleOwnershipCreatedAt\` datetime NOT NULL,
+    \`vehicleOwnershipUpdatedAt\` datetime DEFAULT NULL,
+    \`vehicleOwnershipDeletedAt\` datetime DEFAULT NULL,
+    \`changeType\` ENUM('UPDATE','DELETE') NOT NULL COMMENT 'UPDATE or DELETE',
+    \`changedByUserId\` VARCHAR(36) NULL COMMENT 'who made the change',
+    \`vehicleOwnershipVersion\` INT NOT NULL DEFAULT 1 COMMENT 'monotonic version per source row',
+    INDEX idx_vehicleOwnershipHistory_source (ownershipId),
+    INDEX idx_vehicleOwnershipHistory_changedBy (changedByUserId)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS \`CompanyVehicleHistory\` (
     \`companyVehicleHistoryId\` INT NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT 'history row PK',
     \`companyVehicleHistoryUniqueId\` VARCHAR(36) NOT NULL COMMENT 'history row UUID',
