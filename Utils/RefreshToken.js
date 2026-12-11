@@ -15,7 +15,8 @@ const crypto = require("crypto");
 const SECRET_BYTES = 32;
 const SECRET_HEX_LENGTH = SECRET_BYTES * 2;
 const SEPARATOR = ".";
-const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SESSION_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const generateRefreshToken = (sessionUniqueId) =>
   `${sessionUniqueId}${SEPARATOR}${crypto.randomBytes(SECRET_BYTES).toString("hex")}`;
