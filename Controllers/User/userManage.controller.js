@@ -12,7 +12,7 @@ const {
   createAttachedDocument
 } = require("../../Services/AttachedDocuments");
 const services = require("../../Services/User.service");
-const { setAuthCookie } = require("../../Utils/AuthCookie");
+const { setAuthCookies } = require("../../Utils/AuthCookie");
 const {
   uploadToFTP,
   deleteFromFTP
@@ -339,11 +339,12 @@ const updateUser = async (req, res, next) => {
     const isUnverified = response.data?.isPhoneVerified === false || response.data?.isPhoneVerified === 0 || response.data?.isPhoneVerified === "0";
     if (response.token && isUnverified) {
       delete response.token;
+      delete response.refreshToken;
       response.data = "Update successful. However, your phone is NOT verified. For security, your session remains revoked. Please verify your phone to receive a new session token.";
     } else {
 // If verified or no token was generated, we can return the standard success message if data is still the user object
     if (response.token) {
-      setAuthCookie(res, response.token);
+      setAuthCookies(res, response);
     }
     if (typeof response.data === "object") {
       response.data = "User updated successfully";

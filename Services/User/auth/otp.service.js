@@ -540,7 +540,7 @@ const verifyUserByOTP = async (req) => {
     );
   }
 
-  const { sessionUniqueId } = await createSession({
+  const { sessionUniqueId, refreshToken } = await createSession({
     userUniqueId: userRow.userUniqueId,
     roleId,
     ...clientMetaFromRequest(req),
@@ -559,6 +559,10 @@ const verifyUserByOTP = async (req) => {
   const resData = {
     message: "OTP verified successfully",
     token: tokenData.token,
+    // CWE-613: the access token above is short-lived. Mobile apps store this
+    // refresh token in the OS secure store and POST it to /api/user/refresh;
+    // web apps get it as an HttpOnly cookie instead.
+    refreshToken,
     // verificationStatus: {
     //   phoneVerified: phoneMatched || !!userRow.isPhoneVerified,
     //   emailVerified: emailMatched || !!userRow.isEmailVerified,

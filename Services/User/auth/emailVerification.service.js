@@ -128,7 +128,7 @@ const verifyEmailByToken = async (token, clientMeta = {}) => {
         if (socketId) {
           // Each delivered token is a real login token, so it needs its own
           // session row; otherwise VerifyToken would reject it as sid-less.
-          const { sessionUniqueId } = await createSession({
+          const { sessionUniqueId, refreshToken } = await createSession({
             userUniqueId,
             roleId,
             ...clientMeta,
@@ -149,6 +149,7 @@ const verifyEmailByToken = async (token, clientMeta = {}) => {
             messageDetails: JSON.stringify({
               messageTypes: messageTypes.email_verified_token_update,
               token: tokenData.token,
+              refreshToken,
               userType
             })
           });

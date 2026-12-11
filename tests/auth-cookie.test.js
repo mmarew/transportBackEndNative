@@ -2,6 +2,7 @@
 
 jest.mock("../Utils/SessionPolicy", () => ({
   getSessionTtlMs: jest.fn(() => 1234),
+  getAccessTokenTtlMs: jest.fn(() => 1234),
 }));
 
 const {
@@ -11,7 +12,7 @@ const {
   getTokenFromRequest,
   setAuthCookie,
 } = require("../Utils/AuthCookie");
-const { getSessionTtlMs } = require("../Utils/SessionPolicy");
+const { getSessionTtlMs, getAccessTokenTtlMs } = require("../Utils/SessionPolicy");
 
 describe("origin-scoped auth cookies", () => {
   const accountOrigin = "https://account.dynamicsroute.tech";
@@ -19,6 +20,7 @@ describe("origin-scoped auth cookies", () => {
 
   beforeEach(() => {
     getSessionTtlMs.mockReturnValue(1234);
+    getAccessTokenTtlMs.mockReturnValue(1234);
   });
 
   it("uses a distinct cookie name for each allowed frontend origin", () => {

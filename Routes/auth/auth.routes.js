@@ -130,6 +130,11 @@ router.get(
 // (works for web + mobile).
 router.post(AUTH_ENDPOINTS.LOGOUT, controller.logoutUser);
 
+// CWE-613: short-lived access tokens are renewed here. The refresh token is
+// read from the HttpOnly cookie (web) or the request body (mobile), and it is
+// rotated on every successful call.
+router.post(AUTH_ENDPOINTS.REFRESH, controller.refreshSession);
+
 // Active devices — list and revoke server-side sessions.
 router.get(
   AUTH_ENDPOINTS.LIST_SESSIONS,

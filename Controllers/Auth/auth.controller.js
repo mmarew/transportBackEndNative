@@ -3,17 +3,24 @@
 const Config = require("../../Utils/Config");
 const jwt = require("jsonwebtoken");
 const {
-  setAuthCookie,
+  setAuthCookies,
   clearAuthCookie,
   getTokenFromRequest,
+  getRefreshTokenFromRequest,
 } = require("../../Utils/AuthCookie");
 const {
   clientMetaFromRequest,
   listActiveSessions,
+  validateRefreshToken,
+  rotateRefreshToken,
   revokeSession: revokeSessionRecord,
   revokeAllSessions,
   SESSION_REVOKE_REASONS,
 } = require("../../Utils/SessionRegistry");
+const { getData } = require("../../CRUD/Read/ReadData");
+const { getUserRoleAccessBlock } = require("../../Utils/UserAccessState");
+const createJWT = require("../../Utils/CreateJWT");
+const { getAccessTokenTtlSeconds } = require("../../Utils/SessionPolicy");
 
 const services = require("../../Services/User.service");
 const ServerResponder = require("../../Utils/ServerResponder");
@@ -369,7 +376,7 @@ const verifyUserByOTP = async (req, res, next) => {
     // Dual-mode auth: also set the session cookie (web apps) so the token is
     // never stored in JS-accessible storage. Mobile apps keep using the body token.
     if (result?.token) {
-      setAuthCookie(res, result.token);
+      setAuthCookies(res, result);
     }
     ServerResponder(res, result);
   } catch (error) {
@@ -437,7 +444,7 @@ const verifyPhone = async (req, res, next) => {
       req.method === "POST"
     ) {
       if (response?.token) {
-        setAuthCookie(res, response.token);
+        setAuthCookies(res, { ...response, refreshToken: response.refreshToken });
       }
       return ServerResponder(res, response);
     }
@@ -512,6 +519,89 @@ const logoutUser = async (req, res, next) => {
     return ServerResponder(res, {
       message: "Logged out successfully",
       data: null,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * POST /api/user/refresh
+ *
+ * CWE-613: exchanges a valid refresh token for a new short-lived access token.
+ * The refresh token is rotated on every call, so a captured token stops working
+ * as soon as the real client refreshes. The session row stays authoritative: a
+ * revoked session, an expired session, a deleted user or a banned role all
+ * refuse the refresh, and the cookies are cleared.
+ *
+ * Accepts the token from the HttpOnly cookie (web) or the JSON body /
+ * `X-Refresh-Token` header (mobile).
+ */
+const refreshSession = async (req, res, next) => {
+  const rejectRefresh = (message, statusCode) => {
+    clearAuthCookie(res);
+    return next(new AppError(message, statusCode));
+  };
+
+  try {
+    const rawToken = getRefreshTokenFromRequest(req);
+    if (!rawToken) {
+      return rejectRefresh("Refresh token missing", AppError.UNAUTHORIZED);
+    }
+
+    const session = await validateRefreshToken(rawToken);
+    if (!session) {
+      return rejectRefresh("Invalid or expired refresh token", AppError.UNAUTHORIZED);
+    }
+
+    const userRows = await getData({
+      tableName: "Users",
+      conditions: { userUniqueId: session.userUniqueId },
+    });
+    const userRow = userRows?.[0];
+    if (!userRow || userRow.isDeleted || userRow.userDeletedAt) {
+      await revokeSessionRecord({
+        sessionUniqueId: session.sessionUniqueId,
+        userUniqueId: session.userUniqueId,
+        reason: SESSION_REVOKE_REASONS.ADMIN_REVOKE,
+      });
+      return rejectRefresh("Invalid or expired refresh token", AppError.UNAUTHORIZED);
+    }
+
+    const roleId = Number(session.roleId);
+    const accessBlock = await getUserRoleAccessBlock(session.userUniqueId, roleId);
+    if (accessBlock) {
+      await revokeSessionRecord({
+        sessionUniqueId: session.sessionUniqueId,
+        userUniqueId: session.userUniqueId,
+        reason: SESSION_REVOKE_REASONS.ADMIN_REVOKE,
+      });
+      return rejectRefresh(
+        "This account is suspended or banned. Please contact support.",
+        AppError.FORBIDDEN,
+      );
+    }
+
+    const refreshToken = await rotateRefreshToken(session.sessionUniqueId);
+    const { token } = createJWT({
+      userUniqueId: userRow.userUniqueId,
+      fullName: userRow.fullName,
+      phoneNumber: userRow.phoneNumber,
+      email: userRow.email,
+      roleId,
+      isPhoneVerified: !!userRow.isPhoneVerified,
+      isEmailVerified: !!userRow.isEmailVerified,
+      sessionUniqueId: session.sessionUniqueId,
+    });
+
+    setAuthCookies(res, { token, refreshToken, roleId });
+    res.setHeader("Cache-Control", "no-store");
+    return ServerResponder(res, {
+      message: "Session refreshed",
+      token,
+      refreshToken,
+      expiresIn: getAccessTokenTtlSeconds(),
+      roleId,
     });
   } catch (error) {
     return next(error);
@@ -622,6 +712,7 @@ module.exports = {
   verifyPhone,
   getVerificationLinks,
   logoutUser,
+  refreshSession,
   listSessions,
   revokeSession,
   revokeAllUserSessions,

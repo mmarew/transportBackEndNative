@@ -120,7 +120,7 @@ const verifyPhoneByToken = async (token, clientMeta = {}) => {
       throw new AppError("User not found after verification", AppError.NOT_FOUND);
     }
     const userData = userDataRows[0];
-    const { sessionUniqueId } = await createSession({
+    const { sessionUniqueId, refreshToken } = await createSession({
       userUniqueId: userData.userUniqueId,
       roleId: userData.roleId,
       ...clientMeta,
@@ -135,7 +135,8 @@ const verifyPhoneByToken = async (token, clientMeta = {}) => {
         isPhoneVerified: true,
         user: userData
       },
-      token: loginToken
+      token: loginToken,
+      refreshToken
     };
   } catch (err) {
     if (err.name === "TokenExpiredError") {

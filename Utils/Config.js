@@ -59,9 +59,14 @@ const Config = {
   ROUTE_CORRIDOR_BEHIND_KM: Number(process.env.ROUTE_CORRIDOR_BEHIND_KM) || 25,
   SECRET_KEY: process.env.SECRET_KEY,
   API_KEY: process.env.API_KEY,
-  // Session lifetime: system admins (roles 3 & 6) keep a short TTL; everyone
-  // else (drivers, shippers, company/queue admins, ...) gets the long TTL.
-  // Values are jsonwebtoken-compatible (e.g. "24h", "365d").
+  // Access-token lifetime (CWE-613). The access JWT is short-lived and is
+  // renewed with a refresh token, so a stolen access token is useless after
+  // this window. Clamped to 5-30 minutes in Utils/SessionPolicy.js.
+  SESSION_TTL_ACCESS: process.env.SESSION_TTL_ACCESS || "30m",
+  // Absolute session (refresh-token) lifetime: the refresh token and the
+  // UserSessions row it renews. System admins (roles 3 & 6) keep a short TTL;
+  // everyone else (drivers, shippers, company/queue admins, ...) gets the long
+  // TTL. Values are jsonwebtoken-compatible (e.g. "24h", "365d").
   SESSION_TTL_ADMINS: process.env.SESSION_TTL_ADMINS || "24h",
   SESSION_TTL_OTHERS: process.env.SESSION_TTL_OTHERS || "365d",
   // TEST/DEV ONLY: When true, GET /api/user/verification-link returns the

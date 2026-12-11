@@ -288,8 +288,9 @@ const updateUser = async (body, clientMeta = {}) => {
   // unusable row behind. Only mint a session when the returned token can
   // actually authenticate.
   let sessionUniqueId;
+  let refreshToken;
   if (effectiveRoleId && updatedUser?.isPhoneVerified) {
-    ({ sessionUniqueId } = await createSession({
+    ({ sessionUniqueId, refreshToken } = await createSession({
       userUniqueId,
       roleId: effectiveRoleId,
       ...clientMeta,
@@ -312,6 +313,7 @@ const updateUser = async (body, clientMeta = {}) => {
   }
   return {
     token: tokenData.token,
+    refreshToken,
     message: "User updated",
     data: updatedUser,
     deferredOTP // Return OTP/Token for controller to send

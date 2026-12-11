@@ -1,10 +1,14 @@
 "use strict";
 
-const jwt = require("jsonwebtoken");
-const { getSessionTtlMs } = require("./SessionPolicy");
+const { getSessionTtlMs, getAccessTokenTtlMs } = require("./SessionPolicy");
 const { allowedOrigins } = require("../Config/AllowedOrigins");
 
 const COOKIE_NAME = "token";
+// CWE-613: the refresh token lives in its own HttpOnly cookie, scoped to the
+// auth paths only, so a short-lived access token can be renewed without asking
+// the user for credentials again.
+const REFRESH_COOKIE_NAME = "refresh_token";
+const REFRESH_COOKIE_PATH = "/api/user";
 
 const getRequestOrigin = (req) => {
   const origin = req?.headers?.origin;
@@ -31,10 +35,10 @@ const isAllowedOrigin = (origin) =>
       }),
   );
 
-const getScopedCookieName = (origin) => {
+const getScopedCookieName = (origin, baseName = COOKIE_NAME) => {
   const host = new URL(origin).host.toLowerCase();
   const suffix = host.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-  return `${COOKIE_NAME}_${suffix}`;
+  return `${baseName}_${suffix}`;
 };
 
 const getAuthCookieName = (req) => {
@@ -44,6 +48,13 @@ const getAuthCookieName = (req) => {
   if (!isAllowedOrigin(origin)) return COOKIE_NAME;
 
   return getScopedCookieName(origin);
+};
+
+const getRefreshCookieName = (req) => {
+  const origin = getRequestOrigin(req);
+  if (!isAllowedOrigin(origin)) return REFRESH_COOKIE_NAME;
+
+  return getScopedCookieName(origin, REFRESH_COOKIE_NAME);
 };
 
 /**
@@ -72,6 +83,24 @@ const getCandidateCookieNames = (req) => {
   ].filter(Boolean);
 };
 
+const getCandidateRefreshCookieNames = (req) => {
+  const origin = getRequestOrigin(req);
+  if (origin) return [getRefreshCookieName(req)];
+
+  return [
+    ...new Set([
+      REFRESH_COOKIE_NAME,
+      ...allowedOrigins().map((allowedOrigin) => {
+        try {
+          return getScopedCookieName(allowedOrigin, REFRESH_COOKIE_NAME);
+        } catch {
+          return null;
+        }
+      }),
+    ]),
+  ].filter(Boolean);
+};
+
 const getCookieToken = (req) => {
   const cookies = req?.cookies || {};
   const matches = getCandidateCookieNames(req)
@@ -83,6 +112,15 @@ const getCookieToken = (req) => {
   return matches.length === 1 ? matches[0] : null;
 };
 
+const getRefreshCookieToken = (req) => {
+  const cookies = req?.cookies || {};
+  const matches = getCandidateRefreshCookieNames(req)
+    .map((name) => cookies[name])
+    .filter(Boolean);
+
+  return matches.length === 1 ? matches[0] : null;
+};
+
 /**
  * Sets the session token as an httpOnly cookie (dual-mode auth).
  *
@@ -90,9 +128,9 @@ const getCookieToken = (req) => {
  * same API host, so separate cookie names prevent one app's login/logout from
  * replacing or clearing another app's browser session.
  *
- * Lifetime follows the ROLE of the authenticated user (see SessionPolicy):
- * system admins (roles 3 & 6) keep a short TTL, everyone else gets the long
- * TTL — so the cookie expiry always matches the JWT expiry it carries.
+ * Lifetime follows the ACCESS-token TTL (CWE-613), not the session lifetime:
+ * the cookie disappears when the token stops working, and the refresh cookie
+ * (see setRefreshCookie) is what keeps the user signed in.
  *
  * Attributes follow the TRANSPORT, not NODE_ENV:
  *  - SameSite=Lax on every deployment. All production web apps are
@@ -107,45 +145,65 @@ const getCookieToken = (req) => {
  *    development still works.
  *
  * CSRF defense-in-depth is enforced by the Origin/Referer allow-list in
- * Middleware/CsrfOriginCheck.js. No documented production feature requires
- * cross-site cookie transmission.
+ * Middleware/CsrfOriginCheck.js.
  */
 const setAuthCookie = (res, token) => {
   if (!res || !token) return;
   const secure = Boolean(res?.req?.secure);
 
-  // Read roleId from the token payload (decode only — no verification needed
-  // here) so the cookie lifetime matches the JWT's role-based expiry.
-  let roleId;
-  try {
-    const decoded = jwt.decode(token);
-    roleId = decoded?.data?.roleId;
-  } catch {
-    roleId = undefined;
-  }
-  const maxAge = getSessionTtlMs(roleId);
-
   res.cookie(getAuthCookieName(res.req), token, {
     httpOnly: true,
     secure,
     sameSite: "lax",
-    maxAge,
+    maxAge: getAccessTokenTtlMs(),
     path: "/",
   });
 };
 
-/** Clears the session cookie(s) usable by this request. */
-const clearAuthCookie = (res) => {
-  if (!res || typeof res.clearCookie !== "function") return;
+/**
+ * Sets the refresh token cookie. It is httpOnly, scoped to /api/user (the only
+ * paths that consume it: refresh, logout, device management) and lives as long
+ * as the server-side session row (`maxAgeMs`).
+ */
+const setRefreshCookie = (res, refreshToken, maxAgeMs) => {
+  if (!res || !refreshToken) return;
   const secure = Boolean(res?.req?.secure);
-  const options = {
+
+  res.cookie(getRefreshCookieName(res.req), refreshToken, {
     httpOnly: true,
     secure,
     sameSite: "lax",
-    path: "/",
+    maxAge: Number.isFinite(Number(maxAgeMs)) ? Number(maxAgeMs) : undefined,
+    path: REFRESH_COOKIE_PATH,
+  });
+};
+
+/**
+ * Sets both auth cookies from a login/refresh result.
+ * `roleId` selects the refresh cookie lifetime; it defaults to the role stored
+ * in the access token.
+ */
+const setAuthCookies = (res, { token, refreshToken, roleId } = {}) => {
+  setAuthCookie(res, token);
+  if (refreshToken) {
+    setRefreshCookie(res, refreshToken, getSessionTtlMs(roleId));
+  }
+};
+
+/** Clears the session and refresh cookie(s) usable by this request. */
+const clearAuthCookie = (res) => {
+  if (!res || typeof res.clearCookie !== "function") return;
+  const secure = Boolean(res?.req?.secure);
+  const baseOptions = {
+    httpOnly: true,
+    secure,
+    sameSite: "lax",
   };
   getCandidateCookieNames(res.req).forEach((name) => {
-    res.clearCookie(name, options);
+    res.clearCookie(name, { ...baseOptions, path: "/" });
+  });
+  getCandidateRefreshCookieNames(res.req).forEach((name) => {
+    res.clearCookie(name, { ...baseOptions, path: REFRESH_COOKIE_PATH });
   });
 };
 
@@ -159,13 +217,34 @@ const getTokenFromRequest = (req) => {
   return getCookieToken(req);
 };
 
+/**
+ * Reads the refresh token from the body, the `X-Refresh-Token` header, or the
+ * refresh cookie. Mobile apps have no cookie jar, so they post it.
+ */
+const getRefreshTokenFromRequest = (req) => {
+  if (!req) return null;
+  const fromBody = req.body?.refreshToken;
+  if (typeof fromBody === "string" && fromBody) return fromBody;
+
+  const fromHeader = req.headers?.["x-refresh-token"];
+  if (typeof fromHeader === "string" && fromHeader) return fromHeader;
+
+  return getRefreshCookieToken(req);
+};
+
 const cookieIsPresent = (req) => Boolean(getCookieToken(req));
 
 module.exports = {
   COOKIE_NAME,
+  REFRESH_COOKIE_NAME,
+  REFRESH_COOKIE_PATH,
   getAuthCookieName,
+  getRefreshCookieName,
   setAuthCookie,
+  setRefreshCookie,
+  setAuthCookies,
   clearAuthCookie,
   getTokenFromRequest,
+  getRefreshTokenFromRequest,
   cookieIsPresent,
 };

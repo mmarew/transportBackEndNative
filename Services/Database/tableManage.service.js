@@ -1470,6 +1470,29 @@ const ensureOtpIssuanceThrottleTable = async (connection) => {
   logger.info("Migration: added OtpIssuanceThrottle table");
 };
 
+/**
+ * CWE-613: existing deployments need the refresh-token hash column that fresh
+ * databases get from Database/schema/22_sessions.js. The hash is what makes a
+ * rotated refresh token stop working.
+ */
+const ensureSessionRefreshTokenColumn = async (connection) => {
+  const dbName = dbConfig.database;
+  const [rows] = await connection.query(
+    `SELECT COUNT(*) AS columnExists FROM information_schema.columns
+     WHERE table_schema = ? AND table_name = 'UserSessions' AND column_name = 'refreshTokenHash'`,
+    [dbName],
+  );
+
+  if (Number(rows?.[0]?.columnExists) > 0) return;
+
+  await connection.query(
+    `ALTER TABLE UserSessions
+       ADD COLUMN refreshTokenHash CHAR(64) NULL AFTER expiresAt,
+       ADD INDEX idx_sessions_refresh (refreshTokenHash)`,
+  );
+  logger.info("Migration: added UserSessions.refreshTokenHash");
+};
+
 const ensureCompanyStatusTables = async (connection) => {
   await connection.query(companyStatusDdl);
 };
@@ -1517,6 +1540,7 @@ const runSchemaMigrations = async () => {
     await ensureSchemaEnums(adminConnection);
     await ensureDriverQueueStatusJourneyMapInt(adminConnection);
     await ensureOtpIssuanceThrottleTable(adminConnection);
+    await ensureSessionRefreshTokenColumn(adminConnection);
     await ensureCompanyStatusTables(adminConnection);
     const [[statusActor]] = await adminConnection.query(
       `SELECT userUniqueId FROM Users ORDER BY userId LIMIT 1`,
@@ -1858,6 +1882,7 @@ module.exports = {
   ensureUnifiedPaymentOwnerColumns,
   ensureNoLegacyShipperRequestBatchId,
   ensureOtpIssuanceThrottleTable,
+  ensureSessionRefreshTokenColumn,
   ensureCompanyStatusTables,
   ensureSchemaEnums,
   ensureDriverQueueStatusJourneyMapInt,

@@ -26,13 +26,15 @@ CREATE TABLE IF NOT EXISTS UserSessions (
     ipAddress VARCHAR(45) NULL,                   -- IPv4 or IPv6
     userAgent VARCHAR(512) NULL,
     lastSeenAt DATETIME NULL,
-    expiresAt DATETIME NOT NULL,                  -- mirrors the JWT "exp"
+    expiresAt DATETIME NOT NULL,                  -- absolute end of this session
+    refreshTokenHash CHAR(64) NULL,               -- sha256 of the current refresh token (NULL = none)
     revokedAt DATETIME NULL,                      -- NULL = still valid
     revokedReason VARCHAR(64) NULL,               -- logout | logout_all | admin_revoke | phone_change | expired
     sessionCreatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     sessionUpdatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_sessions_user (userUniqueId, revokedAt),
     INDEX idx_sessions_expires (expiresAt),
+    INDEX idx_sessions_refresh (refreshTokenHash),
     FOREIGN KEY (userUniqueId) REFERENCES Users(userUniqueId),
     FOREIGN KEY (roleId) REFERENCES Roles(roleId)
 );`;

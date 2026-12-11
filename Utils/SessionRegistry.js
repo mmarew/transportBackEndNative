@@ -19,6 +19,12 @@ const { getData } = require("../CRUD/Read/ReadData");
 const { updateData } = require("../CRUD/Update/Data.update");
 const { pool } = require("../Middleware/Database.config");
 const { getSessionTtlMs } = require("./SessionPolicy");
+const {
+  generateRefreshToken,
+  hashRefreshToken,
+  parseRefreshToken,
+  digestsMatch,
+} = require("./RefreshToken");
 const { currentDate, formatDateTime, minutesAgo } = require("./CurrentDate");
 const { EAT_OFFSET_MS } = require("./Timezone");
 const { cookieIsPresent } = require("./AuthCookie");
@@ -112,7 +118,7 @@ const clientMetaFromRequest = (req) => {
  * @param {string} [params.locale]
  * @param {string} [params.ipAddress]
  * @param {string} [params.userAgent]
- * @returns {Promise<{sessionUniqueId: string, expiresAt: string, ttlMs: number}>}
+ * @returns {Promise<{sessionUniqueId: string, expiresAt: string, ttlMs: number, refreshToken: string}>}
  */
 const createSession = async ({
   userUniqueId,
@@ -133,6 +139,9 @@ const createSession = async ({
   const ttlMs = getSessionTtlMs(roleId);
   // Stored as EAT wall-clock DATETIME, matching every other timestamp column.
   const expiresAt = formatDateTime(new Date(Date.now() + ttlMs + EAT_OFFSET_MS));
+  // CWE-613: the session also owns a refresh token, returned once to the
+  // client and stored only as a hash.
+  const refreshToken = generateRefreshToken(sessionUniqueId);
 
   await insertData({
     tableName: TABLE,
@@ -149,10 +158,11 @@ const createSession = async ({
       userAgent: truncate(userAgent, 512),
       lastSeenAt: currentDate(),
       expiresAt,
+      refreshTokenHash: hashRefreshToken(refreshToken),
     },
   });
 
-  return { sessionUniqueId, expiresAt, ttlMs };
+  return { sessionUniqueId, expiresAt, ttlMs, refreshToken };
 };
 
 /** Fetches one session row (or null). */
@@ -177,6 +187,42 @@ const validateSession = async (sessionUniqueId, userUniqueId) => {
   if (isRevoked(session)) return null;
   if (isExpired(session.expiresAt)) return null;
   return session;
+};
+
+/**
+ * Resolves a refresh token to its live session row, or null.
+ *
+ * Fails closed when the session is missing, revoked or expired, when the row
+ * has no refresh hash (a session minted before refresh tokens existed), or
+ * when the presented secret does not match the stored hash. A rotated token
+ * therefore stops working at once.
+ */
+const validateRefreshToken = async (rawToken) => {
+  const parsed = parseRefreshToken(rawToken);
+  if (!parsed) return null;
+
+  const session = await validateSession(parsed.sessionUniqueId);
+  if (!session) return null;
+  if (!session.refreshTokenHash) return null;
+
+  return digestsMatch(session.refreshTokenHash, hashRefreshToken(rawToken))
+    ? session
+    : null;
+};
+
+/**
+ * Rotates the refresh token of one session and returns the new raw value.
+ * The previous token stops working after this write.
+ */
+const rotateRefreshToken = async (sessionUniqueId) => {
+  if (!sessionUniqueId) return null;
+  const refreshToken = generateRefreshToken(sessionUniqueId);
+  await updateData({
+    tableName: TABLE,
+    updateValues: { refreshTokenHash: hashRefreshToken(refreshToken) },
+    conditions: { sessionUniqueId },
+  });
+  return refreshToken;
 };
 
 /** True when the session exists, belongs to the user and is still live. */
@@ -216,6 +262,8 @@ const revokeSession = async ({ sessionUniqueId, userUniqueId, reason }) => {
     updateValues: {
       revokedAt: currentDate(),
       revokedReason: truncate(reason, 64) || SESSION_REVOKE_REASONS.LOGOUT,
+      // Drop the refresh token too: a revoked session must never be renewable.
+      refreshTokenHash: null,
     },
     conditions: { sessionUniqueId, userUniqueId: session.userUniqueId },
   });
@@ -264,6 +312,7 @@ const revokeAllSessions = async ({
     updateValues: {
       revokedAt: currentDate(),
       revokedReason: truncate(reason, 64) || SESSION_REVOKE_REASONS.LOGOUT_ALL,
+      refreshTokenHash: null,
     },
     conditions: { sessionUniqueId: ids },
   });
@@ -295,6 +344,7 @@ const revokeSessionsForRole = async ({ userUniqueId, roleId, reason }) => {
     updateValues: {
       revokedAt: currentDate(),
       revokedReason: truncate(reason, 64) || SESSION_REVOKE_REASONS.ADMIN_REVOKE,
+      refreshTokenHash: null,
     },
     conditions: { sessionUniqueId: ids },
   });
@@ -335,6 +385,8 @@ module.exports = {
   createSession,
   getSession,
   validateSession,
+  validateRefreshToken,
+  rotateRefreshToken,
   isSessionActive,
   touchSession,
   revokeSession,
