@@ -22,6 +22,9 @@ const {
   installDataQuery,
 } = require("../Validations/Database.schema");
 const { DATABASE_ENDPOINTS } = require("./EndPoints/database.endpoints");
+const {
+  blockDatabaseWritesInProduction,
+} = require("../Middleware/DatabaseWriteGuard");
 const AppError = require("../Utils/AppError");
 const Config = require("../Utils/Config");
 const { HTTP_STATUS } = require("../Utils/Constants");
@@ -60,6 +63,7 @@ router.get(
 // Route to drop a table by name
 router.delete(
   DATABASE_ENDPOINTS.DROP_TABLES,
+  blockDatabaseWritesInProduction,
   // verifyTokenOfAxios,
   dropTableController,
 );
@@ -67,6 +71,7 @@ router.delete(
 // Route to drop all tables (also accepts x-api-key for E2E bootstrapping)
 router.delete(
   DATABASE_ENDPOINTS.DROP_ALL_TABLES,
+  blockDatabaseWritesInProduction,
   jwtOrApiKey,
   dropAllTablesController,
 );
@@ -74,6 +79,7 @@ router.delete(
 // Route to update a table by adding a column
 router.put(
   DATABASE_ENDPOINTS.UPDATE_TABLE,
+  blockDatabaseWritesInProduction,
   // verifyTokenOfAxios,
   validator(tableParams, "params"),
   // validator(updateTable), // optional body validation
@@ -83,6 +89,7 @@ router.put(
 // New: Route to change a column's properties
 router.put(
   DATABASE_ENDPOINTS.ALTER_COLUMN,
+  blockDatabaseWritesInProduction,
   verifyTokenOfAxios,
   validator(tableParams, "params"),
   changeColumnPropertyController,
@@ -91,6 +98,7 @@ router.put(
 // New: Route to drop a column
 router.delete(
   DATABASE_ENDPOINTS.DROP_COLUMN,
+  blockDatabaseWritesInProduction,
   verifyTokenOfAxios,
   validator(tableParams, "params"),
   dropColumnController,
@@ -99,6 +107,7 @@ router.delete(
 // DEV ONLY: add an index on an existing column (FK requires an index first)
 router.put(
   DATABASE_ENDPOINTS.ADD_INDEX,
+  blockDatabaseWritesInProduction,
   verifyTokenOfAxios,
   validator(tableParams, "params"),
   addIndexController,
@@ -107,6 +116,7 @@ router.put(
 // DEV ONLY: drop an index by name (needed before dropping an indexed column)
 router.delete(
   DATABASE_ENDPOINTS.DROP_INDEX,
+  blockDatabaseWritesInProduction,
   verifyTokenOfAxios,
   validator(tableParams, "params"),
   dropIndexController,
@@ -115,6 +125,7 @@ router.delete(
 // DEV ONLY: drop a foreign key constraint (must precede dropping the FK column)
 router.delete(
   DATABASE_ENDPOINTS.DROP_FK,
+  blockDatabaseWritesInProduction,
   verifyTokenOfAxios,
   validator(tableParams, "params"),
   dropForeignKeyController,
@@ -123,6 +134,7 @@ router.delete(
 // DEV ONLY: add a foreign key constraint on an existing column without ADD COLUMN
 router.put(
   DATABASE_ENDPOINTS.ADD_FK,
+  blockDatabaseWritesInProduction,
   verifyTokenOfAxios,
   validator(tableParams, "params"),
   addForeignKeyController,

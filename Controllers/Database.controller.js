@@ -1,4 +1,7 @@
 const databaseService = require("../Services/Database");
+const {
+  assertDatabaseWritesAllowed,
+} = require("../Middleware/DatabaseWriteGuard");
 const ServerResponder = require("../Utils/ServerResponder");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 const { HTTP_STATUS, TIME } = require("../Utils/Constants");
@@ -30,6 +33,7 @@ const getAllTablesController = async (req, res, next) => {
 
 const dropTableController = async (req, res, next) => {
   try {
+    assertDatabaseWritesAllowed();
     const tables = req.body.tables;
     if (!tables) {
       return res.status(HTTP_STATUS.BAD_REQUEST).json({ message: "Table name is required" });
@@ -48,6 +52,7 @@ const dropTableController = async (req, res, next) => {
 
 const dropAllTablesController = async (req, res, next) => {
   try {
+    assertDatabaseWritesAllowed();
     const result = await databaseService.dropAllTables();
     res.status(HTTP_STATUS.OK).json(result);
   } catch (error) {
@@ -57,6 +62,7 @@ const dropAllTablesController = async (req, res, next) => {
 
 const updateTableController = async (req, res, next) => {
   try {
+    assertDatabaseWritesAllowed();
     const result = await executeInTransaction(async () => {
       return await databaseService.updateTable(req.params.tableName, req.body);
     });
@@ -68,6 +74,7 @@ const updateTableController = async (req, res, next) => {
 
 const changeColumnPropertyController = async (req, res, next) => {
   try {
+    assertDatabaseWritesAllowed();
     const { tableName } = req.params;
     const result = await executeInTransaction(async () => {
       return await databaseService.changeColumnProperty(tableName, req.body);
@@ -80,6 +87,7 @@ const changeColumnPropertyController = async (req, res, next) => {
 
 const dropColumnController = async (req, res, next) => {
   try {
+    assertDatabaseWritesAllowed();
     const { tableName, columnName } = req.params;
     const result = await executeInTransaction(async () => {
       return await databaseService.dropColumn(tableName, columnName);
@@ -92,6 +100,7 @@ const dropColumnController = async (req, res, next) => {
 
 const addIndexController = async (req, res, next) => {
   try {
+    assertDatabaseWritesAllowed();
     const { tableName } = req.params;
     const result = await executeInTransaction(async () => {
       return await databaseService.addIndex(tableName, req.body);
@@ -104,6 +113,7 @@ const addIndexController = async (req, res, next) => {
 
 const dropIndexController = async (req, res, next) => {
   try {
+    assertDatabaseWritesAllowed();
     const { tableName } = req.params;
     const result = await executeInTransaction(async () => {
       return await databaseService.dropIndex(tableName, req.body);
@@ -116,6 +126,7 @@ const dropIndexController = async (req, res, next) => {
 
 const dropForeignKeyController = async (req, res, next) => {
   try {
+    assertDatabaseWritesAllowed();
     const { tableName } = req.params;
     const result = await executeInTransaction(async () => {
       return await databaseService.dropForeignKey(tableName, req.body);
@@ -128,6 +139,7 @@ const dropForeignKeyController = async (req, res, next) => {
 
 const addForeignKeyController = async (req, res, next) => {
   try {
+    assertDatabaseWritesAllowed();
     const { tableName } = req.params;
     const result = await executeInTransaction(async () => {
       return await databaseService.addForeignKey(tableName, req.body);

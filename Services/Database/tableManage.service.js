@@ -7,6 +7,9 @@ const companyStatusDdl = require("../../Database/schema/20_company_status");
 const otpIssuanceThrottleDdl = require("../../Database/schema/23_otp_issuance_throttle");
 const { historyTablesDdl } = require("../../Database/HistoryTables");
 const { pool, config: dbConfig } = require("../../Middleware/Database.config");
+const {
+  assertDatabaseWritesAllowed,
+} = require("../../Middleware/DatabaseWriteGuard");
 const { currentDate } = require("../../Utils/CurrentDate");
 const AppError = require("../../Utils/AppError");
 const logger = require("../../Utils/logger");
@@ -1744,6 +1747,7 @@ const createTable = async () => {
 };
 
 const dropTable = async (tables) => {
+  assertDatabaseWritesAllowed();
   const tableList = Array.isArray(tables) ? tables : [tables];
   try {
     await pool.query(`SET FOREIGN_KEY_CHECKS = 0;`);
@@ -1765,6 +1769,7 @@ const dropTable = async (tables) => {
 };
 
 const dropAllTables = async () => {
+  assertDatabaseWritesAllowed();
   // Safety guard: dont comment this return block. it will distroy the whole database
   return {
     message: "success",
@@ -1817,6 +1822,7 @@ const dropAllTables = async () => {
 };
 
 const updateTable = async (tableName, updateData) => {
+  assertDatabaseWritesAllowed();
   const { columnName, columnType, defaultValue, foreignKey } = updateData;
 
   // 1. Add the column itself

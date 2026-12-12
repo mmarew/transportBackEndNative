@@ -1,11 +1,15 @@
 "use strict";
 
 const { pool } = require("../../Middleware/Database.config");
+const {
+  assertDatabaseWritesAllowed,
+} = require("../../Middleware/DatabaseWriteGuard");
 
 const changeColumnProperty = async (
   tableName,
   { oldColumnName, newColumnName, newColumnType },
 ) => {
+  assertDatabaseWritesAllowed();
   const sqlQuery = `ALTER TABLE ${tableName} CHANGE ${oldColumnName} ${newColumnName} ${newColumnType}`;
   await pool.query(sqlQuery);
   return {
@@ -15,6 +19,7 @@ const changeColumnProperty = async (
 };
 
 const dropColumn = async (tableName, columnName) => {
+  assertDatabaseWritesAllowed();
   const sqlQuery = `ALTER TABLE ${tableName} DROP COLUMN ${columnName}`;
   await pool.query(sqlQuery);
   return {
@@ -30,6 +35,7 @@ const addIndex = async (
   tableName,
   { indexName, columnName },
 ) => {
+  assertDatabaseWritesAllowed();
   const sqlQuery = `ALTER TABLE ${tableName} ADD INDEX \`${indexName}\` (\`${columnName}\`)`;
   await pool.query(sqlQuery);
   return {
@@ -44,6 +50,7 @@ const dropIndex = async (
   tableName,
   { indexName },
 ) => {
+  assertDatabaseWritesAllowed();
   const sqlQuery = `ALTER TABLE ${tableName} DROP INDEX \`${indexName}\``;
   await pool.query(sqlQuery);
   return {
@@ -59,6 +66,7 @@ const dropForeignKey = async (
   tableName,
   { constraintName },
 ) => {
+  assertDatabaseWritesAllowed();
   const sqlQuery = `ALTER TABLE ${tableName} DROP FOREIGN KEY \`${constraintName}\``;
   await pool.query(sqlQuery);
   return {
@@ -75,6 +83,7 @@ const addForeignKey = async (
   tableName,
   { constraintName, columnName, references } = {},
 ) => {
+  assertDatabaseWritesAllowed();
   const ref = references || {};
   const sqlQuery = `ALTER TABLE ${tableName}
     ADD CONSTRAINT \`${constraintName}\`
