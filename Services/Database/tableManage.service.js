@@ -1563,14 +1563,35 @@ const runSchemaMigrations = async () => {
   }
 };
 
-const createTable = async () => {
+/**
+ * Decide whether `createTable()` should install the predefined seed dataset.
+ * Tri-state `installSeeds`:
+ *   undefined -> install only when this call created the database (fresh install)
+ *   true      -> always install (`npm run db:create`)
+ *   false     -> never install
+ */
+const shouldInstallSeedsForCreateTable = (installSeeds, databaseIsNew) =>
+  installSeeds === undefined ? Boolean(databaseIsNew) : Boolean(installSeeds);
+
+const createTable = async ({ installSeeds } = {}) => {
   // Connect WITHOUT specifying the database so we can create it if it doesn't exist.
   const { database: dbName, ...configWithoutDb } = dbConfig;
   const adminConnection = await mysql.createConnection({
     ...configWithoutDb,
     multipleStatements: true,
   });
+  let databaseIsNew = false;
   try {
+    // Detect a brand-new database before CREATE DATABASE turns it into an
+    // existing one. A fresh install also installs the full predefined dataset
+    // (same data as POST /api/admin/installPreDefinedData); an existing
+    // deployment is left alone so startup stays fast and repeatable.
+    const [existingSchema] = await adminConnection.query(
+      "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
+      [dbName],
+    );
+    databaseIsNew = existingSchema.length === 0;
+
     // Create the database if it doesn't already exist
     await adminConnection.query(
       `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
@@ -1740,9 +1761,30 @@ const createTable = async () => {
 
   // Now create system and super admin users (relies on Roles existing)
   await createUserSystem();
+
+  // installSeeds is tri-state (see shouldInstallSeedsForCreateTable).
+  const shouldInstallSeeds = shouldInstallSeedsForCreateTable(
+    installSeeds,
+    databaseIsNew,
+  );
+
+  let seedResult = null;
+  if (shouldInstallSeeds) {
+    const {
+      installPreDefinedDataForUser,
+    } = require("./seedData.service");
+    logger.info("createTable: installing predefined seed data", {
+      databaseIsNew,
+      userUniqueId: effectiveSuperAdminId,
+    });
+    seedResult = await installPreDefinedDataForUser(adminUser);
+  }
+
   return {
-    message: `Tables created successfully`,
-    data: null,
+    message: shouldInstallSeeds
+      ? `Tables created and predefined data installed successfully`
+      : `Tables created successfully`,
+    data: seedResult?.data ?? null,
   };
 };
 
@@ -1871,6 +1913,7 @@ const checkTableExists = async (tableName) => {
 
 module.exports = {
   createTable,
+  shouldInstallSeedsForCreateTable,
   runSchemaMigrations,
   dropTable,
   dropAllTables,

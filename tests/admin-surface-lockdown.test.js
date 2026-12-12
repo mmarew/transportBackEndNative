@@ -280,7 +280,7 @@ describe("admin-surface wiring cannot silently regress", () => {
       path.join(ROOT, "Services/Database/tableManage.service.js"),
       "utf8",
     );
-    const createTableStart = source.indexOf("const createTable = async () => {");
+    const createTableStart = source.indexOf("const createTable = async (");
     const createTableEnd = source.indexOf("const checkTableExists", createTableStart);
 
     expect(createTableStart).toBeGreaterThan(-1);

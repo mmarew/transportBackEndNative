@@ -1,7 +1,9 @@
 /**
  * Fresh-database bootstrap.
  *
- * Creates the schema from the ordered `Database/schema/*.js` slices and then
+ * Creates the schema from the ordered `Database/schema/*.js` slices, installs
+ * the predefined seed data (statuses, roles, document types, plans, tariffs,
+ * ... — the same dataset as POST /api/admin/installPreDefinedData), then
  * applies the idempotent migrations. Schema changes are intentionally NOT
  * exposed over HTTP anymore: use this CLI (or `npm run db:migrate` on an
  * existing database) from the deployment pipeline instead.
@@ -15,7 +17,7 @@ const {
   runSchemaMigrations,
 } = require("../Services/Database/tableManage.service");
 
-createTable()
+createTable({ installSeeds: true })
   .then((created) => {
     logger.info(created?.message || "Database schema created");
     return runSchemaMigrations();

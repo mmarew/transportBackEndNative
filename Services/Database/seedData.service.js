@@ -97,8 +97,7 @@ const {
   createPricing
 } = require("../SubscriptionPlanPricing.service");
 
-const installPreDefinedData = async req => {
-  const user = req?.user;
+const installPreDefinedDataForUser = async (user) => {
   const userUniqueId = user?.userUniqueId;
   logger.info("Starting installPreDefinedData", {
     hasUser: !!user,
@@ -480,6 +479,14 @@ const installPreDefinedData = async req => {
   };
 };
 
+/**
+ * HTTP entry point: installs the predefined data for the authenticated user.
+ * Kept as a thin wrapper so the route/controller contract is unchanged.
+ */
+const installPreDefinedData = async (req) =>
+  installPreDefinedDataForUser(req?.user);
+
 module.exports = {
-  installPreDefinedData
+  installPreDefinedData,
+  installPreDefinedDataForUser,
 };
