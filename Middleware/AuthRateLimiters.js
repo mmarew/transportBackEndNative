@@ -23,8 +23,7 @@
 //     defence-in-depth.
 
 const crypto = require("crypto");
-const rateLimit = require("express-rate-limit");
-const { ipKeyGenerator } = rateLimit;
+const { rateLimit, ipKeyGenerator } = require("express-rate-limit");
 const Config = require("../Utils/Config");
 const { HTTP_STATUS, TIME } = require("../Utils/Constants");
 const { phoneNumberVariants } = require("../Utils/PhoneNumber");
