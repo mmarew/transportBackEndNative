@@ -5,6 +5,8 @@ const ADMIN_ENDPOINTS = {
   GET_UNAUTHORIZED_DRIVER: "/api/admin/getUnAuthorizedDriver",
   SYSTEM_LOGS: "/api/admin/system/logs",
   SYSTEM_UPLOADS: "/api/admin/system/uploads",
+  SYSTEM_UPLOAD_FILES: "/api/admin/system/uploads/files",
+  SYSTEM_UPLOAD_FILE: "/api/admin/system/uploads/files/:filename",
   GET_USER_ROLE_STATUS_CURRENT: "/api/admin/userRoleStatusCurrent",
   DASHBOARD_ORGANIZATION_COUNTS: "/api/admin/dashboard/organizationCounts",
 };

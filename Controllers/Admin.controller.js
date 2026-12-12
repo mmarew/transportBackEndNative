@@ -1,13 +1,24 @@
 const adminServices = require("../Services/Admin");
 const organizationCountsService = require("../Services/OrganizationCounts.service");
+const systemUploadsService = require("../Services/SystemUploads.service");
 const ServerResponder = require("../Utils/ServerResponder");
-const { DOMAIN } = require("../Utils/Constants");
 const fs = require("fs");
 
-const BYTES_PER_KB = 1024;
 const path = require("path");
-const { resolveDocumentUrl } = require("../Utils/FTPHandler");
 const { HTTP_STATUS } = require("../Utils/Constants");
+
+const escapeHtml = (value) =>
+  String(value ?? "").replace(
+    /[&<>"']/g,
+    (character) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[character],
+  );
 
 const AdminController = {
   getOrganizationCounts: async (req, res, next) => {
@@ -142,28 +153,8 @@ const AdminController = {
    */
   getUploadedFiles: async (req, res, next) => {
     try {
-      // 1. Resolve Uploads Path
-      const uploadsDir = path.join(__dirname, "../uploads");
-
-      if (!fs.existsSync(uploadsDir)) {
-        return res.status(HTTP_STATUS.NOT_FOUND).send("<h1>Uploads directory not found</h1>");
-      }
-
-      // 3. Read Files
-      const files = fs.readdirSync(uploadsDir);
-      const fileInfos = files
-        .filter((f) => f !== ".gitkeep") // Exclude gitkeep
-        .map((file) => {
-          // eslint-disable-next-line security/detect-non-literal-fs-filename
-          const stats = fs.statSync(path.join(uploadsDir, file));
-          return {
-            name: file,
-            size: (stats.size / BYTES_PER_KB).toFixed(DOMAIN.DECIMAL_PLACES) + " KB",
-            mtime: stats.mtime,
-            url: resolveDocumentUrl(`/uploads/${file}`),
-          };
-        })
-        .sort((a, b) => b.mtime - a.mtime); // Newest first
+      const { data } = await systemUploadsService.listFiles();
+      const fileInfos = data.files;
 
       // 4. Return as HTML
       return res.status(HTTP_STATUS.OK).send(`
@@ -187,6 +178,7 @@ const AdminController = {
               <div class="header">
                 <h2 style="margin:0;">📁 User Uploads</h2>
                 <div>
+                  <a href="/api/admin/system/uploads/files" class="link">JSON list</a>
                   <a href="/api/admin/system/logs" class="link">📜 Logs</a>
                 </div>
               </div>
@@ -195,14 +187,16 @@ const AdminController = {
       (f) => `
                 <div class="file-row">
                   <div>
-                    <a href="${f.url}" target="_blank" class="file-name">${
-  f.name
-}</a>
-                    <div class="file-meta">Size: ${
-  f.size
-} | Uploaded: ${f.mtime.toLocaleString()}</div>
+                    <a href="${escapeHtml(f.url || "#")}" target="_blank" rel="noopener noreferrer" class="file-name">${escapeHtml(
+  f.name,
+)}</a>
+                    <div class="file-meta">Size: ${escapeHtml(
+  f.sizeLabel,
+)} | Uploaded: ${escapeHtml(
+  new Date(f.modifiedAt).toLocaleString(),
+)}</div>
                   </div>
-                  <a href="${f.url}" target="_blank" class="btn">View</a>
+                  <a href="${escapeHtml(f.url || "#")}" target="_blank" rel="noopener noreferrer" class="btn">View</a>
                 </div>
               `,
     )

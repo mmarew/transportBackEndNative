@@ -1,5 +1,6 @@
 const Router = require("express").Router();
 const AdminController = require("../Controllers/Admin.controller");
+const SystemUploadsController = require("../Controllers/SystemUploads.controller");
 const UserRoleStatusController = require("../Controllers/UserRoleStatus.controller");
 const {
   verifyTokenOfAxios,
@@ -12,6 +13,9 @@ const { ADMIN_ENDPOINTS } = require("./EndPoints/admin.endpoints");
 const {
   getUserRoleStatusQuery,
 } = require("../Validations/UserRoleStatus.schema");
+const {
+  uploadFilenameParams,
+} = require("../Validations/SystemUploads.schema");
 
 Router.get(
   ADMIN_ENDPOINTS.GET_ONLINE_DRIVERS,
@@ -78,6 +82,40 @@ Router.get(
   verifyTokenOfAxios,
   verifyIfUserIsAdminOrSupperAdmin,
   AdminController.getUploadedFiles,
+);
+
+/**
+ * Uploads file management (Admin/SuperAdmin only).
+ * GET    /api/admin/system/uploads/files             → JSON list
+ * GET    /api/admin/system/uploads/files/:filename   → download one file
+ * DELETE /api/admin/system/uploads/files/:filename   → delete one file
+ * DELETE /api/admin/system/uploads/files             → delete all files
+ */
+Router.get(
+  ADMIN_ENDPOINTS.SYSTEM_UPLOAD_FILES,
+  verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
+  SystemUploadsController.listUploadedFiles,
+);
+Router.get(
+  ADMIN_ENDPOINTS.SYSTEM_UPLOAD_FILE,
+  verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
+  validator(uploadFilenameParams, "params"),
+  SystemUploadsController.getUploadedFile,
+);
+Router.delete(
+  ADMIN_ENDPOINTS.SYSTEM_UPLOAD_FILE,
+  verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
+  validator(uploadFilenameParams, "params"),
+  SystemUploadsController.deleteUploadedFile,
+);
+Router.delete(
+  ADMIN_ENDPOINTS.SYSTEM_UPLOAD_FILES,
+  verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
+  SystemUploadsController.deleteAllUploadedFiles,
 );
 
 /**
