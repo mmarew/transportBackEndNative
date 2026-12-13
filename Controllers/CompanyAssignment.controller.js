@@ -73,6 +73,17 @@ exports.getDriverExitAssignments = async (req, res, next) => {
   }
 };
 
+exports.getAssignmentCounts = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await service.getAssignmentCounts({ ...req.query, user: req.user }),
+    );
+  } catch (e) {
+    next(e);
+  }
+};
+
 exports.updateAssignmentStatus = async (req, res, next) => {
   try {
     const result = await executeInTransaction(() =>

@@ -4,6 +4,44 @@ const { paginate, paginatedQuery, db } = require("../CompanyHelper.service");
 const AppError = require("../../Utils/AppError");
 const { usersRoles } = require("../../Utils/ListOfSeedData");
 
+const UNASSIGNED_NAMES = new Set(["", "—", "-", "unassigned", "ያልተመደበ"]);
+
+const tabCategoryOf = (r) => {
+  const status = String(r?.assignmentStatus ?? "").toLowerCase().trim();
+  if (status === "rejected_by_driver" || status === "cancelled_by_driver") {
+    return "rejected";
+  }
+  const jid = r?.journeyStatusId ?? r?.srJourneyStatusId;
+  const completedStatus =
+    status.includes("completed") ||
+    status.includes("delivered") ||
+    status.includes("done") ||
+    status.includes("finished");
+  if (completedStatus || r?.journeyCompletedAt || jid === 9 || jid === 14) {
+    return "completed";
+  }
+  const uid = String(r?.assignmentUniqueId ?? "");
+  if (uid.startsWith("unassigned-") || uid.startsWith("conflict-")) {
+    return "unassigned";
+  }
+  const name = String(r?.fullName ?? "").trim().toLowerCase();
+  if (UNASSIGNED_NAMES.has(name)) return "unassigned";
+  const unassignedStatuses = new Set([
+    "rejected_by_driver",
+    "cancelled_by_driver",
+    "cancelled",
+    "unassigned",
+  ]);
+  if (
+    unassignedStatuses.has(status) ||
+    status.includes("reject") ||
+    status.includes("cancel")
+  ) {
+    return "unassigned";
+  }
+  return "assigned";
+};
+
 exports.getAssignments = async (filters = {}) => {
   const user = filters && filters.user;
   const isPlatformAdmin =
@@ -85,6 +123,11 @@ exports.getAssignments = async (filters = {}) => {
   if (filters.isDriverExitSeenByCompany) {
     clauses.push("cba.isDriverExitSeenByCompany = ?");
     params.push(filters.isDriverExitSeenByCompany);
+  }
+  if (filters.excludeDriverExit === "true" || filters.excludeDriverExit === true) {
+    clauses.push(
+      "cba.assignmentStatus NOT IN ('rejected_by_driver','cancelled_by_driver')",
+    );
   }
   if (filters.journeyDecisionUniqueId) {
     clauses.push("cba.journeyDecisionUniqueId = ?");
@@ -173,6 +216,7 @@ exports.getAssignments = async (filters = {}) => {
   raw.data = raw.data.map((r) => ({
     assignmentUniqueId: r.assignmentUniqueId,
     assignmentStatus: r.assignmentStatus,
+    tabCategory: tabCategoryOf(r),
     isDriverExitSeenByCompany: r.isDriverExitSeenByCompany,
     driverExitSeenByCompanyAt: r.driverExitSeenByCompanyAt,
     driverExitSeenByUserUniqueId: r.driverExitSeenByUserUniqueId,
@@ -311,4 +355,53 @@ exports.getDriverExitAssignments = async (filters = {}) => {
   );
   result.unseenCount = Number(countRows?.[0]?.c ?? 0);
   return result;
+};
+
+exports.getAssignmentCounts = async (filters = {}) => {
+  const user = filters && filters.user;
+  const companyBidRequestUniqueId = filters.companyBidRequestUniqueId;
+  if (!companyBidRequestUniqueId) {
+    throw new (require("../../Utils/AppError"))(
+      "companyBidRequestUniqueId is required",
+      require("../../Utils/AppError").BAD_REQUEST,
+    );
+  }
+
+  const counts = {
+    unassigned: 0,
+    assigned: 0,
+    completed: 0,
+    rejected: 0,
+    rejectedUnseen: 0,
+  };
+
+  let page = 1;
+  const limit = 100;
+  while (true) {
+    const result = await exports.getAssignments({
+      ...filters,
+      companyBidRequestUniqueId,
+      page,
+      limit,
+      user,
+    });
+    const rows = Array.isArray(result?.data) ? result.data : [];
+    for (const r of rows) {
+      const cat = r?.tabCategory;
+      if (cat && Object.prototype.hasOwnProperty.call(counts, cat)) {
+        counts[cat] += 1;
+      }
+      if (cat === "rejected") {
+        const seen = r?.isDriverExitSeenByCompany;
+        if (seen !== "seen by company" && seen !== "no need to see it") {
+          counts.rejectedUnseen += 1;
+        }
+      }
+    }
+    const total = Number(result?.pagination?.totalItems ?? rows.length);
+    if (rows.length < limit || page * limit >= total) break;
+    page += 1;
+  }
+
+  return counts;
 };

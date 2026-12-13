@@ -81,6 +81,16 @@ router.get(
 );
 
 /**
+ * @route   GET /api/company/assignments/counts
+ */
+router.get(
+  EP.ROUTER.GET_ASSIGNMENTS_COUNTS,
+  mayAssignDrivers,
+  validator(schema.getAssignmentCountsQuery, "query"),
+  controller.getAssignmentCounts,
+);
+
+/**
  * @route   PATCH /api/company/assignments/:assignmentUniqueId/status
  */
 router.patch(

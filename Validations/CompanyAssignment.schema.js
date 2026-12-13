@@ -88,6 +88,10 @@ exports.getDriverExitAssignmentsQuery = Joi.object({
     .optional(),
 });
 
+exports.getAssignmentCountsQuery = Joi.object({
+  companyBidRequestUniqueId: uuidSchema.required(),
+});
+
 exports.bulkAssign = Joi.object({
   companyBidRequestUniqueId: uuidSchema.required(),
   assignments: Joi.array()

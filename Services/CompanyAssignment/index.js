@@ -12,6 +12,7 @@ module.exports = {
   createBulkAssignments: assignmentCreate.createBulkAssignments,
   getAssignments: assignmentRead.getAssignments,
   getDriverExitAssignments: assignmentRead.getDriverExitAssignments,
+  getAssignmentCounts: assignmentRead.getAssignmentCounts,
   updateAssignmentStatus: assignmentUpdate.updateAssignmentStatus,
   markDriverExitAsSeen: assignmentUpdate.markDriverExitAsSeen,
   markAllDriverExitAsSeen: assignmentUpdate.markAllDriverExitAsSeen,
