@@ -563,6 +563,7 @@ const verifyUserByOTP = async (req) => {
     // refresh token in the OS secure store and POST it to /api/user/refresh;
     // web apps get it as an HttpOnly cookie instead.
     refreshToken,
+    roleId: Number(roleId),
     // verificationStatus: {
     //   phoneVerified: phoneMatched || !!userRow.isPhoneVerified,
     //   emailVerified: emailMatched || !!userRow.isEmailVerified,

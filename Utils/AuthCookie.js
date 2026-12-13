@@ -147,7 +147,7 @@ const getRefreshCookieToken = (req) => {
  * CSRF defense-in-depth is enforced by the Origin/Referer allow-list in
  * Middleware/CsrfOriginCheck.js.
  */
-const setAuthCookie = (res, token) => {
+const setAuthCookie = (res, token, roleId) => {
   if (!res || !token) return;
   const secure = Boolean(res?.req?.secure);
 
@@ -155,7 +155,7 @@ const setAuthCookie = (res, token) => {
     httpOnly: true,
     secure,
     sameSite: "lax",
-    maxAge: getAccessTokenTtlMs(),
+    maxAge: getAccessTokenTtlMs(roleId),
     path: "/",
   });
 };
@@ -184,7 +184,7 @@ const setRefreshCookie = (res, refreshToken, maxAgeMs) => {
  * in the access token.
  */
 const setAuthCookies = (res, { token, refreshToken, roleId } = {}) => {
-  setAuthCookie(res, token);
+  setAuthCookie(res, token, roleId);
   if (refreshToken) {
     setRefreshCookie(res, refreshToken, getSessionTtlMs(roleId));
   }

@@ -314,6 +314,7 @@ const updateUser = async (body, clientMeta = {}) => {
   return {
     token: tokenData.token,
     refreshToken,
+    roleId: effectiveRoleId,
     message: "User updated",
     data: updatedUser,
     deferredOTP // Return OTP/Token for controller to send

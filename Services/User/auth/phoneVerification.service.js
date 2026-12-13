@@ -136,7 +136,8 @@ const verifyPhoneByToken = async (token, clientMeta = {}) => {
         user: userData
       },
       token: loginToken,
-      refreshToken
+      refreshToken,
+      roleId: Number(userData.roleId)
     };
   } catch (err) {
     if (err.name === "TokenExpiredError") {

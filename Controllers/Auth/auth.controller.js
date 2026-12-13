@@ -600,7 +600,7 @@ const refreshSession = async (req, res, next) => {
       message: "Session refreshed",
       token,
       refreshToken,
-      expiresIn: getAccessTokenTtlSeconds(),
+      expiresIn: getAccessTokenTtlSeconds(roleId),
       roleId,
     });
   } catch (error) {

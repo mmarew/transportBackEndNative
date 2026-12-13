@@ -48,21 +48,59 @@ const parseTokenLifetime = (value) => {
   return totalMs;
 };
 
-// CWE-613: access tokens are short-lived. A stolen access token stops working
-// after this window, and the refresh token (HttpOnly cookie for web, secure
-// storage for mobile) renews it without a new login. The value is clamped to
-// 5-30 minutes so a misconfigured env cannot silently weaken the policy or
-// force a refresh storm.
+// CWE-613: admin access tokens are short-lived. A stolen admin token stops
+// working after this window, and the refresh token (HttpOnly cookie for web,
+// secure storage for mobile) renews it without a new login. The value is
+// clamped to 5-30 minutes so a misconfigured env cannot silently weaken the
+// policy or force a refresh storm.
+//
+// Drivers and shippers keep a 365-day access token because their apps do not
+// call the refresh endpoint. Every other non-admin role keeps 24 hours. The
+// refresh token still exists for all roles.
 const ACCESS_TTL_MIN_MS = 5 * 60 * 1000;
 const ACCESS_TTL_MAX_MS = 30 * 60 * 1000;
+const DRIVER_SHIPPER_ACCESS_TTL_FALLBACK_MS = 365 * 24 * 60 * 60 * 1000;
+const OTHER_ACCESS_TTL_FALLBACK_MS = 24 * 60 * 60 * 1000;
 
-const getAccessTokenTtlMs = () => {
-  const parsed = parseTokenLifetime(Config.SESSION_TTL_ACCESS);
-  const base = parsed === null ? ACCESS_TTL_MAX_MS : parsed;
-  return Math.min(Math.max(base, ACCESS_TTL_MIN_MS), ACCESS_TTL_MAX_MS);
+const DRIVER_SHIPPER_ROLE_IDS = new Set([
+  usersRoles.shipperRoleId,
+  usersRoles.driverRoleId,
+]);
+
+const isAdminRole = (roleId) => {
+  // No role means a non-login token or a legacy caller. Use the strict admin
+  // window as the safe default.
+  if (roleId === undefined || roleId === null || roleId === "") return true;
+  return ADMIN_ROLE_IDS.has(Number(roleId));
 };
 
-const getAccessTokenTtlSeconds = () => Math.floor(getAccessTokenTtlMs() / 1000);
+const isDriverOrShipperRole = (roleId) =>
+  roleId !== undefined &&
+  roleId !== null &&
+  DRIVER_SHIPPER_ROLE_IDS.has(Number(roleId));
+
+const getAccessTokenTtlMs = (roleId) => {
+  if (isAdminRole(roleId)) {
+    const parsed = parseTokenLifetime(Config.SESSION_TTL_ACCESS);
+    const base = parsed === null ? ACCESS_TTL_MAX_MS : parsed;
+    return Math.min(Math.max(base, ACCESS_TTL_MIN_MS), ACCESS_TTL_MAX_MS);
+  }
+
+  if (isDriverOrShipperRole(roleId)) {
+    const driverShipper = parseTokenLifetime(
+      Config.SESSION_TTL_ACCESS_DRIVER_SHIPPER,
+    );
+    return driverShipper === null
+      ? DRIVER_SHIPPER_ACCESS_TTL_FALLBACK_MS
+      : driverShipper;
+  }
+
+  const others = parseTokenLifetime(Config.SESSION_TTL_ACCESS_OTHERS);
+  return others === null ? OTHER_ACCESS_TTL_FALLBACK_MS : others;
+};
+
+const getAccessTokenTtlSeconds = (roleId) =>
+  Math.floor(getAccessTokenTtlMs(roleId) / 1000);
 
 const getSessionTtlMs = (roleId) => {
   const ms = parseTokenLifetime(getSessionTtl(roleId));
@@ -79,6 +117,9 @@ module.exports = {
   getAccessTokenTtlSeconds,
   ACCESS_TTL_MIN_MS,
   ACCESS_TTL_MAX_MS,
+  DRIVER_SHIPPER_ACCESS_TTL_FALLBACK_MS,
+  OTHER_ACCESS_TTL_FALLBACK_MS,
   parseTokenLifetime,
   ADMIN_ROLE_IDS,
+  DRIVER_SHIPPER_ROLE_IDS,
 };
