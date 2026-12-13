@@ -32,6 +32,7 @@ const {
 } = require("../../Utils/ListOfSeedData");
 
 const { executeInTransaction } = require("../../Utils/DatabaseTransaction");
+const { pool } = require("../../Middleware/Database.config");
 const logger = require("../../Utils/logger");
 const { sendFCMNotificationToUser } = require("../Firebase.service");
 const { fetchJourneyNotificationData } = require("./helpers");
@@ -299,7 +300,11 @@ const cancelDriverRequest = async (data) => {
             : "cancelled_by_driver";
         await connection.query(
           `UPDATE CompanyBidVehicleAssignment
-           SET assignmentStatus = ?, assignmentUpdatedAt = ?
+           SET assignmentStatus = ?,
+               assignmentUpdatedAt = ?,
+               isDriverExitSeenByCompany = 'not seen by company yet',
+               driverExitSeenByCompanyAt = NULL,
+               driverExitSeenByUserUniqueId = NULL
            WHERE driverRequestUniqueId = (
              SELECT driverRequestUniqueId FROM DriverRequest WHERE driverRequestId = ? LIMIT 1
            )
@@ -466,6 +471,39 @@ const cancelDriverRequest = async (data) => {
       }
     }
 
+    // 🔔 Notify company + dispatcher whenever a company assignment was affected by
+    // this cancel/reject — including rejected_by_driver (pre-accept) where no
+    // shipper notification is sent. Drives the company admin page refresh via
+    // socket so the Rejected tab updates without a manual refresh.
+    try {
+      const driverRequestUniqueId = activeData?.driverRequestUniqueId;
+      if (driverRequestUniqueId) {
+        const [companyAssignmentRows] = await pool.query(
+          `SELECT shipperRequestUniqueId
+           FROM CompanyBidVehicleAssignment
+           WHERE driverRequestUniqueId = ? AND assignmentDeletedAt IS NULL
+           LIMIT 1`,
+          [driverRequestUniqueId],
+        );
+        const companyAssignment = companyAssignmentRows?.[0];
+        if (companyAssignment?.shipperRequestUniqueId) {
+          const cancelAction =
+            finalStatus === journeyStatusMap.rejectedByDriver
+              ? "rejected_by_driver"
+              : "cancelled_by_driver";
+          notifyCompanyOnDriverAction({
+            shipperRequestUniqueId: companyAssignment.shipperRequestUniqueId,
+            driverName: activeData?.fullName || "",
+            action: cancelAction,
+          });
+        }
+      }
+    } catch (companyNotifyErr) {
+      logger.error("Failed to notify company on driver cancel/reject", {
+        error: companyNotifyErr?.message,
+      });
+    }
+
     // After successful transaction commit, handle notifications and audit logging
     // Initialize notificationData at function scope to ensure it's always available
     let notificationData = null;
@@ -533,16 +571,8 @@ const cancelDriverRequest = async (data) => {
           }
         }
 
-        // 🔔 Notify company + dispatcher if company-targeted assignment
-        const cancelAction =
-          finalStatus === journeyStatusMap.rejectedByDriver
-            ? "rejected_by_driver"
-            : "cancelled_by_driver";
-        notifyCompanyOnDriverAction({
-          shipperRequestUniqueId: shipperRequest?.shipperRequestUniqueId,
-          driverName: notificationData?.driverInfo?.driver?.fullName || "",
-          action: cancelAction,
-        });
+        // Company notification is handled below (unified) so it also fires
+        // for rejected_by_driver cases where no shipper notification is sent.
       }
     }
 

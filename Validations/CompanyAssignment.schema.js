@@ -72,9 +72,21 @@ exports.getAssignmentsQuery = Joi.object({
       "completed",
     )
     .optional(),
+  isDriverExit: Joi.string().valid("true", "false").optional(),
   page: Joi.number().integer().min(1).default(1).optional(),
   limit: Joi.number().integer().min(1).max(PAGINATION.MAX_PAGE_SIZE).default(PAGINATION.DEFAULT_PAGE_SIZE).optional(),
 }).unknown(true);
+
+exports.getDriverExitAssignmentsQuery = Joi.object({
+  companyBidRequestUniqueId: uuidSchema.required(),
+  page: Joi.number().integer().min(1).default(1).optional(),
+  limit: Joi.number()
+    .integer()
+    .min(1)
+    .max(PAGINATION.MAX_PAGE_SIZE)
+    .default(PAGINATION.DEFAULT_PAGE_SIZE)
+    .optional(),
+});
 
 exports.bulkAssign = Joi.object({
   companyBidRequestUniqueId: uuidSchema.required(),

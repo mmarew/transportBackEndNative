@@ -53,7 +53,21 @@ exports.autoAssignBatch = async (req, res, next) => {
 
 exports.getAssignments = async (req, res, next) => {
   try {
-    ServerResponder(res, await service.getAssignments(req.query));
+    ServerResponder(
+      res,
+      await service.getAssignments({ ...req.query, user: req.user }),
+    );
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.getDriverExitAssignments = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await service.getDriverExitAssignments({ ...req.query, user: req.user }),
+    );
   } catch (e) {
     next(e);
   }
@@ -118,6 +132,30 @@ exports.getAssignmentAvailability = async (req, res, next) => {
         user: req.user,
       }),
     );
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.markDriverExitAsSeen = async (req, res, next) => {
+  try {
+    const result = await service.markDriverExitAsSeen({
+      assignmentUniqueId: req.params.assignmentUniqueId,
+      userUniqueId: req.user.userUniqueId,
+    });
+    ServerResponder(res, result);
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.markAllDriverExitAsSeen = async (req, res, next) => {
+  try {
+    const result = await service.markAllDriverExitAsSeen({
+      userUniqueId: req.user.userUniqueId,
+      companyBidRequestUniqueId: req.body?.companyBidRequestUniqueId,
+    });
+    ServerResponder(res, result);
   } catch (e) {
     next(e);
   }

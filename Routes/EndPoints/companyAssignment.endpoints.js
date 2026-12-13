@@ -5,9 +5,12 @@ const COMPANY_ASSIGNMENT_ENDPOINTS = {
   AUTO_ASSIGN: "/api/company/assignments/auto",
   AVAILABILITY: "/api/company/assignments/availability",
   GET_ASSIGNMENTS: "/api/company/assignments",
+  GET_DRIVER_EXIT_ASSIGNMENTS: "/api/company/assignments/driver-exit",
   UPDATE_ASSIGNMENT_STATUS: "/api/company/assignments/:assignmentUniqueId/status",
   REPLACE_ASSIGNMENT: "/api/company/assignments/:assignmentUniqueId/replace",
   DELETE_ASSIGNMENT: "/api/company/assignments/:assignmentUniqueId",
+  MARK_DRIVER_EXIT_AS_SEEN: "/api/company/assignments/:assignmentUniqueId/driver-exit-seen",
+  MARK_ALL_DRIVER_EXIT_AS_SEEN: "/api/company/assignments/driver-exit-seen/all",
 
   // Relative paths — used by Express router (already mounted at /api/company/assignments)
   ROUTER: {
@@ -16,9 +19,12 @@ const COMPANY_ASSIGNMENT_ENDPOINTS = {
     AUTO_ASSIGN: "/auto",
     AVAILABILITY: "/availability",
     GET_ASSIGNMENTS: "/",
+    GET_DRIVER_EXIT_ASSIGNMENTS: "/driver-exit",
     UPDATE_ASSIGNMENT_STATUS: "/:assignmentUniqueId/status",
     REPLACE_ASSIGNMENT: "/:assignmentUniqueId/replace",
     DELETE_ASSIGNMENT: "/:assignmentUniqueId",
+    MARK_DRIVER_EXIT_AS_SEEN: "/:assignmentUniqueId/driver-exit-seen",
+    MARK_ALL_DRIVER_EXIT_AS_SEEN: "/driver-exit-seen/all",
   },
 
   // Mount prefix — used by company/index.js

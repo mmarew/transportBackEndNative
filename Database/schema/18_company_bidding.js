@@ -143,6 +143,13 @@ CREATE TABLE IF NOT EXISTS CompanyBidVehicleAssignment (
     -- Populated in Step 2 after driver confirms
     journeyDecisionUniqueId VARCHAR(36) NULL,              -- FK → JourneyDecisions
 
+    -- Driver exit (rejection/cancellation) acknowledgement by company admin.
+    -- NULL/'no need to see it' = not applicable; 'not seen by company yet' = pending;
+    -- 'seen by company' = acknowledged.
+    isDriverExitSeenByCompany ENUM('no need to see it','not seen by company yet','seen by company') NULL DEFAULT NULL,
+    driverExitSeenByCompanyAt DATETIME NULL,
+    driverExitSeenByUserUniqueId VARCHAR(36) NULL,
+
     assignmentCreatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     assignmentCreatedBy VARCHAR(36) NOT NULL,
     assignmentUpdatedAt DATETIME NULL,
@@ -154,6 +161,7 @@ CREATE TABLE IF NOT EXISTS CompanyBidVehicleAssignment (
     INDEX idx_assignment_driver (driverUserUniqueId),
     INDEX idx_assignment_vehicle (vehicleUniqueId),
     INDEX idx_assignment_status (assignmentStatus),
+    INDEX idx_assignment_driver_exit_seen (isDriverExitSeenByCompany),
     FOREIGN KEY (companyBidRequestUniqueId) REFERENCES CompanyBidRequest(companyBidRequestUniqueId),
     FOREIGN KEY (shipperRequestUniqueId) REFERENCES ShipperRequest(shipperRequestUniqueId),
     FOREIGN KEY (vehicleUniqueId) REFERENCES Vehicle(vehicleUniqueId),

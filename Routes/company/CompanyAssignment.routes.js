@@ -71,6 +71,16 @@ router.get(
 router.get(EP.ROUTER.GET_ASSIGNMENTS, validator(schema.getAssignmentsQuery, "query"), controller.getAssignments);
 
 /**
+ * @route   GET /api/company/assignments/driver-exit
+ */
+router.get(
+  EP.ROUTER.GET_DRIVER_EXIT_ASSIGNMENTS,
+  mayAssignDrivers,
+  validator(schema.getDriverExitAssignmentsQuery, "query"),
+  controller.getDriverExitAssignments,
+);
+
+/**
  * @route   PATCH /api/company/assignments/:assignmentUniqueId/status
  */
 router.patch(
@@ -106,6 +116,26 @@ router.delete(
   mayAssignDrivers,
   validator(schema.assignmentParams, "params"),
   controller.deleteAssignment,
+);
+
+/**
+ * @route   PATCH /api/company/assignments/driver-exit-seen/all
+ * Marks all unseen driver-exit (rejection/cancellation) assignments as seen.
+ */
+router.patch(
+  EP.ROUTER.MARK_ALL_DRIVER_EXIT_AS_SEEN,
+  mayAssignDrivers,
+  controller.markAllDriverExitAsSeen,
+);
+
+/**
+ * @route   PATCH /api/company/assignments/:assignmentUniqueId/driver-exit-seen
+ */
+router.patch(
+  EP.ROUTER.MARK_DRIVER_EXIT_AS_SEEN,
+  mayAssignDrivers,
+  validator(schema.assignmentParams, "params"),
+  controller.markDriverExitAsSeen,
 );
 
 module.exports = router;

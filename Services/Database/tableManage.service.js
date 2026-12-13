@@ -1108,6 +1108,11 @@ const SCHEMA_GAP_COLUMNS = {
   ],
   // Login/verification OTP hardening: TTL, failed-attempt counter and an
   // escalating account lockout enforced in Services/User/auth/otp.service.js.
+  CompanyBidVehicleAssignment: [
+    { name: "isDriverExitSeenByCompany", ddl: "ENUM('no need to see it','not seen by company yet','seen by company') NULL DEFAULT NULL" },
+    { name: "driverExitSeenByCompanyAt", ddl: "DATETIME NULL" },
+    { name: "driverExitSeenByUserUniqueId", ddl: "VARCHAR(36) NULL" },
+  ],
   usersCredential: [
     { name: "loginOtpExpiresAt", ddl: "DATETIME NULL" },
     { name: "loginOtpAttempts", ddl: "INT NOT NULL DEFAULT 0" },

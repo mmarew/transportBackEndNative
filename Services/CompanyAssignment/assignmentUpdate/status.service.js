@@ -62,6 +62,16 @@ exports.updateAssignmentStatus = async (
   ];
   const vals = [assignmentStatus, updatedBy, currentDate()];
 
+  // Track driver exit (rejection/cancellation) so company admins can acknowledge it.
+  const isDriverExit =
+    assignmentStatus === "rejected_by_driver" ||
+    assignmentStatus === "cancelled_by_driver";
+  if (isDriverExit) {
+    setParts.push("isDriverExitSeenByCompany = 'not seen by company yet'");
+    setParts.push("driverExitSeenByCompanyAt = NULL");
+    setParts.push("driverExitSeenByUserUniqueId = NULL");
+  }
+
   // On driver confirmation → ensure the JourneyDecision is at status 4
   let journeyDecisionUniqueId = assignment.journeyDecisionUniqueId;
 
