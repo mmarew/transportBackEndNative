@@ -658,6 +658,52 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
       assignmentStatus: effectiveFleetAvailabilityStatus || "inactive",
     }),
   );
+
+  // Live trip + assignable flag. The client must not merge assignment data to
+  // know whether a truck is on a job or blocked from assignment.
+  const vehicleIds = [
+    ...new Set(result.data.map((row) => row.vehicleUniqueId).filter(Boolean)),
+  ];
+  const tripsByVehicle = new Map();
+  if (vehicleIds.length > 0) {
+    const [tripRows] = await db().query(
+      `SELECT cba.vehicleUniqueId,
+              cba.assignmentStatus AS tripAssignmentStatus,
+              cba.assignmentUpdatedAt AS tripUpdatedAt,
+              sr.journeyStatusId     AS tripJourneyStatusId,
+              js.journeyStatusName   AS tripJourneyStatusName
+         FROM CompanyBidVehicleAssignment cba
+         JOIN DriverRequest dr  ON cba.driverRequestUniqueId  = dr.driverRequestUniqueId
+         JOIN ShipperRequest sr ON cba.shipperRequestUniqueId = sr.shipperRequestUniqueId
+         LEFT JOIN JourneyStatus js ON js.journeyStatusId = sr.journeyStatusId
+        WHERE cba.assignmentDeletedAt IS NULL
+          AND cba.vehicleUniqueId IN (?)
+          AND cba.assignmentStatus NOT IN ('completed','cancelled_by_company','cancelled_by_shipper','cancelled_by_driver','rejected_by_driver')
+        ORDER BY cba.assignmentUpdatedAt DESC`,
+      [vehicleIds],
+    );
+    for (const trip of tripRows || []) {
+      if (!tripsByVehicle.has(trip.vehicleUniqueId)) {
+        tripsByVehicle.set(trip.vehicleUniqueId, trip);
+      }
+    }
+  }
+
+  result.data = result.data.map((row) => {
+    const trip = tripsByVehicle.get(row.vehicleUniqueId) || null;
+    return {
+      ...row,
+      tripActive: Boolean(trip),
+      tripAssignmentStatus: trip ? trip.tripAssignmentStatus : null,
+      tripJourneyStatusId: trip ? trip.tripJourneyStatusId : null,
+      tripJourneyStatusName: trip ? trip.tripJourneyStatusName : null,
+      // Dispatch can assign this truck only when the pool flag is active and
+      // no live assignment already holds it.
+      isAssignable: row.fleetAvailabilityStatus === "active" && !trip,
+      lastActivityAt: trip?.tripUpdatedAt || row.companyVehicleUpdatedAt || null,
+    };
+  });
+
   return result;
 };
 
