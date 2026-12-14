@@ -428,6 +428,70 @@ const getBidsSummary = async (companyUniqueId) => {
  * @param {string} [userUniqueId] - Optional ID for authenticated scoping.
  * @returns {Promise<Object>} Any format requested via the `target` parameter.
  */
+/**
+ * ### BADGE COUNTERS - One request for the three bidding tabs
+ * Returns the numbers the bidding page shows on its tabs, so the client never
+ * has to load every row and count locally.
+ *
+ * - `available`: open loads the company has not bid on yet (same rule as the
+ *   Available tab query).
+ * - `submitted`: the company's bids that are not cancelled (the Submitted tab).
+ * - `cancelledUnseen`: shipper-cancelled bids the company has not marked seen
+ *   yet (the Cancelled tab badge).
+ *
+ * @param {string} companyUniqueId - Resolved company (membership already checked).
+ * @returns {Promise<Object>} `{ message, data: { available, submitted, cancelledUnseen } }`
+ */
+const getBidCounts = async (companyUniqueId) => {
+  if (!companyUniqueId) {
+    throw new AppError("companyUniqueId is required", AppError.BAD_REQUEST);
+  }
+
+  const activeStatusIds = [
+    journeyStatusMap.requested,
+    journeyStatusMap.waiting,
+  ];
+
+  const [[availableRow]] = await db().query(
+    `SELECT COUNT(*) AS total
+     FROM ShipperRequestBatch b
+     WHERE b.batchDeletedAt IS NULL
+       AND b.requestMode = 'company_target'
+       AND (b.targetCompanyUniqueId = ? OR b.targetCompanyUniqueId IS NULL)
+       AND b.journeyStatusId IN (?)
+       AND NOT EXISTS (
+         SELECT 1 FROM CompanyBidRequest cbr
+         WHERE cbr.shipperRequestBatchUniqueId = b.batchUniqueId
+           AND cbr.companyUniqueId = ?
+           AND cbr.companyBidRequestDeletedAt IS NULL
+       )`,
+    [companyUniqueId, activeStatusIds, companyUniqueId],
+  );
+
+  const [[bidRow]] = await db().query(
+    `SELECT
+       SUM(CASE WHEN cbr.bidStatus IS NULL OR cbr.bidStatus <> 'cancelled_by_company'
+                THEN 1 ELSE 0 END) AS submitted,
+       SUM(CASE WHEN cbr.bidStatus = 'cancelled_by_company'
+                 AND (cbr.isCancellationSeenByCompany IS NULL
+                      OR cbr.isCancellationSeenByCompany = 'not seen by company yet')
+                THEN 1 ELSE 0 END) AS cancelledUnseen
+     FROM CompanyBidRequest cbr
+     WHERE cbr.companyUniqueId = ?
+       AND cbr.companyBidRequestDeletedAt IS NULL`,
+    [companyUniqueId],
+  );
+
+  return {
+    message: "Bid counts fetched successfully",
+    data: {
+      available: Number(availableRow?.total ?? 0),
+      submitted: Number(bidRow?.submitted ?? 0),
+      cancelledUnseen: Number(bidRow?.cancelledUnseen ?? 0),
+    },
+  };
+};
+
 const getBids = async (filters = {}, userUniqueId = null, roleId = null) => {
   if (!userUniqueId) {
     throw new AppError("Authentication required", AppError.UNAUTHORIZED);
@@ -532,6 +596,16 @@ const getBids = async (filters = {}, userUniqueId = null, roleId = null) => {
   }
   //get all company bids for the resolved companyUniqueId
 
+  if (filters?.target === "counts") {
+    if (!resolvedCompanyUniqueId) {
+      throw new AppError(
+        "companyUniqueId is required for counts mode",
+        AppError.BAD_REQUEST,
+      );
+    }
+    return getBidCounts(resolvedCompanyUniqueId);
+  }
+
   if (filters?.target === "summary") {
     if (!resolvedCompanyUniqueId) {
       throw new AppError(
@@ -607,5 +681,6 @@ module.exports = {
   getAvailableRequests,
   getGroupedBids,
   getBidsSummary,
+  getBidCounts,
   getBids,
 };

@@ -31,6 +31,21 @@ exports.getBids = async (req, res, next) => {
   }
 };
 
+exports.getBidCounts = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await service.getBids(
+        { ...req.query, target: "counts" },
+        req.user.userUniqueId,
+        req.user.roleId,
+      ),
+    );
+  } catch (e) {
+    next(e);
+  }
+};
+
 exports.updateBidStatus = async (req, res, next) => {
   try {
     const result = await executeInTransaction(() =>

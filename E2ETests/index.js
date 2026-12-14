@@ -60,7 +60,11 @@ const {
   testDeleteFCMToken,
 } = require("./FCMToken");
 const { runJourneyCountsTests } = require("./Journey");
-const { testGetCompanyAssignments, testGetCompanyBids } = require("./Company");
+const {
+  testGetCompanyAssignments,
+  testGetCompanyBids,
+  testBidTabCounts,
+} = require("./Company");
 const { testDriversAssignmentWorkflow } = require("./Company/DriversAssignment");
 const {
   testCreateUserBalanceTransfer,
@@ -264,6 +268,7 @@ const initiateTest = async () => {
       console.log("\n── Company Endpoints ──");
       await testGetCompanyAssignments();
       await testGetCompanyBids();
+      await testBidTabCounts();
     };
 
     // ── Finance: UserBalanceTransfer Tests ────────────────────────────────────

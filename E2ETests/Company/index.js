@@ -39,7 +39,7 @@ const {
   testGetCompanyRatings,
 } = require("./CompanyRating");
 const { testGetCompanyAssignments } = require("./DriversAssignment");
-const { testGetCompanyBids } = require("./BidManagement");
+const { testGetCompanyBids, testBidTabCounts } = require("./BidManagement");
 
 const {
   testGetCompanyProfileHistory,
@@ -59,6 +59,7 @@ module.exports = {
   testGetCompanyRatings,
   testGetCompanyAssignments,
   testGetCompanyBids,
+  testBidTabCounts,
   testGetCompanyProfileHistory,
   runCompanySupplementaryTests,
 };

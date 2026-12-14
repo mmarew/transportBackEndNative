@@ -43,6 +43,10 @@ exports.bidParams = Joi.object({
   companyBidRequestUniqueId: uuidSchema.required(),
 });
 
+exports.getBidsCountsQuery = Joi.object({
+  companyUniqueId: uuidSchema.optional(),
+}).unknown(true);
+
 exports.getBidsQuery = Joi.object({
   companyBidRequestUniqueId: uuidSchema.optional(),
   shipperRequestBatchUniqueId: uuidSchema.optional(),

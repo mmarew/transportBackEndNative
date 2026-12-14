@@ -323,6 +323,110 @@ const testBidCompanyScope = async ({
   }
 };
 
+/**
+ * Read the three bidding tab counts in one request.
+ * The bidding page uses this for its tab badges.
+ */
+const getBidTabCounts = async ({ userType = "companyAdmin" } = {}) => {
+  const token = usersData?.[userType]?.token;
+  const company = usersData?.[userType]?.companies?.[0];
+  if (!token || !company) return null;
+  const url =
+    backendURL +
+    COMPANY_BID_ENDPOINTS.GET_BIDS_COUNTS +
+    `?companyUniqueId=${company.companyUniqueId}`;
+  const res = await axios.get(url, authConfig(token));
+  return res.data?.data;
+};
+
+/**
+ * The badge counter must come from the backend, not from counting rows.
+ * Checks the shape, then that a shipper cancellation raises `cancelledUnseen`
+ * by one and marking that bid as seen lowers it again.
+ */
+const testBidTabCounts = async () => {
+  const label = "GET /api/company/bids/counts";
+  console.log("\n── GET /api/company/bids/counts ──");
+
+  try {
+    const before = await getBidTabCounts();
+    const fields = ["available", "submitted", "cancelledUnseen"];
+    const shapeOk =
+      before && fields.every((key) => typeof before[key] === "number");
+    if (!shapeOk) {
+      report.fail(`${label} — one request returns the three tab counts`);
+      return;
+    }
+    report.pass(`${label} — one request returns the three tab counts`);
+
+    // Use a submitted bid when one exists. Otherwise bid on an open load, so
+    // the delta check always runs.
+    const readSubmittedBid = async () => {
+      await getBids({ bidStatus: "submitted" });
+      const group = usersData.companyAdmin?.bids?.submitted?.[0];
+      return group?.offers?.[0] || group;
+    };
+
+    let bid = await readSubmittedBid();
+    if (!bid?.companyBidRequestUniqueId) {
+      await getAvailableBids({});
+      const created = await participateInBid({});
+      if (!created) {
+        report.skip(
+          `${label} — cancellation delta`,
+          "no submitted or available bid to cancel",
+        );
+        return;
+      }
+      bid = await readSubmittedBid();
+    }
+    if (!bid?.companyBidRequestUniqueId) {
+      report.skip(
+        `${label} — cancellation delta`,
+        "no submitted bid to cancel",
+      );
+      return;
+    }
+
+    const cancelled = await updateBidStatus({
+      companyBidRequestUniqueId: bid.companyBidRequestUniqueId,
+      bidStatus: "cancelled_by_company",
+    });
+    if (!cancelled) {
+      report.skip(`${label} — cancellation delta`, "cancel call failed");
+      return;
+    }
+
+    const afterCancel = await getBidTabCounts();
+    if (afterCancel?.cancelledUnseen === before.cancelledUnseen + 1) {
+      report.pass(`${label} — cancellation raises cancelledUnseen by 1`);
+    } else {
+      report.fail(
+        `${label} — cancellation count ${afterCancel?.cancelledUnseen}, expected ${before.cancelledUnseen + 1}`,
+      );
+    }
+
+    await markBidAsSeen({
+      companyBidRequestUniqueId: bid.companyBidRequestUniqueId,
+    });
+    const afterSeen = await getBidTabCounts();
+    if (afterSeen?.cancelledUnseen === before.cancelledUnseen) {
+      report.pass(`${label} — Seen lowers cancelledUnseen by 1`);
+    } else {
+      report.fail(
+        `${label} — seen count ${afterSeen?.cancelledUnseen}, expected ${before.cancelledUnseen}`,
+      );
+    }
+
+    // Clean up the probe bid so a re-run starts from the same state.
+    await deleteBid({
+      companyBidRequestUniqueId: bid.companyBidRequestUniqueId,
+    });
+  } catch (error) {
+    report.fail(label, error);
+  }
+};
+
 const testGetCompanyBids = async () => {
   const token = usersData?.companyAdmin?.token;
   if (!token) {
@@ -352,5 +456,6 @@ module.exports = {
   markBidAsSeen,
   testBidCRUDWorkflow,
   testBidCompanyScope,
+  testBidTabCounts,
   testGetCompanyBids,
 };

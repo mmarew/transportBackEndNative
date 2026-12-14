@@ -27,6 +27,16 @@ router.post(
 router.get(EP.ROUTER.GET_BIDS, validator(schema.getBidsQuery, "query"), controller.getBids);
 
 /**
+ * @route   GET /api/company/bids/counts
+ * One request returns the three tab counts (available, submitted, cancelled unseen).
+ */
+router.get(
+  EP.ROUTER.GET_BIDS_COUNTS,
+  validator(schema.getBidsCountsQuery, "query"),
+  controller.getBidCounts,
+);
+
+/**
  * @route   PATCH /api/company/bids/:companyBidRequestUniqueId/status
  */
 router.patch(
