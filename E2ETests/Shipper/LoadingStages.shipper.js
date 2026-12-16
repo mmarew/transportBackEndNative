@@ -5,7 +5,7 @@
 //                   startLoading (6) → loadCompleted (7) → startJourney (8)
 //
 // Shipper app views asserted at EVERY stage:
-//   a) verifyShipperStatus badge counts — 5/6/7 must count into the
+//   a) statusCounts badge counts — 5/6/7 must count into the
 //      acceptedByShipper bucket (so the app's Active badge = 4+5+6+7+8 stays
 //      correct), and 8 must count into journeyStarted.
 //   b) getShipperRequest4allOrSingleUser returns the request in the right
@@ -97,7 +97,7 @@ const shipperList = async (token, journeyStatusId) => {
 
 const verifyShipperCounts = async (token) => {
   const res = await api.get(
-    "/api/shipperRequest/verifyShipperStatus?page=1&pageSize=10",
+    "/api/shipperRequest/statusCounts?page=1&pageSize=10",
     { headers: { Authorization: `Bearer ${token}` } },
   );
   return res.data?.data?.totalRecords || {};

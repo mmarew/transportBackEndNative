@@ -20,6 +20,7 @@ const {
   getCancellationNotificationsQuery,
   markCancellationAsSeen,
   markJourneyCompletionAsSeen,
+  statusCountsQuery,
   verifyShipperStatusQuery,
   getShipperRequestQuery,
   acceptDriverOfferBody,
@@ -350,7 +351,7 @@ const {
  * - shipperRequestCreatedByRoleId: roleId of creator (1=shipper, 2=driver, 3=admin)
  * - These fields are stored in ShipperRequest table for tracking and reporting
  * - Service uses shipperRequestCreatedByRoleId to determine return behavior:
- *   - Role 1 (Shipper) or 3 (Admin): Returns verifyShipperStatus result (status counts)
+ *   - Role 1 (Shipper) or 3 (Admin): Returns status counts result
  *   - Role 2 (Driver): Returns array of requests directly (no status counts needed)
  *
  * Status Flow:
@@ -387,7 +388,7 @@ const {
  * - ✅ FIXED: User creation uses same transaction as request creation (full transaction support)
  * - Sets audit fields: shipperRequestCreatedBy = driver.userUniqueId, shipperRequestCreatedByRoleId = driver.roleId (2)
  * - Sets journeyStatusId = journeyStarted (5) - driver already picked up goods, not waiting
- * - Returns array of created requests directly (not wrapped in verifyShipperStatus)
+ * - Returns array of created requests directly (not wrapped in statusCounts)
  * - Used immediately to create journey decision and journey record
  * - Audit trail stored in database to track that driver created this request
  * - Note: This is handled in DriverRequest.service.js
@@ -624,7 +625,7 @@ router.put(
  * Response:
  * - Returns success message: "Driver offer rejected successfully"
  * - Returns error with details if validation or update fails
- * - Frontend should call verifyShipperStatus to get updated counts
+ * - Frontend should call GET /api/shipperRequest/statusCounts to get updated counts
  */
 router.put(
   SHIPPER_REQUEST_ENDPOINTS.REJECT_DRIVER_OFFER,
@@ -849,7 +850,7 @@ router.put(
 );
 
 /**
- * Verify Shipper Status Endpoint
+ * Shipper Request Status Counts Endpoint
  *
  * Purpose: Counts active journey requests grouped by status ID.
  * This is NOT for account status verification, but for ongoing journey status notifications.
@@ -881,6 +882,16 @@ router.put(
  *    - PUT /api/shipperRequest/cancelShipperRequest/:userUniqueId
  *    - PUT /api/shipper/acceptDriverOffer
  *    - PUT /api/user/rejectDriverOffer
+ */
+router.get(
+  SHIPPER_REQUEST_ENDPOINTS.GET_STATUS_COUNTS,
+  verifyTokenOfAxios,
+  validator(statusCountsQuery, "query"),
+  controller.getStatusCounts,
+);
+
+/**
+ * Deprecated alias for GET_STATUS_COUNTS. Kept for backward compatibility.
  */
 router.get(
   SHIPPER_REQUEST_ENDPOINTS.VERIFY_SHIPPER_STATUS,

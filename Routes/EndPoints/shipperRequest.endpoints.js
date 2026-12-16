@@ -14,6 +14,9 @@ const SHIPPER_REQUEST_ENDPOINTS = {
   GET_CANCELLATION_NOTIFICATIONS:
     "/api/shipperRequest/getCancellationNotifications",
   MARK_CANCELLATION_AS_SEEN: "/api/shipperRequest/markCancellationAsSeen",
+  // Preferred: returns active shipper request counts grouped by journey status.
+  GET_STATUS_COUNTS: "/api/shipperRequest/statusCounts",
+  // Deprecated alias kept for backward compatibility; use GET_STATUS_COUNTS.
   VERIFY_SHIPPER_STATUS: "/api/shipperRequest/verifyShipperStatus",
   // ONLINE JOB NEWS FEED + ROUTE SEARCH (drivers): every active job — non-queue
   // jobs plus bidding-board queue orders (isBiddingApproved = TRUE) — wherever the

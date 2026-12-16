@@ -177,7 +177,7 @@ exports.markJourneyCompletionAsSeen = Joi.object({
   rating: Joi.number().integer().min(1).max(DOMAIN.MAX_RATING).required(),
 }).unknown(true); // Allow additional fields for future extensibility
 
-exports.verifyShipperStatusQuery = Joi.object({
+exports.statusCountsQuery = Joi.object({
   pageSize: Joi.number()
     .integer()
     .min(1)
@@ -186,6 +186,9 @@ exports.verifyShipperStatusQuery = Joi.object({
   page: Joi.number().integer().min(1).optional(),
   queueOrganizationUniqueId: uuidSchema.optional(),
 }).unknown(true);
+
+// Backward-compatible alias for older imports.
+exports.verifyShipperStatusQuery = exports.statusCountsQuery;
 
 exports.getShipperRequestQuery = Joi.object({
   target: Joi.string().valid("all", "single").optional(),

@@ -2,14 +2,14 @@ const axios = require("axios");
 const { backendURL, shipperRequestStatusData } = require("../constants");
 const { authConfig } = require("../Utils");
 
-const verifyShipperStatus = async (token) => {
+const getStatusCounts = async (token) => {
   const config = {
     ...authConfig(token),
   };
 
   try {
     const res = await axios.get(
-      backendURL + "/api/shipperRequest/verifyShipperStatus?page=1&pageSize=10",
+      backendURL + "/api/shipperRequest/statusCounts?page=1&pageSize=10",
       config,
     );
 
@@ -18,7 +18,7 @@ const verifyShipperStatus = async (token) => {
 
     return res.data;
   } catch (error) {
-    console.log("❌ Failed to verify shipper status.");
+    console.log("❌ Failed to fetch shipper request status counts.");
     if (error.response) {
       console.log(
         "Server responded with:",
@@ -30,6 +30,10 @@ const verifyShipperStatus = async (token) => {
   }
 };
 
+// Backward-compatible alias for older E2E imports.
+const verifyShipperStatus = getStatusCounts;
+
 module.exports = {
+  getStatusCounts,
   verifyShipperStatus,
 };

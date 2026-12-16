@@ -188,9 +188,9 @@ const normalizeArrayQuery = (req, _res, next) => {
  *  GET .../slots?journeyStatusName=acceptedByShipper&page=1&limit=20
  *    → First 20 unassigned company slots (post-bid, awaiting dispatcher).
  *
- *  ── 7. SLOT STATE — drill into verifyShipperStatus.company counters ───
+ *  ── 7. SLOT STATE — drill into statusCounts.company counters ───
  *
- *  verifyShipperStatus returns a company breakdown like:
+ *  statusCounts returns a company breakdown like:
  *    notAssigned: 3, needsReassignment: 0, assigned: 2, driverConfirmed: 1
  *  Use ?slotState=<state> to get the actual list behind each counter.
  *

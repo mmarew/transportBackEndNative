@@ -266,7 +266,7 @@ const deleteRequest = async (req, res, next) => {
     next(error);
   }
 };
-const verifyShipperStatus = async (req, res, next) => {
+const getStatusCounts = async (req, res, next) => {
   try {
     const { pageSize, page, queueOrganizationUniqueId } = req?.query || {};
     const { userUniqueId, roleId } = req?.user ?? {};
@@ -300,6 +300,9 @@ const verifyShipperStatus = async (req, res, next) => {
     next(error);
   }
 };
+
+// Deprecated alias kept for backward compatibility; use getStatusCounts.
+const verifyShipperStatus = getStatusCounts;
 const cancelShipperRequest = async (req, res, next) => {
   try {
     let ownerUserUniqueId = req?.params?.userUniqueId;
@@ -562,6 +565,7 @@ module.exports = {
   getShipperRequest4allOrSingleUser,
   cancelShipperRequest,
   cancelShipperRequestBatch,
+  getStatusCounts,
   verifyShipperStatus,
   createShipperRequest,
   updateRequestById,

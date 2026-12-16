@@ -177,3 +177,5 @@ const verifyShipperStatus = async ({
 
 module.exports.getShipperJourneyStatus = getShipperJourneyStatus;
 module.exports.verifyShipperStatus = verifyShipperStatus;
+// Preferred name: returns active shipper request status counts.
+module.exports.getStatusCounts = verifyShipperStatus;
