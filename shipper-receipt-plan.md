@@ -62,7 +62,7 @@ The codebase already uses "receipt" for proof-of-delivery photos:
 2. **Flow:** driver completes → company is notified → **company manually generates/issues the receipt** → company collects money.
 3. **Receipt party:** always the company, resolved by the order above and stored as an immutable snapshot.
 4. **Amount:** `shippingCostByDriver ?? shippingCost`; snapshot it at issue time.
-5. **TIN:** optional. Read from company billing profile; allow admin entry on generate.
+5. **TIN:** optional. Read from the company's role documents (document side); allow admin entry on generate as a snapshot value.
 6. **VAT:** `0%` or `15%`, inclusive or exclusive, set by platform tax profile (not request body).
 7. **Fiscal integration:** design around an Ethiopian fiscal provider (idempotent, retry-safe, store fiscal IDs/QR/verification).
 8. **No backfill.**
@@ -108,32 +108,24 @@ For batch shipments: one receipt per completed journey/order.
 ### Payment note
 Payment is not the trigger. Store payment status separately as an ENUM (`unpaid`, `paid`, `settled_external`) for reporting only.
 
-## TIN / Billing Registration
+## TIN / VAT (from Role Documents)
 
-- TIN is optional; never block issuance on missing TIN.
-- Add optional structured fields to `TransportCompany` billing profile (new table `CompanyBillingProfile`): `billingName`, `taxpayerType`, `tin` (normalized, unique when present), `isVatRegistered`, `vatRegistrationNumber`, `billingPhone`, `billingEmail`, `billingAddress`, `sourceDocumentUniqueId`, audit fields.
-- Reuse the company document flow (`Tax Registration (TIN) Certificate`) as evidence; store the actual value in the billing profile.
-- Company admin or system admin can add TIN during `POST /api/receipts/generate` (audited).
-- Reject conflicting overwrite of an existing TIN unless privileged audited override.
+- TIN and company VAT data are already handled on the role document side (`RoleDocumentRequirements` + `AttachedDocuments`, e.g. `Tax Registration (TIN) Certificate`). Do not add a new billing profile table.
+- TIN is optional; never block issuance on missing TIN or missing document.
+- At issue time, read the company's required documents and take `tin`, `vatRegistrationNumber`, `isVatRegistered` when present, then store them in `customerSnapshot`.
+- Company admin or system admin can add a `customerTin` during `POST /api/receipts/generate` (audited). It is saved in the receipt snapshot only; it does not change the company document.
 - Issued receipts keep immutable snapshots.
 
 ## Proposed Data Model (plan)
 
 Schema file: `Database/schema/24_receipts.js` (after `17_company_core.js`; FK parents exist).
 
-### 1. `CompanyBillingProfile`
-- `companyBillingProfileUniqueId` UUID PK
-- `companyUniqueId` (TransportCompany.companyUniqueId), unique
-- `billingName`, `billingAddress`, `phoneNumber`, `email`
-- `tin` (nullable, normalized), `isVatRegistered`, `vatRegistrationNumber`
-- `createdAt/updatedAt/createdBy/updatedBy`
-
-### 2. `PlatformTaxProfile` (single active row)
+### 1. `PlatformTaxProfile` (single active row)
 - `vatRate` (0.00 or 15.00), `vatMode` (`inclusive`|`exclusive`), `defaultCurrency`
 - `issuerName`, `issuerTin`, `issuerVatRegistrationNumber`, `issuerAddress`, `issuerPhone`
 - `updatedAt/updatedBy`
 
-### 3. `JobRecite`
+### 2. `JobRecite`
 Immutable fiscal receipt record. Named `JobRecite` so goods sales can reuse it later.
 
 Rules:
@@ -216,7 +208,7 @@ CREATE TABLE IF NOT EXISTS JobRecite (
 );
 ```
 
-### 4. `JobReciteEvent` (optional audit)
+### 3. `JobReciteEvent` (optional audit)
 - `created`, `fiscal_submitted`, `issued`, `fiscal_failed`, `retried`, `voided`, `downloaded`.
 
 ## Issuance Flow
@@ -233,12 +225,12 @@ CREATE TABLE IF NOT EXISTS JobRecite (
 2. Require journey completed and company matches the resolved party.
 3. Amount = `shippingCostByDriver ?? shippingCost`. Reject missing or negative amount.
 4. VAT = `PlatformTaxProfile` (rate + mode). Compute net/VAT/total.
-5. Customer snapshot = company + billing profile; issuer snapshot = tax profile.
+5. Customer snapshot = company data + TIN/VAT from the company's role documents; issuer snapshot = tax profile.
 6. Call fiscal provider with idempotency key (journey + transaction type).
 7. Store fiscal IDs/QR/verification, set `issued`, store PDF/HTML copy. Return existing receipt if already issued (no duplicate).
 8. On failure: `pending_fiscal` / `fiscal_failed`, store error, allow retry.
 
-No `vatRate`, `vatMode`, or billing name in the request body as authority. Optional `customerTin` accepted only when the profile has no TIN, validated and audited.
+No `vatRate`, `vatMode`, or billing name in the request body as authority. Optional `customerTin` accepted when company documents have no TIN, validated and audited.
 
 ### Receipt format / template
 Use `reciteformats.html` as the visual reference for the VAT Cash Sales Invoice layout.
@@ -254,7 +246,7 @@ Use `reciteformats.html` as the visual reference for the VAT Cash Sales Invoice 
 1. Company admin only (own company). System admin can issue for any company.
 2. Validate manual fields: `jobCompletedAt`, `serviceDescription`, origin/destination, `amount` (> 0), optional driver name and vehicle.
 3. `jobUniqueId` = server-generated UUID. `externalJobReference` = optional company reference.
-4. VAT from `PlatformTaxProfile`. Customer snapshot from company billing profile, or from `customerTin` when the profile has no TIN.
+4. VAT from `PlatformTaxProfile`. Customer snapshot from company data and role documents, or from `customerTin` when the documents have no TIN.
 5. Same fiscal call, idempotency, retry and download path as a platform journey.
 
 ### D. Existing completed journeys
@@ -269,8 +261,7 @@ Use `reciteformats.html` as the visual reference for the VAT Cash Sales Invoice 
 - `GET /api/receipts/:jobReciteUniqueId/download` — PDF/HTML copy.
 - `POST /api/receipts/:jobReciteUniqueId/void` — audited void with reason (admin only).
 
-### Billing profile / tax profile
-- `GET/PUT /api/company/billing-profile` (company admin, own company, audited).
+### Tax profile
 - `GET/PUT /api/admin/tax-profile` (system admin).
 
 Request body for generate (platform journey):
@@ -278,7 +269,7 @@ Request body for generate (platform journey):
 {
   "jobSource": "PLATFORM_JOURNEY",
   "journeyUniqueId": "uuid",
-  "customerTin": "optional when profile has no TIN"
+  "customerTin": "optional when documents have no TIN"
 }
 ```
 
@@ -294,7 +285,7 @@ Request body for generate (off-platform job):
   "driverName": "Optional",
   "vehiclePlate": "Optional",
   "externalJobReference": "Optional company ref",
-  "customerTin": "optional when profile has no TIN",
+  "customerTin": "optional when documents have no TIN",
   "idempotencyKey": "optional client key"
 }
 ```
@@ -307,7 +298,7 @@ Errors:
 - `502/503` fiscal system unavailable → stored pending for retry
 
 ### UI
-- Company admin: Billing Details; "Issue Receipt" button on completed journeys; receipt list with status (`Awaiting company`, `Pending fiscal`, `Issued`, `Fiscal failed`, `Voided`), number, fiscal ref/QR, download.
+- Company admin: "Issue Receipt" button on completed journeys; receipt list with status (`Awaiting company`, `Pending fiscal`, `Issued`, `Fiscal failed`, `Voided`), number, fiscal ref/QR, download.
 - Admin finance: receipt list, filter, retry failed, void, tax profile settings.
 
 ## Edge Cases / Rules
@@ -325,10 +316,10 @@ Errors:
 - **No company resolved:** status `awaiting_company`; admin fixes company link, then generate.
 
 ## Security / Audit / Compliance
-- Receipt and billing profile are sensitive financial/PII data.
+- Receipt and customer TIN data are sensitive financial/PII data.
 - Company admin only for own company; shipper read-only for own journey receipts is optional.
 - Authorized download endpoint only; no public static paths.
-- Audit log for profile change, generate, void, retry.
+- Audit log for tax profile change, generate, void, retry.
 - Issued receipts immutable.
 
 ## Rollout Phases
@@ -339,8 +330,9 @@ Errors:
 - **Pick and validate a named Ethiopian fiscal provider (API, sandbox, credentials).** This is the largest open unknown before Phase 1.
 
 ### Phase 1 - Data foundation
-- Add `CompanyBillingProfile`, `PlatformTaxProfile`, `JobRecite`, `JobReciteEvent`.
-- Add billing profile read/write APIs and UI.
+- Add `PlatformTaxProfile`, `JobRecite`, `JobReciteEvent`.
+- Add tax profile read/write API and UI.
+- Add reader for company TIN/VAT from role documents.
 - Add feature flag `SHIPPER_RECEIPTS_ENABLED`.
 
 ### Phase 2 - Company manual issue on completion
