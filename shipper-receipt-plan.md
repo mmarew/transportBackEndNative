@@ -18,6 +18,7 @@ The platform needs to issue a receipt for each successful completed journey. The
 7. **Fiscal integration:** integrate with an **Ethiopian e-receipt / e-invoicing / fiscal system**. Internal PDF/HTML alone is not the final MVP target.
 8. **Existing completed journeys backfill:** **No backfill.** Go-forward only.
 9. **Subscription journeys:** also produce a receipt (one per completed journey), same amount rule.
+10. **Off-platform jobs:** a driver may do a job without our platform. The job still needs a receipt from our platform because companies use our apps. Company admin can create a receipt for an off-platform job with manual job details.
 
 ## Current System Reality (from codebase)
 
@@ -57,7 +58,7 @@ The codebase already uses "receipt" for proof-of-delivery photos:
 
 ## Recommendation (short)
 
-1. **Receipt unit:** one fiscal receipt per completed journey (`Journey.journeyUniqueId`), not per batch, not per top-up.
+1. **Receipt unit:** one fiscal receipt per job. A job is either a completed journey (`Journey.journeyUniqueId`) or an off-platform job entered manually by the company. Not per batch, not per top-up.
 2. **Flow:** driver completes → company is notified → **company manually generates/issues the receipt** → company collects money.
 3. **Receipt party:** always the company, resolved by the order above and stored as an immutable snapshot.
 4. **Amount:** `shippingCostByDriver ?? shippingCost`; snapshot it at issue time.
@@ -71,6 +72,7 @@ The codebase already uses "receipt" for proof-of-delivery photos:
 | Transaction type | Issue receipt? | Why |
 |---|---|---|
 | Successful journey completion | Yes (primary) | Confirmed trigger; has journey, route, cost, company. |
+| Off-platform job (driver worked outside our platform) | Yes (manual by company) | Companies use our apps and need receipts for these jobs too. Company enters the job details. |
 | ShipperRequest created/accepted | No | Not fulfilled. |
 | Journey cancelled/rejected/no-answer | No | No successful delivery. |
 | Driver/company deposit/top-up | No | Account funding. |
@@ -93,6 +95,15 @@ For batch shipments: one receipt per completed journey/order.
 - VAT mode/rate from platform tax profile
 - TIN optional
 - fiscal response stored, or pending retry state
+
+### Off-platform jobs
+- No `Journey` row exists. The company admin enters the job details directly in the generate call.
+- Required manual data: company (caller's company), job completion date, service description (origin/destination/item/quantity), amount, optional driver name or driver user, optional vehicle.
+- `JobRecite.jobUniqueId` is a server-generated UUID for off-platform jobs. `jobSource='OFF_PLATFORM'`.
+- **Do not create fake `ShipperRequest` / `DriverRequest` / `JourneyDecision` / `Journey` rows at status 9.** Those rows carry side effects: matching, bidding, queue slots, commission/subscription, driver balance credit, shipper notifications, POD auto-confirm. A synthetic row would trigger or distort them. The receipt uses its own immutable snapshots, so it does not need a `Journey` join.
+- If a full platform record is ever needed, it must be a separate feature with a dedicated flag and side-effect guards. Not part of this receipt feature.
+- Same VAT rule from `PlatformTaxProfile`, same optional TIN, same fiscal integration and idempotency.
+- No duplicate guard by journey. A duplicate manual submit is caught by an optional client idempotency key or a short duplicate check (company + driver + date + amount).
 
 ### Payment note
 Payment is not the trigger. Store payment status separately as an ENUM (`unpaid`, `paid`, `settled_external`) for reporting only.
@@ -142,11 +153,13 @@ CREATE TABLE IF NOT EXISTS JobRecite (
     companyJobId INT UNSIGNED NOT NULL,             -- per-company sequence
 
     jobType ENUM('TRANSPORT_JOURNEY', 'GOODS_SALE', 'OTHER') NOT NULL,
-    jobUniqueId VARCHAR(36) NOT NULL,
+    jobSource ENUM('PLATFORM_JOURNEY', 'OFF_PLATFORM') NOT NULL DEFAULT 'PLATFORM_JOURNEY',
+    jobUniqueId VARCHAR(36) NOT NULL,              -- journeyUniqueId for platform jobs; server UUID for off-platform jobs; sale/order id later
+    externalJobReference VARCHAR(100) NULL,         -- company's own reference for an off-platform job
     transactionType ENUM('JOB_COMPLETION') NOT NULL DEFAULT 'JOB_COMPLETION',
     receiptStatus ENUM('awaiting_company', 'draft', 'pending_fiscal', 'issued', 'fiscal_failed', 'voided')
         NOT NULL DEFAULT 'awaiting_company',
-    receiptSource ENUM('MANUAL_GENERATE', 'AUTO_COMPLETION') NOT NULL DEFAULT 'MANUAL_GENERATE',
+    receiptSource ENUM('MANUAL_GENERATE', 'MANUAL_OFF_PLATFORM', 'AUTO_COMPLETION') NOT NULL DEFAULT 'MANUAL_GENERATE',
     generatedByUserUniqueId VARCHAR(36) NULL,
 
     vatRate DECIMAL(5,2) NOT NULL DEFAULT 0.00,
@@ -236,7 +249,15 @@ Use `reciteformats.html` as the visual reference for the VAT Cash Sales Invoice 
 - Payment mode/status: informational.
 - Reference: `receiptNumber`, `issuedAt`, journey/request IDs, fiscal number/QR.
 
-### C. Existing completed journeys
+### C. Off-platform job (manual by company)
+`POST /api/receipts/generate` with `jobSource: "OFF_PLATFORM"` and no `journeyUniqueId`.
+1. Company admin only (own company). System admin can issue for any company.
+2. Validate manual fields: `jobCompletedAt`, `serviceDescription`, origin/destination, `amount` (> 0), optional driver name and vehicle.
+3. `jobUniqueId` = server-generated UUID. `externalJobReference` = optional company reference.
+4. VAT from `PlatformTaxProfile`. Customer snapshot from company billing profile, or from `customerTin` when the profile has no TIN.
+5. Same fiscal call, idempotency, retry and download path as a platform journey.
+
+### D. Existing completed journeys
 - No backfill. Feature applies to journeys completed after launch.
 
 ## API / UX Plan (no implementation now)
@@ -252,11 +273,29 @@ Use `reciteformats.html` as the visual reference for the VAT Cash Sales Invoice 
 - `GET/PUT /api/company/billing-profile` (company admin, own company, audited).
 - `GET/PUT /api/admin/tax-profile` (system admin).
 
-Request body for generate:
+Request body for generate (platform journey):
 ```json
 {
+  "jobSource": "PLATFORM_JOURNEY",
   "journeyUniqueId": "uuid",
   "customerTin": "optional when profile has no TIN"
+}
+```
+
+Request body for generate (off-platform job):
+```json
+{
+  "jobSource": "OFF_PLATFORM",
+  "jobCompletedAt": "2026-12-17 10:00:00",
+  "serviceDescription": "Transport of 200 quintal teff, Adama to Addis Ababa",
+  "originPlace": "Adama",
+  "destinationPlace": "Addis Ababa",
+  "amount": 45000,
+  "driverName": "Optional",
+  "vehiclePlate": "Optional",
+  "externalJobReference": "Optional company ref",
+  "customerTin": "optional when profile has no TIN",
+  "idempotencyKey": "optional client key"
 }
 ```
 
@@ -282,6 +321,7 @@ Errors:
 - **Disputed later:** void + reissue, never edit issued receipt.
 - **Subscription journeys:** still issue.
 - **Queue journeys:** receipt party is the company resolved for the driver, not the queue org.
+- **Off-platform jobs:** no journey row needed; company enters details manually. Receipt party is still the company. Amount is the value entered by the company, validated as > 0. Do not create synthetic journey rows at status 9; they would trigger commission, balance, matching, queue and notification side effects.
 - **No company resolved:** status `awaiting_company`; admin fixes company link, then generate.
 
 ## Security / Audit / Compliance
@@ -318,7 +358,7 @@ Errors:
 
 ## Testing Plan (when implemented)
 - Unit: per-company `companyJobId`, idempotency, amount rule (`shippingCostByDriver ?? shippingCost`, zero and null), VAT calc inclusive/exclusive, TIN validation.
-- Integration: complete journey → `awaiting_company` row; manual generate → issued; missing TIN → issued (no block); missing company → `awaiting_company`; duplicate generate → one receipt.
+- Integration: complete journey → `awaiting_company` row; manual generate → issued; off-platform manual generate → issued; missing TIN → issued (no block); missing company → `awaiting_company`; duplicate generate → one receipt.
 - API: company admin only own company; system admin any; download authorized; void audited.
 - Regression: completion and POD flows unchanged.
 
@@ -330,3 +370,4 @@ Errors:
 5. VAT fields included, 0% or 15%, from platform tax profile. Confirmed.
 6. Fiscal integration required; **provider name is still open** (Phase 0).
 7. Backfill = no. Confirmed.
+8. Off-platform jobs also get receipts from our platform, entered manually by the company. Confirmed.
