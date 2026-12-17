@@ -126,7 +126,7 @@ async function resolveJourneyForReceipt(journeyUniqueId) {
         srb.shippableItemName AS batchItemName, srb.shippableItemQtyInQuintal AS batchItemQty,
         dr.userUniqueId AS driverUserUniqueId, u.fullName AS driverName,
         driver_cm.companyUniqueId AS driverCompanyUniqueId,
-        cbva.companyUniqueId AS assignmentCompanyUniqueId
+        cbr.companyUniqueId AS assignmentCompanyUniqueId
       FROM Journey j
       JOIN JourneyDecisions jd ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
       JOIN DriverRequest dr ON dr.driverRequestId = jd.driverRequestId
@@ -151,6 +151,8 @@ async function resolveJourneyForReceipt(journeyUniqueId) {
        AND cbva.assignmentStatus NOT IN
          ('rejected_by_driver', 'cancelled_by_company',
           'cancelled_by_shipper', 'cancelled_by_driver')
+      LEFT JOIN CompanyBidRequest cbr
+        ON cbr.companyBidRequestUniqueId = cbva.companyBidRequestUniqueId
       WHERE j.journeyUniqueId = ?
       LIMIT 1`,
     [journeyUniqueId],

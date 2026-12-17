@@ -119,6 +119,7 @@ const {
   runVehicleDriverCreateTests,
 } = require("./Vehicles/VehicleDriverCreate");
 const { runCoverageGapTests } = require("./CoverageGaps");
+const { runReceiptTests } = require("./Receipts");
 
 const { runReferenceCRUD } = require("./Phases/runReferenceCRUD");
 const { runIndividualFlow } = require("./Phases/runIndividualFlow");
@@ -326,6 +327,7 @@ const initiateTest = async () => {
     await safe("runTakeFromStreetFlow", runTakeFromStreetFlow)();
     await safe("testUpdateUserWithFileUpload", testUpdateUserWithFileUpload)();
     await safe("runCompanyFlow", runCompanyFlow)();
+    await safe("runReceiptTests", runReceiptTests)();
     await safe("runCompanyEndpointTests", runCompanyEndpointTests)();
     await safe("runCompanyFinanceTests", runCompanyFinanceTests)();
     await safe("testCompanyTargetLazyCreationWorkflow", testCompanyTargetLazyCreationWorkflow)();
