@@ -1,0 +1,112 @@
+"use strict";
+
+const Joi = require("joi");
+const { uuidSchema } = require("../Middleware/Validator");
+const { PAGINATION } = require("../Utils/Constants");
+
+exports.generateReceipt = Joi.object({
+  jobSource: Joi.string()
+    .valid("PLATFORM_JOURNEY", "OFF_PLATFORM")
+    .default("PLATFORM_JOURNEY"),
+  journeyUniqueId: Joi.when("jobSource", {
+    is: "PLATFORM_JOURNEY",
+    then: uuidSchema.required(),
+    otherwise: Joi.forbidden(),
+  }),
+  companyUniqueId: Joi.when("jobSource", {
+    is: "OFF_PLATFORM",
+    then: uuidSchema.optional(),
+    otherwise: Joi.forbidden(),
+  }),
+  jobCompletedAt: Joi.when("jobSource", {
+    is: "OFF_PLATFORM",
+    then: Joi.date().iso().required(),
+    otherwise: Joi.forbidden(),
+  }),
+  serviceDescription: Joi.when("jobSource", {
+    is: "OFF_PLATFORM",
+    then: Joi.string().trim().max(2000).required(),
+    otherwise: Joi.forbidden(),
+  }),
+  originPlace: Joi.when("jobSource", {
+    is: "OFF_PLATFORM",
+    then: Joi.string().trim().max(255).allow("", null).optional(),
+    otherwise: Joi.forbidden(),
+  }),
+  destinationPlace: Joi.when("jobSource", {
+    is: "OFF_PLATFORM",
+    then: Joi.string().trim().max(255).allow("", null).optional(),
+    otherwise: Joi.forbidden(),
+  }),
+  amount: Joi.when("jobSource", {
+    is: "OFF_PLATFORM",
+    then: Joi.number().positive().precision(2).required(),
+    otherwise: Joi.forbidden(),
+  }),
+  driverName: Joi.when("jobSource", {
+    is: "OFF_PLATFORM",
+    then: Joi.string().trim().max(255).allow("", null).optional(),
+    otherwise: Joi.forbidden(),
+  }),
+  vehiclePlate: Joi.when("jobSource", {
+    is: "OFF_PLATFORM",
+    then: Joi.string().trim().max(100).allow("", null).optional(),
+    otherwise: Joi.forbidden(),
+  }),
+  externalJobReference: Joi.when("jobSource", {
+    is: "OFF_PLATFORM",
+    then: Joi.string().trim().max(100).allow("", null).optional(),
+    otherwise: Joi.forbidden(),
+  }),
+  idempotencyKey: Joi.when("jobSource", {
+    is: "OFF_PLATFORM",
+    then: Joi.string().trim().max(128).allow("", null).optional(),
+    otherwise: Joi.forbidden(),
+  }),
+  customerTin: Joi.string().trim().max(50).allow("", null).optional(),
+}).unknown(false);
+
+exports.receiptParams = Joi.object({
+  jobReciteUniqueId: uuidSchema.required(),
+}).unknown(false);
+
+exports.listReceiptsQuery = Joi.object({
+  page: Joi.number().integer().min(1).default(1),
+  limit: Joi.number()
+    .integer()
+    .min(1)
+    .max(PAGINATION.MAX_PAGE_SIZE)
+    .default(PAGINATION.DEFAULT_PAGE_SIZE),
+  receiptStatus: Joi.string()
+    .valid(
+      "awaiting_company",
+      "draft",
+      "pending_fiscal",
+      "issued",
+      "fiscal_failed",
+      "voided",
+    )
+    .optional(),
+  jobSource: Joi.string().valid("PLATFORM_JOURNEY", "OFF_PLATFORM").optional(),
+  companyUniqueId: uuidSchema.optional(),
+  journeyUniqueId: uuidSchema.optional(),
+  sortBy: Joi.string().valid("createdAt", "jobCompletedAt", "issuedAt").optional(),
+  sortOrder: Joi.string().valid("ASC", "DESC", "asc", "desc").optional(),
+}).unknown(false);
+
+exports.voidReceipt = Joi.object({
+  reason: Joi.string().trim().max(255).required(),
+}).unknown(false);
+
+exports.updateTaxProfile = Joi.object({
+  vatRate: Joi.number().valid(0, 15).optional(),
+  vatMode: Joi.string().valid("inclusive", "exclusive").optional(),
+  defaultCurrency: Joi.string().trim().uppercase().length(3).optional(),
+  issuerName: Joi.string().trim().max(255).allow("", null).optional(),
+  issuerTin: Joi.string().trim().max(50).allow("", null).optional(),
+  issuerVatRegistrationNumber: Joi.string().trim().max(100).allow("", null).optional(),
+  issuerAddress: Joi.string().trim().max(500).allow("", null).optional(),
+  issuerPhone: Joi.string().trim().max(50).allow("", null).optional(),
+})
+  .min(1)
+  .unknown(false);

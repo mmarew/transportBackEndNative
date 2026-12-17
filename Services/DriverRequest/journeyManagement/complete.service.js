@@ -397,6 +397,20 @@ const completeJourney = async (body) => {
       queueOrganizationUniqueId: null, // served by queue-close lane above
     });
 
+    // Receipt trigger (best-effort): creates an `awaiting_company` receipt row.
+    // Must never block or fail journey completion.
+    try {
+      const { recordCompletionReceiptTrigger } = require("../../Receipts");
+      await recordCompletionReceiptTrigger(
+        journeyData?.journeyUniqueId || body.journeyUniqueId,
+      );
+    } catch (receiptError) {
+      logger.error("Failed to trigger receipt after journey completion", {
+        journeyUniqueId: body.journeyUniqueId,
+        error: receiptError.message,
+      });
+    }
+
     return {
       message: "Journey completed successfully",
       status: journeyStatusMap.journeyCompleted,

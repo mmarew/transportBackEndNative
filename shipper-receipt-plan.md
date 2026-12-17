@@ -84,7 +84,7 @@ For batch shipments: one receipt per completed journey/order.
 ## When To Issue
 
 - **Start event:** after `journeyCompleted` commits. This starts the receipt flow, does not issue automatically.
-- **Issue event:** company (company admin, role 8) calls `POST /api/receipts/generate` for the completed journey. System admin (3/6) can also call it.
+- **Issue event:** company (company admin role 7, with active membership in the company) calls `POST /api/receipts/generate` for the completed journey. System admin (3/6) can also call it.
 - **Failure isolation:** receipt/fiscal failure must not block or roll back journey completion. Store status/error and retry.
 - **Sweep job:** a job scans completed journeys with no receipt row and marks them `awaiting_company`. It does not auto-issue.
 
@@ -333,7 +333,7 @@ Errors:
 - Add `PlatformTaxProfile`, `JobRecite`, `JobReciteEvent`.
 - Add tax profile read/write API and UI.
 - Add reader for company TIN/VAT from role documents.
-- Add feature flag `SHIPPER_RECEIPTS_ENABLED`.
+- Add feature flag `SHIPPER_RECEIPTS_ENABLED` (set to `false` to skip the completion trigger; enabled by default).
 
 ### Phase 2 - Company manual issue on completion
 - Completion hook creates `awaiting_company` receipt row.

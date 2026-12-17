@@ -1,0 +1,834 @@
+"use strict";
+
+const { v4: uuidv4 } = require("uuid");
+const { pool } = require("../../Middleware/Database.config");
+const { transactionStorage } = require("../../Utils/TransactionContext");
+const { executeInTransaction } = require("../../Utils/DatabaseTransaction");
+const { currentDate, formatDateTime } = require("../../Utils/CurrentDate");
+const { EAT_OFFSET_HOURS } = require("../../Utils/Timezone");
+const AppError = require("../../Utils/AppError");
+const logger = require("../../Utils/logger");
+const { usersRoles, journeyStatusMap } = require("../../Utils/ListOfSeedData");
+const { getPlatformTaxProfile } = require("./taxProfile.service");
+
+const db = () => transactionStorage.getStore() || pool;
+
+const TIN_DOCUMENT_TYPE_NAME = "Tax Registration (TIN) Certificate";
+
+function isAdmin(user) {
+  const roleId = Number(user?.roleId);
+  return (
+    roleId === Number(usersRoles.adminRoleId) ||
+    roleId === Number(usersRoles.supperAdminRoleId)
+  );
+}
+
+function isCompanyAdmin(user) {
+  return Number(user?.roleId) === Number(usersRoles.companyAdminRoleId);
+}
+
+function assertSystemAdmin(user) {
+  if (!isAdmin(user)) {
+    throw new AppError("Only system admin can do this action", AppError.FORBIDDEN);
+  }
+}
+
+/**
+ * System admin can access any company. Company admin can access only a company
+ * where the user holds an active membership. All other roles are denied.
+ */
+async function assertCompanyAccessForUser(user, companyUniqueId) {
+  if (!companyUniqueId) throw new AppError("Company not found", AppError.NOT_FOUND);
+  if (isAdmin(user)) return companyUniqueId;
+  if (!isCompanyAdmin(user)) {
+    throw new AppError("Access denied for this company", AppError.FORBIDDEN);
+  }
+  const [rows] = await db().query(
+    `SELECT companyUniqueId FROM CompanyMembership
+      WHERE userUniqueId = ? AND companyUniqueId = ?
+        AND membershipStatus = 'active' AND membershipDeletedAt IS NULL
+      LIMIT 1`,
+    [user?.userUniqueId, companyUniqueId],
+  );
+  if (!rows?.length) {
+    throw new AppError("Access denied for this company", AppError.FORBIDDEN);
+  }
+  return companyUniqueId;
+}
+
+async function resolveCompanyUniqueIdForUser(user, requestedCompanyUniqueId) {
+  if (requestedCompanyUniqueId) {
+    await assertCompanyAccessForUser(user, requestedCompanyUniqueId);
+    return requestedCompanyUniqueId;
+  }
+  if (isAdmin(user)) {
+    throw new AppError("companyUniqueId is required", AppError.BAD_REQUEST);
+  }
+  if (!isCompanyAdmin(user)) {
+    throw new AppError("Access denied for this company", AppError.FORBIDDEN);
+  }
+  const [rows] = await db().query(
+    `SELECT companyUniqueId FROM CompanyMembership
+      WHERE userUniqueId = ? AND membershipStatus = 'active' AND membershipDeletedAt IS NULL`,
+    [user?.userUniqueId],
+  );
+  const companyIds = rows.map((r) => r.companyUniqueId).filter(Boolean);
+  if (!companyIds.length) {
+    throw new AppError("No active company membership", AppError.FORBIDDEN);
+  }
+  if (companyIds.length > 1) {
+    throw new AppError(
+      "companyUniqueId is required because you belong to more than one company",
+      AppError.BAD_REQUEST,
+    );
+  }
+  return companyIds[0];
+}
+
+async function getCompany(companyUniqueId) {
+  const [rows] = await db().query(
+    `SELECT companyUniqueId, companyName, companyRegistrationNumber,
+            companyPhone, companyEmail, companyAddress
+       FROM TransportCompany
+      WHERE companyUniqueId = ? AND isDeleted = FALSE
+      LIMIT 1`,
+    [companyUniqueId],
+  );
+  return rows?.[0] || null;
+}
+
+async function getCompanyTinFromDocuments(companyUniqueId) {
+  const [rows] = await db().query(
+    `SELECT ad.attachedDocumentFileNumber AS tin
+       FROM AttachedDocuments ad
+       JOIN DocumentTypes dt ON dt.documentTypeId = ad.documentTypeId
+      WHERE ad.ownerType = 'company' AND ad.ownerUniqueId = ?
+        AND dt.documentTypeName = ?
+        AND dt.isDocumentTypeDeleted = FALSE
+        AND ad.attachedDocumentAcceptance = 'ACCEPTED'
+      ORDER BY ad.attachedDocumentAcceptedRejectedAt DESC, ad.attachedDocumentId DESC
+      LIMIT 1`,
+    [companyUniqueId, TIN_DOCUMENT_TYPE_NAME],
+  );
+  return rows?.[0]?.tin || null;
+}
+
+async function resolveJourneyForReceipt(journeyUniqueId) {
+  const [rows] = await db().query(
+    `SELECT
+        j.journeyUniqueId, j.journeyStatusId, j.journeyCompletedAt, j.journeyCreatedAt,
+        jd.journeyDecisionUniqueId, jd.shippingCostByDriver,
+        sr.shipperRequestUniqueId, sr.shippingCost, sr.targetCompanyUniqueId,
+        sr.originPlace, sr.destinationPlace,
+        sr.shippableItemName, sr.shippableItemQtyInQuintal,
+        srb.batchUniqueId, srb.targetCompanyUniqueId AS batchTargetCompanyUniqueId,
+        srb.originPlace AS batchOriginPlace, srb.destinationPlace AS batchDestinationPlace,
+        srb.shippableItemName AS batchItemName, srb.shippableItemQtyInQuintal AS batchItemQty,
+        dr.userUniqueId AS driverUserUniqueId, u.fullName AS driverName,
+        driver_cm.companyUniqueId AS driverCompanyUniqueId,
+        cbva.companyUniqueId AS assignmentCompanyUniqueId
+      FROM Journey j
+      JOIN JourneyDecisions jd ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
+      JOIN DriverRequest dr ON dr.driverRequestId = jd.driverRequestId
+      LEFT JOIN Users u ON u.userUniqueId = dr.userUniqueId
+      JOIN ShipperRequest sr ON sr.shipperRequestId = jd.shipperRequestId
+      LEFT JOIN ShipperRequestBatch srb ON srb.batchUniqueId = sr.shipperRequestBatchUniqueId
+      LEFT JOIN (
+        SELECT cm.userUniqueId, cm.companyUniqueId
+          FROM CompanyMembership cm
+          JOIN (
+            SELECT userUniqueId, MIN(membershipId) AS firstId
+              FROM CompanyMembership
+             WHERE membershipStatus = 'active' AND membershipDeletedAt IS NULL
+             GROUP BY userUniqueId
+          ) first_m ON first_m.userUniqueId = cm.userUniqueId AND first_m.firstId = cm.membershipId
+      ) driver_cm ON driver_cm.userUniqueId = dr.userUniqueId
+      LEFT JOIN CompanyBidVehicleAssignment cbva
+        ON cbva.journeyDecisionUniqueId = jd.journeyDecisionUniqueId
+       AND cbva.shipperRequestUniqueId = sr.shipperRequestUniqueId
+       AND cbva.driverUserUniqueId = dr.userUniqueId
+       AND cbva.assignmentDeletedAt IS NULL
+       AND cbva.assignmentStatus NOT IN
+         ('rejected_by_driver', 'cancelled_by_company',
+          'cancelled_by_shipper', 'cancelled_by_driver')
+      WHERE j.journeyUniqueId = ?
+      LIMIT 1`,
+    [journeyUniqueId],
+  );
+  return rows?.[0] || null;
+}
+
+function resolveCompanyUniqueId(journeyRow) {
+  return (
+    journeyRow?.targetCompanyUniqueId ||
+    journeyRow?.batchTargetCompanyUniqueId ||
+    journeyRow?.assignmentCompanyUniqueId ||
+    journeyRow?.driverCompanyUniqueId ||
+    null
+  );
+}
+
+function computeAmounts({ amount, vatRate, vatMode }) {
+  const amt = Number(amount);
+  const rate = Number(vatRate || 0);
+  if (!Number.isFinite(amt) || amt <= 0) {
+    throw new AppError("Receipt amount must be greater than 0", AppError.BAD_REQUEST);
+  }
+  if (![0, 15].includes(rate)) {
+    throw new AppError("VAT rate must be 0 or 15", AppError.BAD_REQUEST);
+  }
+  if (!["inclusive", "exclusive"].includes(vatMode)) {
+    throw new AppError("VAT mode must be inclusive or exclusive", AppError.BAD_REQUEST);
+  }
+  let netAmount;
+  let vatAmount;
+  let totalAmount;
+  if (rate === 0) {
+    netAmount = amt;
+    vatAmount = 0;
+    totalAmount = amt;
+  } else if (vatMode === "inclusive") {
+    totalAmount = amt;
+    netAmount = +(totalAmount / (1 + rate / 100)).toFixed(2);
+    vatAmount = +(totalAmount - netAmount).toFixed(2);
+  } else {
+    netAmount = amt;
+    vatAmount = +(netAmount * (rate / 100)).toFixed(2);
+    totalAmount = +(netAmount + vatAmount).toFixed(2);
+  }
+  return { netAmount, vatAmount, totalAmount };
+}
+
+function formatReceiptNumber(company, companyJobId) {
+  const reg = company?.companyRegistrationNumber
+    ? String(company.companyRegistrationNumber).replace(/[^A-Za-z0-9-]/g, "")
+    : null;
+  return reg ? `JR-${reg}-${companyJobId}` : `JR-${companyJobId}`;
+}
+
+async function nextCompanyJobId(companyUniqueId, conn) {
+  // Serialize per company without a sequence table.
+  await conn.query(
+    `SELECT companyUniqueId FROM TransportCompany WHERE companyUniqueId = ? FOR UPDATE`,
+    [companyUniqueId],
+  );
+  const [rows] = await conn.query(
+    `SELECT COALESCE(MAX(companyJobId), 0) + 1 AS nextId
+       FROM JobRecite WHERE companyUniqueId = ?`,
+    [companyUniqueId],
+  );
+  return Number(rows?.[0]?.nextId || 1);
+}
+
+function toMysqlDateTime(value) {
+  if (!value) return null;
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) {
+    return value;
+  }
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const eat = new Date(date.getTime() + EAT_OFFSET_HOURS * 60 * 60 * 1000);
+  return formatDateTime(eat);
+}
+
+function buildCustomerSnapshot(company, tinFromDocs, manualTin) {
+  const tin = tinFromDocs || manualTin || null;
+  return {
+    companyUniqueId: company.companyUniqueId,
+    companyName: company.companyName,
+    companyRegistrationNumber: company.companyRegistrationNumber,
+    companyPhone: company.companyPhone,
+    companyEmail: company.companyEmail,
+    companyAddress: company.companyAddress,
+    tin,
+    tinSource: tinFromDocs ? "COMPANY_DOCUMENT" : manualTin ? "MANUAL_INPUT" : null,
+  };
+}
+
+function buildIssuerSnapshot(tax) {
+  return {
+    issuerName: tax.issuerName || null,
+    issuerTin: tax.issuerTin || null,
+    issuerVatRegistrationNumber: tax.issuerVatRegistrationNumber || null,
+    issuerAddress: tax.issuerAddress || null,
+    issuerPhone: tax.issuerPhone || null,
+    vatRate: Number(tax.vatRate ?? 0),
+    vatMode: tax.vatMode || "exclusive",
+  };
+}
+
+function buildPlatformServiceSnapshot(journey, amount) {
+  const quantity = journey.shippableItemQtyInQuintal ?? journey.batchItemQty ?? null;
+  return {
+    jobType: "TRANSPORT_JOURNEY",
+    jobSource: "PLATFORM_JOURNEY",
+    journeyUniqueId: journey.journeyUniqueId,
+    journeyDecisionUniqueId: journey.journeyDecisionUniqueId,
+    shipperRequestUniqueId: journey.shipperRequestUniqueId,
+    batchUniqueId: journey.batchUniqueId,
+    originPlace: journey.originPlace || journey.batchOriginPlace || null,
+    destinationPlace: journey.destinationPlace || journey.batchDestinationPlace || null,
+    itemType: journey.shippableItemName || journey.batchItemName || null,
+    quantity: quantity === null ? null : Number(quantity),
+    unit: quantity === null ? null : "quintal",
+    driverUserUniqueId: journey.driverUserUniqueId,
+    driverName: journey.driverName,
+    agreedAmount: Number(amount),
+    amountSource: "shippingCostByDriver ?? shippingCost",
+  };
+}
+
+async function getReceiptByUniqueId(jobReciteUniqueId) {
+  const [rows] = await db().query(
+    `SELECT * FROM JobRecite WHERE jobReciteUniqueId = ? LIMIT 1`,
+    [jobReciteUniqueId],
+  );
+  return rows?.[0] || null;
+}
+
+async function getReceiptByJob(jobType, jobUniqueId) {
+  const [rows] = await db().query(
+    `SELECT * FROM JobRecite WHERE jobType = ? AND jobUniqueId = ? AND transactionType = 'JOB_COMPLETION' LIMIT 1`,
+    [jobType, jobUniqueId],
+  );
+  return rows?.[0] || null;
+}
+
+function toReceiptResponse(row) {
+  if (!row) return row;
+  let customerSnapshot = row.customerSnapshot;
+  let serviceSnapshot = row.serviceSnapshot;
+  let issuerSnapshot = row.issuerSnapshot;
+  try {
+    customerSnapshot =
+      typeof customerSnapshot === "string" ? JSON.parse(customerSnapshot) : customerSnapshot;
+  } catch {}
+  try {
+    serviceSnapshot =
+      typeof serviceSnapshot === "string" ? JSON.parse(serviceSnapshot) : serviceSnapshot;
+  } catch {}
+  try {
+    issuerSnapshot =
+      typeof issuerSnapshot === "string" ? JSON.parse(issuerSnapshot) : issuerSnapshot;
+  } catch {}
+  return { ...row, customerSnapshot, serviceSnapshot, issuerSnapshot };
+}
+
+async function buildPlatformIssueData({ journey, company, amount, tax, customerTin, tinFromDocs }) {
+  const amounts = computeAmounts({
+    amount,
+    vatRate: tax.vatRate ?? 0,
+    vatMode: tax.vatMode || "exclusive",
+  });
+  return {
+    amounts,
+    vatRate: Number(tax.vatRate ?? 0),
+    vatMode: tax.vatMode || "exclusive",
+    currency: tax.defaultCurrency || "ETB",
+    customerSnapshot: JSON.stringify(buildCustomerSnapshot(company, tinFromDocs, customerTin)),
+    serviceSnapshot: JSON.stringify(buildPlatformServiceSnapshot(journey, amount)),
+    issuerSnapshot: JSON.stringify(buildIssuerSnapshot(tax)),
+  };
+}
+
+async function generatePlatformReceipt(data, user, conn) {
+  const journey = await resolveJourneyForReceipt(data.journeyUniqueId);
+  if (!journey) throw new AppError("Journey not found", AppError.NOT_FOUND);
+  if (Number(journey.journeyStatusId) !== Number(journeyStatusMap.journeyCompleted)) {
+    throw new AppError(
+      "Receipt can be generated only for completed journeys",
+      AppError.BAD_REQUEST,
+    );
+  }
+
+  const existing = await getReceiptByJob("TRANSPORT_JOURNEY", journey.journeyUniqueId);
+  if (existing) {
+    await assertCompanyAccessForUser(user, existing.companyUniqueId);
+    if (existing.receiptStatus !== "awaiting_company") {
+      return { message: "Receipt already exists", data: toReceiptResponse(existing) };
+    }
+  }
+
+  const companyUniqueId = existing?.companyUniqueId || resolveCompanyUniqueId(journey);
+  if (!companyUniqueId) {
+    throw new AppError(
+      "Company could not be resolved for this journey",
+      AppError.BAD_REQUEST,
+    );
+  }
+  await assertCompanyAccessForUser(user, companyUniqueId);
+  const company = await getCompany(companyUniqueId);
+  if (!company) throw new AppError("Company not found", AppError.NOT_FOUND);
+
+  const amount = journey.shippingCostByDriver ?? journey.shippingCost;
+  if (amount === null || amount === undefined || Number(amount) <= 0) {
+    throw new AppError("Journey amount is missing or invalid", AppError.BAD_REQUEST);
+  }
+
+  const tax = await getPlatformTaxProfile();
+  const tinFromDocs = await getCompanyTinFromDocuments(companyUniqueId);
+  const issue = await buildPlatformIssueData({
+    journey,
+    company,
+    amount,
+    tax,
+    customerTin: data.customerTin,
+    tinFromDocs,
+  });
+  const now = currentDate();
+  const jobCompletedAt =
+    toMysqlDateTime(journey.journeyCompletedAt) ||
+    toMysqlDateTime(journey.journeyCreatedAt) ||
+    now;
+
+  if (existing) {
+    const [result] = await conn.query(
+      `UPDATE JobRecite
+          SET receiptNumber = ?,
+              receiptSource = 'MANUAL_GENERATE',
+              generatedByUserUniqueId = ?,
+              vatRate = ?, vatMode = ?, netAmount = ?, vatAmount = ?, totalAmount = ?, currency = ?,
+              customerSnapshot = ?, serviceSnapshot = ?, issuerSnapshot = ?,
+              fiscalIdempotencyKey = ?, fiscalStatus = 'not_configured',
+              jobCompletedAt = ?,
+              receiptStatus = 'pending_fiscal',
+              updatedAt = ?, updatedBy = ?
+        WHERE jobReciteUniqueId = ? AND receiptStatus = 'awaiting_company'`,
+      [
+        existing.receiptNumber || formatReceiptNumber(company, existing.companyJobId),
+        user?.userUniqueId || null,
+        issue.vatRate,
+        issue.vatMode,
+        issue.amounts.netAmount,
+        issue.amounts.vatAmount,
+        issue.amounts.totalAmount,
+        issue.currency,
+        issue.customerSnapshot,
+        issue.serviceSnapshot,
+        issue.issuerSnapshot,
+        `job:${journey.journeyUniqueId}:JOB_COMPLETION`,
+        jobCompletedAt,
+        now,
+        user?.userUniqueId || null,
+        existing.jobReciteUniqueId,
+      ],
+    );
+    const finalRow = await getReceiptByUniqueId(existing.jobReciteUniqueId);
+    if (result?.affectedRows === 0) {
+      return { message: "Receipt already exists", data: toReceiptResponse(finalRow) };
+    }
+    return { message: "Receipt generated", data: toReceiptResponse(finalRow) };
+  }
+
+  const companyJobId = await nextCompanyJobId(companyUniqueId, conn);
+  const receiptUniqueId = uuidv4();
+
+  const row = {
+    jobReciteUniqueId: receiptUniqueId,
+    receiptNumber: formatReceiptNumber(company, companyJobId),
+    companyUniqueId,
+    companyJobId,
+    jobType: "TRANSPORT_JOURNEY",
+    jobSource: "PLATFORM_JOURNEY",
+    jobUniqueId: journey.journeyUniqueId,
+    externalJobReference: null,
+    idempotencyKey: null,
+    transactionType: "JOB_COMPLETION",
+    receiptStatus: "pending_fiscal",
+    receiptSource: "MANUAL_GENERATE",
+    generatedByUserUniqueId: user?.userUniqueId || null,
+    vatRate: issue.vatRate,
+    vatMode: issue.vatMode,
+    netAmount: issue.amounts.netAmount,
+    vatAmount: issue.amounts.vatAmount,
+    totalAmount: issue.amounts.totalAmount,
+    currency: issue.currency,
+    paymentStatus: "unpaid",
+    customerSnapshot: issue.customerSnapshot,
+    serviceSnapshot: issue.serviceSnapshot,
+    issuerSnapshot: issue.issuerSnapshot,
+    fiscalProvider: null,
+    fiscalEnvironment: null,
+    fiscalIdempotencyKey: `job:${journey.journeyUniqueId}:JOB_COMPLETION`,
+    fiscalRequestPayload: null,
+    fiscalResponsePayload: null,
+    fiscalReceiptId: null,
+    fiscalReceiptNumber: null,
+    fiscalVerificationCode: null,
+    fiscalQrData: null,
+    fiscalStatus: "not_configured",
+    fiscalSubmittedAt: null,
+    fiscalAcknowledgedAt: null,
+    fiscalLastErrorCode: null,
+    fiscalLastErrorMessage: null,
+    fiscalRetryCount: 0,
+    jobCompletedAt,
+    issuedAt: null,
+    issuedByUserUniqueId: null,
+    createdAt: now,
+    createdBy: user?.userUniqueId || null,
+  };
+
+  try {
+    await conn.query(`INSERT INTO JobRecite SET ?`, [row]);
+  } catch (error) {
+    if (error?.code === "ER_DUP_ENTRY") {
+      const existingAfter = await getReceiptByJob(
+        "TRANSPORT_JOURNEY",
+        journey.journeyUniqueId,
+      );
+      if (existingAfter) {
+        await assertCompanyAccessForUser(user, existingAfter.companyUniqueId);
+        return {
+          message: "Receipt already exists",
+          data: toReceiptResponse(existingAfter),
+        };
+      }
+    }
+    throw error;
+  }
+
+  const saved = await getReceiptByUniqueId(receiptUniqueId);
+  return { message: "Receipt generated", data: toReceiptResponse(saved) };
+}
+
+async function generateOffPlatformReceipt(data, user, conn) {
+  const companyUniqueId = await resolveCompanyUniqueIdForUser(user, data.companyUniqueId);
+  const company = await getCompany(companyUniqueId);
+  if (!company) throw new AppError("Company not found", AppError.NOT_FOUND);
+
+  const idempotencyKey = data.idempotencyKey || null;
+  if (idempotencyKey) {
+    const [existingRows] = await db().query(
+      `SELECT * FROM JobRecite WHERE companyUniqueId = ? AND idempotencyKey = ? LIMIT 1`,
+      [companyUniqueId, idempotencyKey],
+    );
+    if (existingRows?.[0]) {
+      return { message: "Receipt already exists", data: toReceiptResponse(existingRows[0]) };
+    }
+  }
+
+  const tax = await getPlatformTaxProfile();
+  const amounts = computeAmounts({
+    amount: data.amount,
+    vatRate: tax.vatRate ?? 0,
+    vatMode: tax.vatMode || "exclusive",
+  });
+  const tinFromDocs = await getCompanyTinFromDocuments(companyUniqueId);
+  const companyJobId = await nextCompanyJobId(companyUniqueId, conn);
+  const receiptUniqueId = uuidv4();
+  const jobUniqueId = uuidv4();
+  const now = currentDate();
+  const jobCompletedAt = toMysqlDateTime(data.jobCompletedAt);
+  if (!jobCompletedAt) {
+    throw new AppError("Invalid jobCompletedAt", AppError.BAD_REQUEST);
+  }
+
+  const row = {
+    jobReciteUniqueId: receiptUniqueId,
+    receiptNumber: formatReceiptNumber(company, companyJobId),
+    companyUniqueId,
+    companyJobId,
+    jobType: "TRANSPORT_JOURNEY",
+    jobSource: "OFF_PLATFORM",
+    jobUniqueId,
+    externalJobReference: data.externalJobReference || null,
+    idempotencyKey,
+    transactionType: "JOB_COMPLETION",
+    receiptStatus: "pending_fiscal",
+    receiptSource: "MANUAL_OFF_PLATFORM",
+    generatedByUserUniqueId: user?.userUniqueId || null,
+    vatRate: Number(tax.vatRate ?? 0),
+    vatMode: tax.vatMode || "exclusive",
+    netAmount: amounts.netAmount,
+    vatAmount: amounts.vatAmount,
+    totalAmount: amounts.totalAmount,
+    currency: tax.defaultCurrency || "ETB",
+    paymentStatus: "unpaid",
+    customerSnapshot: JSON.stringify(
+      buildCustomerSnapshot(company, tinFromDocs, data.customerTin),
+    ),
+    serviceSnapshot: JSON.stringify({
+      jobType: "TRANSPORT_JOURNEY",
+      jobSource: "OFF_PLATFORM",
+      serviceDescription: data.serviceDescription,
+      originPlace: data.originPlace || null,
+      destinationPlace: data.destinationPlace || null,
+      amount: Number(data.amount),
+      driverName: data.driverName || null,
+      vehiclePlate: data.vehiclePlate || null,
+      externalJobReference: data.externalJobReference || null,
+    }),
+    issuerSnapshot: JSON.stringify(buildIssuerSnapshot(tax)),
+    fiscalProvider: null,
+    fiscalEnvironment: null,
+    fiscalIdempotencyKey: idempotencyKey
+      ? `offplatform:${companyUniqueId}:${idempotencyKey}`
+      : `offplatform:${receiptUniqueId}`,
+    fiscalRequestPayload: null,
+    fiscalResponsePayload: null,
+    fiscalReceiptId: null,
+    fiscalReceiptNumber: null,
+    fiscalVerificationCode: null,
+    fiscalQrData: null,
+    fiscalStatus: "not_configured",
+    fiscalSubmittedAt: null,
+    fiscalAcknowledgedAt: null,
+    fiscalLastErrorCode: null,
+    fiscalLastErrorMessage: null,
+    fiscalRetryCount: 0,
+    jobCompletedAt,
+    issuedAt: null,
+    issuedByUserUniqueId: null,
+    createdAt: now,
+    createdBy: user?.userUniqueId || null,
+  };
+
+  try {
+    await conn.query(`INSERT INTO JobRecite SET ?`, [row]);
+  } catch (error) {
+    if (error?.code === "ER_DUP_ENTRY" && idempotencyKey) {
+      const [existingRows] = await db().query(
+        `SELECT * FROM JobRecite WHERE companyUniqueId = ? AND idempotencyKey = ? LIMIT 1`,
+        [companyUniqueId, idempotencyKey],
+      );
+      if (existingRows?.[0]) {
+        return { message: "Receipt already exists", data: toReceiptResponse(existingRows[0]) };
+      }
+    }
+    throw error;
+  }
+
+  const saved = await getReceiptByUniqueId(receiptUniqueId);
+  return { message: "Receipt generated", data: toReceiptResponse(saved) };
+}
+
+async function generateReceipt(data, user) {
+  const jobSource = data.jobSource || "PLATFORM_JOURNEY";
+  const conn = db();
+
+  if (jobSource === "PLATFORM_JOURNEY") {
+    return await generatePlatformReceipt(data, user, conn);
+  }
+  return await generateOffPlatformReceipt(data, user, conn);
+}
+
+/**
+ * Best-effort trigger after journey completion commits. Creates one
+ * `awaiting_company` receipt row when the company can be resolved. It never
+ * throws to the caller and never issues the receipt.
+ */
+async function recordCompletionReceiptTrigger(journeyUniqueId) {
+  if (String(process.env.SHIPPER_RECEIPTS_ENABLED || "").toLowerCase() === "false") {
+    return null;
+  }
+  try {
+    const journey = await resolveJourneyForReceipt(journeyUniqueId);
+    if (!journey) {
+      logger.warn("Receipt trigger skipped: journey not found", { journeyUniqueId });
+      return null;
+    }
+    if (Number(journey.journeyStatusId) !== Number(journeyStatusMap.journeyCompleted)) {
+      return null;
+    }
+
+    return await executeInTransaction(async (conn) => {
+      const existing = await getReceiptByJob("TRANSPORT_JOURNEY", journey.journeyUniqueId);
+      if (existing) return existing;
+
+      const companyUniqueId = resolveCompanyUniqueId(journey);
+      if (!companyUniqueId) {
+        logger.warn("Receipt trigger skipped: company could not be resolved", {
+          journeyUniqueId,
+        });
+        return null;
+      }
+      const company = await getCompany(companyUniqueId);
+      if (!company) {
+        logger.warn("Receipt trigger skipped: company not found", {
+          journeyUniqueId,
+          companyUniqueId,
+        });
+        return null;
+      }
+
+      const amount = journey.shippingCostByDriver ?? journey.shippingCost;
+      if (amount === null || amount === undefined || Number(amount) <= 0) {
+        logger.warn("Receipt trigger skipped: journey amount is missing or invalid", {
+          journeyUniqueId,
+        });
+        return null;
+      }
+
+      const tax = await getPlatformTaxProfile();
+      const tinFromDocs = await getCompanyTinFromDocuments(companyUniqueId);
+      const issue = await buildPlatformIssueData({
+        journey,
+        company,
+        amount,
+        tax,
+        customerTin: null,
+        tinFromDocs,
+      });
+      const companyJobId = await nextCompanyJobId(companyUniqueId, conn);
+      const receiptUniqueId = uuidv4();
+      const now = currentDate();
+      const jobCompletedAt =
+        toMysqlDateTime(journey.journeyCompletedAt) ||
+        toMysqlDateTime(journey.journeyCreatedAt) ||
+        now;
+
+      const row = {
+        jobReciteUniqueId: receiptUniqueId,
+        receiptNumber: formatReceiptNumber(company, companyJobId),
+        companyUniqueId,
+        companyJobId,
+        jobType: "TRANSPORT_JOURNEY",
+        jobSource: "PLATFORM_JOURNEY",
+        jobUniqueId: journey.journeyUniqueId,
+        externalJobReference: null,
+        idempotencyKey: null,
+        transactionType: "JOB_COMPLETION",
+        receiptStatus: "awaiting_company",
+        receiptSource: "AUTO_COMPLETION",
+        generatedByUserUniqueId: null,
+        vatRate: issue.vatRate,
+        vatMode: issue.vatMode,
+        netAmount: issue.amounts.netAmount,
+        vatAmount: issue.amounts.vatAmount,
+        totalAmount: issue.amounts.totalAmount,
+        currency: issue.currency,
+        paymentStatus: "unpaid",
+        customerSnapshot: issue.customerSnapshot,
+        serviceSnapshot: issue.serviceSnapshot,
+        issuerSnapshot: issue.issuerSnapshot,
+        fiscalProvider: null,
+        fiscalEnvironment: null,
+        fiscalIdempotencyKey: `job:${journey.journeyUniqueId}:JOB_COMPLETION`,
+        fiscalRequestPayload: null,
+        fiscalResponsePayload: null,
+        fiscalReceiptId: null,
+        fiscalReceiptNumber: null,
+        fiscalVerificationCode: null,
+        fiscalQrData: null,
+        fiscalStatus: "not_submitted",
+        fiscalSubmittedAt: null,
+        fiscalAcknowledgedAt: null,
+        fiscalLastErrorCode: null,
+        fiscalLastErrorMessage: null,
+        fiscalRetryCount: 0,
+        jobCompletedAt,
+        issuedAt: null,
+        issuedByUserUniqueId: null,
+        createdAt: now,
+        createdBy: null,
+      };
+
+      try {
+        await conn.query(`INSERT INTO JobRecite SET ?`, [row]);
+      } catch (error) {
+        if (error?.code === "ER_DUP_ENTRY") {
+          return await getReceiptByJob("TRANSPORT_JOURNEY", journey.journeyUniqueId);
+        }
+        throw error;
+      }
+      return await getReceiptByUniqueId(receiptUniqueId);
+    });
+  } catch (error) {
+    logger.error("Receipt trigger failed after journey completion", {
+      journeyUniqueId,
+      error: error.message,
+    });
+    return null;
+  }
+}
+
+async function listReceipts(filters, user) {
+  if (!isAdmin(user) && !isCompanyAdmin(user)) {
+    throw new AppError("Access denied", AppError.FORBIDDEN);
+  }
+  const page = Math.max(1, Number(filters.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(filters.limit) || 20));
+  const offset = (page - 1) * limit;
+  const where = [];
+  const params = [];
+
+  if (!isAdmin(user)) {
+    const [memberships] = await db().query(
+      `SELECT companyUniqueId FROM CompanyMembership
+        WHERE userUniqueId = ? AND membershipStatus = 'active' AND membershipDeletedAt IS NULL`,
+      [user?.userUniqueId],
+    );
+    const companyIds = memberships.map((m) => m.companyUniqueId).filter(Boolean);
+    if (!companyIds.length) {
+      return { message: "success", data: [], pagination: { page, limit, total: 0 } };
+    }
+    where.push(`companyUniqueId IN (${companyIds.map(() => "?").join(",")})`);
+    params.push(...companyIds);
+  } else if (filters.companyUniqueId) {
+    where.push("companyUniqueId = ?");
+    params.push(filters.companyUniqueId);
+  }
+
+  if (filters.receiptStatus) {
+    where.push("receiptStatus = ?");
+    params.push(filters.receiptStatus);
+  }
+  if (filters.jobSource) {
+    where.push("jobSource = ?");
+    params.push(filters.jobSource);
+  }
+  if (filters.journeyUniqueId) {
+    where.push("jobUniqueId = ? AND jobType = 'TRANSPORT_JOURNEY'");
+    params.push(filters.journeyUniqueId);
+  }
+
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const [countRows] = await db().query(
+    `SELECT COUNT(*) AS total FROM JobRecite ${whereSql}`,
+    params,
+  );
+  const [rows] = await db().query(
+    `SELECT * FROM JobRecite ${whereSql} ORDER BY createdAt DESC LIMIT ? OFFSET ?`,
+    [...params, limit, offset],
+  );
+  return {
+    message: "success",
+    data: rows.map(toReceiptResponse),
+    pagination: { page, limit, total: Number(countRows?.[0]?.total || 0) },
+  };
+}
+
+async function getReceipt(jobReciteUniqueId, user) {
+  const row = await getReceiptByUniqueId(jobReciteUniqueId);
+  if (!row) throw new AppError("Receipt not found", AppError.NOT_FOUND);
+  await assertCompanyAccessForUser(user, row.companyUniqueId);
+  return { message: "success", data: toReceiptResponse(row) };
+}
+
+async function voidReceipt(jobReciteUniqueId, reason, user) {
+  assertSystemAdmin(user);
+  const row = await getReceiptByUniqueId(jobReciteUniqueId);
+  if (!row) throw new AppError("Receipt not found", AppError.NOT_FOUND);
+  if (row.receiptStatus === "voided") {
+    return { message: "Receipt already voided", data: toReceiptResponse(row) };
+  }
+  const now = currentDate();
+  await db().query(
+    `UPDATE JobRecite
+        SET receiptStatus = 'voided', voidedAt = ?, voidedByUserUniqueId = ?,
+            voidReason = ?, updatedAt = ?, updatedBy = ?
+      WHERE jobReciteUniqueId = ?`,
+    [now, user?.userUniqueId || null, reason, now, user?.userUniqueId || null, jobReciteUniqueId],
+  );
+  const updated = await getReceiptByUniqueId(jobReciteUniqueId);
+  return { message: "Receipt voided", data: toReceiptResponse(updated) };
+}
+
+module.exports = {
+  generateReceipt,
+  listReceipts,
+  getReceipt,
+  voidReceipt,
+  recordCompletionReceiptTrigger,
+};
