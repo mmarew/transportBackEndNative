@@ -1,0 +1,332 @@
+# Shipper Receipt Issuance Plan
+
+## Status
+- Plan only. No code changed.
+- Date: 2026-12-17 (updated with product/finance and receipt-party answers)
+- Scope: product/technical plan for issuing receipts for completed journeys.
+
+## Problem
+The platform needs to issue a receipt for each successful completed journey. The team also needed to decide transaction trigger, TIN capture, receipt party, amount source, VAT, fiscal integration, and who issues the receipt.
+
+## Confirmed Product/Finance Decisions
+1. **Receipt party:** always the **transport company**. Every driver must belong to a company. If a driver completes a job without a direct company link, the driver's company takes the money and issues the receipt.
+2. **Issuing flow:** **manual receipt issue by the company is the better option.** Real flow today: driver does the job and informs the company → the company issues the receipt → the company takes the money.
+3. **Receipt trigger:** receipt is required at **delivery completion** (successful journey completion), not at money received. Completion starts the flow; issuing happens when the company generates the receipt.
+4. **TIN:** TIN is **optional**. Issue receipts without TIN. Capture it when it exists.
+5. **Amount:** `JourneyDecisions.shippingCostByDriver` (agreed cost proposed by driver). If it is null, use `ShipperRequest.shippingCost`. This matches the existing code in `complete.service.js`: `paymentAmount = shippingCostByDriver ?? shippingCost`.
+6. **VAT:** include VAT fields now. VAT rate is `0%` or `15%`; support VAT-inclusive and VAT-exclusive pricing. **VAT rate and mode come from the platform tax profile, not from the request body.**
+7. **Fiscal integration:** integrate with an **Ethiopian e-receipt / e-invoicing / fiscal system**. Internal PDF/HTML alone is not the final MVP target.
+8. **Existing completed journeys backfill:** **No backfill.** Go-forward only.
+9. **Subscription journeys:** also produce a receipt (one per completed journey), same amount rule.
+
+## Current System Reality (from codebase)
+
+### 1. "Receipt" already means POD photo evidence
+The codebase already uses "receipt" for proof-of-delivery photos:
+- `POST /api/deliveryConfirmations/receipt` submits receipt photos (`Routes/DeliveryConfirmation.routes.js`).
+- `submitReceiptPhotos` / `createReceiptConfirmation` create a `DeliveryConfirmation` with `source='RECEIPT_AUTO'` and status `CONFIRMED` (`Services/DeliveryConfirmation/create-receipt.service.js`).
+- Journey completion auto-confirms POD only when `isPodRequired=false` (`Services/DriverRequest/journeyManagement/complete.service.js`).
+
+**Plan decision:** use a distinct name for fiscal receipts, e.g. **Company Journey Receipt** / **Fiscal Receipt**. Do not overload "POD receipt photo".
+
+### 2. Journey completion is the delivery-success event
+- Driver completes a journey via `completeJourney` (`Services/DriverRequest/journeyManagement/complete.service.js`).
+- Completion sets journey status to `journeyCompleted` (9), records completion GPS/time, closes the queue slot when applicable, and notifies the company (`notifyCompanyOnDriverAction`).
+- A second completion is rejected. There is no row lock on the journey row.
+
+### 3. Company resolution for the driver
+- `CompanyMembership` links a user (role `driver`) to a `TransportCompany`. A driver can be in one company at a time (unique `companyUniqueId, userUniqueId`, status `active`).
+- Company-assignment journeys also link `ShipperRequest.targetCompanyUniqueId` / `ShipperRequestBatch.targetCompanyUniqueId` and `CompanyBidVehicleAssignment`.
+- **Receipt party resolution order:**
+  1. `ShipperRequest.targetCompanyUniqueId` or `ShipperRequestBatch.targetCompanyUniqueId` (company-target / batch company)
+  2. `CompanyBidVehicleAssignment` company for this journey decision
+  3. Driver's active `CompanyMembership` company
+  4. If none found: receipt cannot be created; store `fiscal_failed` / status `awaiting_company`, do not block completion. Admin can fix the company link and generate again.
+- Queue org (`ShipperRequestBatch.queueOrganizationUniqueId`) is not the receipt party.
+
+### 4. Money fields exist, but "shipper paid" is not a first-class event
+- `ShipperRequest` / `ShipperRequestBatch` carry `shippingCost`.
+- `JourneyDecisions` carry `shippingCostByDriver` (company decision inserts `shippingCostByDriver = prRow.shippingCost || 0`).
+- `UserDeposit` / `UserBalance` / `Commission` track platform balance/commission flows, not a shipper payment for one journey.
+- `JourneyPayments` table exists in the schema but is not used in the completion flow. It can be reused later for payment status.
+
+### 5. TIN is not captured as profile data
+- `Users` has no TIN/tax fields.
+- `TransportCompany` has `companyRegistrationNumber` (license), phone, email, address — no TIN and no `companyCode`.
+- Document type `Tax Registration (TIN) Certificate` exists in seed data (`Utils/ListOfSeedData.js`), but upload evidence is not structured data.
+
+## Recommendation (short)
+
+1. **Receipt unit:** one fiscal receipt per completed journey (`Journey.journeyUniqueId`), not per batch, not per top-up.
+2. **Flow:** driver completes → company is notified → **company manually generates/issues the receipt** → company collects money.
+3. **Receipt party:** always the company, resolved by the order above and stored as an immutable snapshot.
+4. **Amount:** `shippingCostByDriver ?? shippingCost`; snapshot it at issue time.
+5. **TIN:** optional. Read from company billing profile; allow admin entry on generate.
+6. **VAT:** `0%` or `15%`, inclusive or exclusive, set by platform tax profile (not request body).
+7. **Fiscal integration:** design around an Ethiopian fiscal provider (idempotent, retry-safe, store fiscal IDs/QR/verification).
+8. **No backfill.**
+
+## What Counts as "Every Transaction"?
+
+| Transaction type | Issue receipt? | Why |
+|---|---|---|
+| Successful journey completion | Yes (primary) | Confirmed trigger; has journey, route, cost, company. |
+| ShipperRequest created/accepted | No | Not fulfilled. |
+| Journey cancelled/rejected/no-answer | No | No successful delivery. |
+| Driver/company deposit/top-up | No | Account funding. |
+| Commission deduction | No | Internal accounting. |
+| Subscription purchase | Separate receipt type (future) | Not a journey delivery receipt. |
+
+For batch shipments: one receipt per completed journey/order.
+
+## When To Issue
+
+- **Start event:** after `journeyCompleted` commits. This starts the receipt flow, does not issue automatically.
+- **Issue event:** company (company admin, role 8) calls `POST /api/receipts/generate` for the completed journey. System admin (3/6) can also call it.
+- **Failure isolation:** receipt/fiscal failure must not block or roll back journey completion. Store status/error and retry.
+- **Sweep job:** a job scans completed journeys with no receipt row and marks them `awaiting_company`. It does not auto-issue.
+
+### Required data at issuance
+- completed journey + journey decision exist
+- company customer resolved and snapshotted
+- amount = `shippingCostByDriver ?? shippingCost`
+- VAT mode/rate from platform tax profile
+- TIN optional
+- fiscal response stored, or pending retry state
+
+### Payment note
+Payment is not the trigger. Store payment status separately as an ENUM (`unpaid`, `paid`, `settled_external`) for reporting only.
+
+## TIN / Billing Registration
+
+- TIN is optional; never block issuance on missing TIN.
+- Add optional structured fields to `TransportCompany` billing profile (new table `CompanyBillingProfile`): `billingName`, `taxpayerType`, `tin` (normalized, unique when present), `isVatRegistered`, `vatRegistrationNumber`, `billingPhone`, `billingEmail`, `billingAddress`, `sourceDocumentUniqueId`, audit fields.
+- Reuse the company document flow (`Tax Registration (TIN) Certificate`) as evidence; store the actual value in the billing profile.
+- Company admin or system admin can add TIN during `POST /api/receipts/generate` (audited).
+- Reject conflicting overwrite of an existing TIN unless privileged audited override.
+- Issued receipts keep immutable snapshots.
+
+## Proposed Data Model (plan)
+
+Schema file: `Database/schema/24_receipts.js` (after `17_company_core.js`; FK parents exist).
+
+### 1. `CompanyBillingProfile`
+- `companyBillingProfileUniqueId` UUID PK
+- `companyUniqueId` (TransportCompany.companyUniqueId), unique
+- `billingName`, `billingAddress`, `phoneNumber`, `email`
+- `tin` (nullable, normalized), `isVatRegistered`, `vatRegistrationNumber`
+- `createdAt/updatedAt/createdBy/updatedBy`
+
+### 2. `PlatformTaxProfile` (single active row)
+- `vatRate` (0.00 or 15.00), `vatMode` (`inclusive`|`exclusive`), `defaultCurrency`
+- `issuerName`, `issuerTin`, `issuerVatRegistrationNumber`, `issuerAddress`, `issuerPhone`
+- `updatedAt/updatedBy`
+
+### 3. `JobRecite`
+Immutable fiscal receipt record. Named `JobRecite` so goods sales can reuse it later.
+
+Rules:
+- `jobUniqueId` = `journeyUniqueId` for transport.
+- `companyJobId` is per company, not MySQL auto-increment. Generate in one transaction: lock the company row (`TransportCompany ... FOR UPDATE`), then `MAX(companyJobId)+1` for that company. Keep `UNIQUE(companyUniqueId, companyJobId)`.
+- `receiptNumber` format: `JR-{companyRegistrationNumber}-{companyJobId}` (no `companyCode` exists; use `companyRegistrationNumber`, fall back to `companyJobId` only if null).
+- No soft delete columns. Void only.
+- No backfill.
+
+```sql
+CREATE TABLE IF NOT EXISTS JobRecite (
+    jobReciteId BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    jobReciteUniqueId VARCHAR(36) NOT NULL,
+    receiptNumber VARCHAR(60) NULL,
+
+    companyUniqueId VARCHAR(36) NOT NULL,          -- receipt party (company)
+    companyJobId INT UNSIGNED NOT NULL,             -- per-company sequence
+
+    jobType ENUM('TRANSPORT_JOURNEY', 'GOODS_SALE', 'OTHER') NOT NULL,
+    jobUniqueId VARCHAR(36) NOT NULL,
+    transactionType ENUM('JOB_COMPLETION') NOT NULL DEFAULT 'JOB_COMPLETION',
+    receiptStatus ENUM('awaiting_company', 'draft', 'pending_fiscal', 'issued', 'fiscal_failed', 'voided')
+        NOT NULL DEFAULT 'awaiting_company',
+    receiptSource ENUM('MANUAL_GENERATE', 'AUTO_COMPLETION') NOT NULL DEFAULT 'MANUAL_GENERATE',
+    generatedByUserUniqueId VARCHAR(36) NULL,
+
+    vatRate DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+    vatMode ENUM('inclusive', 'exclusive') NOT NULL DEFAULT 'exclusive',
+    netAmount DECIMAL(10,2) NOT NULL,
+    vatAmount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    totalAmount DECIMAL(10,2) NOT NULL,
+    currency CHAR(3) NOT NULL DEFAULT 'ETB',
+    paymentStatus ENUM('unpaid', 'paid', 'settled_external') NOT NULL DEFAULT 'unpaid',
+
+    customerSnapshot JSON NOT NULL,
+    serviceSnapshot JSON NOT NULL,
+    issuerSnapshot JSON NULL,
+
+    fiscalProvider VARCHAR(50) NULL,
+    fiscalEnvironment ENUM('sandbox', 'production') NULL,
+    fiscalIdempotencyKey VARCHAR(128) NULL,
+    fiscalRequestPayload JSON NULL,
+    fiscalResponsePayload JSON NULL,
+    fiscalReceiptId VARCHAR(100) NULL,
+    fiscalReceiptNumber VARCHAR(100) NULL,
+    fiscalVerificationCode VARCHAR(255) NULL,
+    fiscalQrData TEXT NULL,
+    fiscalStatus VARCHAR(30) NULL,
+    fiscalSubmittedAt DATETIME NULL,
+    fiscalAcknowledgedAt DATETIME NULL,
+    fiscalLastErrorCode VARCHAR(100) NULL,
+    fiscalLastErrorMessage TEXT NULL,
+    fiscalRetryCount INT UNSIGNED NOT NULL DEFAULT 0,
+
+    jobCompletedAt DATETIME NOT NULL,
+    issuedAt DATETIME NULL,
+    issuedByUserUniqueId VARCHAR(36) NULL,
+    voidedAt DATETIME NULL,
+    voidedByUserUniqueId VARCHAR(36) NULL,
+    voidReason VARCHAR(255) NULL,
+    notes TEXT NULL,
+
+    createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    createdBy VARCHAR(36) NULL,
+    updatedAt DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    updatedBy VARCHAR(36) NULL,
+
+    UNIQUE KEY uk_job_recite_unique_id (jobReciteUniqueId),
+    UNIQUE KEY uk_job_recite_company_job (companyUniqueId, companyJobId),
+    UNIQUE KEY uk_job_recite_job_tx (jobType, jobUniqueId, transactionType),
+    UNIQUE KEY uk_job_recite_number (receiptNumber),
+    UNIQUE KEY uk_job_recite_fiscal_idempotency (fiscalIdempotencyKey),
+    KEY idx_job_recite_status (receiptStatus),
+    KEY idx_job_recite_completed_at (jobCompletedAt),
+    KEY idx_job_recite_fiscal_receipt_id (fiscalReceiptId),
+    CONSTRAINT fk_job_recite_company
+        FOREIGN KEY (companyUniqueId) REFERENCES TransportCompany(companyUniqueId)
+);
+```
+
+### 4. `JobReciteEvent` (optional audit)
+- `created`, `fiscal_submitted`, `issued`, `fiscal_failed`, `retried`, `voided`, `downloaded`.
+
+## Issuance Flow
+
+### A. Completion side (records the trigger)
+1. `completeJourney` commits successfully.
+2. After commit, a best-effort hook resolves the receipt party company and inserts a `JobRecite` row with `receiptStatus='awaiting_company'`, `receiptSource='AUTO_COMPLETION'`, amount snapshot, and VAT from `PlatformTaxProfile`.
+3. If company cannot be resolved, insert the row with `companyUniqueId` from the driver's active membership; if still none, log an alert and let the sweep job handle it. Never fail completion.
+4. The company is notified that the journey is completed and a receipt is ready to issue.
+
+### B. Manual generate (primary path)
+`POST /api/receipts/generate` — company admin (own company) or system admin.
+1. Load completed journey, decision, shipper request/batch, driver's company.
+2. Require journey completed and company matches the resolved party.
+3. Amount = `shippingCostByDriver ?? shippingCost`. Reject missing or negative amount.
+4. VAT = `PlatformTaxProfile` (rate + mode). Compute net/VAT/total.
+5. Customer snapshot = company + billing profile; issuer snapshot = tax profile.
+6. Call fiscal provider with idempotency key (journey + transaction type).
+7. Store fiscal IDs/QR/verification, set `issued`, store PDF/HTML copy. Return existing receipt if already issued (no duplicate).
+8. On failure: `pending_fiscal` / `fiscal_failed`, store error, allow retry.
+
+No `vatRate`, `vatMode`, or billing name in the request body as authority. Optional `customerTin` accepted only when the profile has no TIN, validated and audited.
+
+### Receipt format / template
+Use `reciteformats.html` as the visual reference for the VAT Cash Sales Invoice layout.
+- Supplier (From): `PlatformTaxProfile` issuer snapshot.
+- Customer (To): company snapshot; TIN optional.
+- Line item: journey service (route, cargo, quantity, vehicle) and amount.
+- Totals: net, VAT rate 0% or 15%, VAT amount, total.
+- Payment mode/status: informational.
+- Reference: `receiptNumber`, `issuedAt`, journey/request IDs, fiscal number/QR.
+
+### C. Existing completed journeys
+- No backfill. Feature applies to journeys completed after launch.
+
+## API / UX Plan (no implementation now)
+
+### Receipts (single prefix `/api/receipts`)
+- `POST /api/receipts/generate` — company admin (own company) or system admin; idempotent; optional `customerTin`.
+- `GET /api/receipts` — scoped list (company admin: own company; system admin: all).
+- `GET /api/receipts/:jobReciteUniqueId` — detail.
+- `GET /api/receipts/:jobReciteUniqueId/download` — PDF/HTML copy.
+- `POST /api/receipts/:jobReciteUniqueId/void` — audited void with reason (admin only).
+
+### Billing profile / tax profile
+- `GET/PUT /api/company/billing-profile` (company admin, own company, audited).
+- `GET/PUT /api/admin/tax-profile` (system admin).
+
+Request body for generate:
+```json
+{
+  "journeyUniqueId": "uuid",
+  "customerTin": "optional when profile has no TIN"
+}
+```
+
+Errors:
+- `400` journey not completed / invalid or conflicting TIN / missing amount
+- `403` not authorized for this company/journey
+- `404` journey not found
+- `409` concurrent duplicate prevented by unique key
+- `502/503` fiscal system unavailable → stored pending for retry
+
+### UI
+- Company admin: Billing Details; "Issue Receipt" button on completed journeys; receipt list with status (`Awaiting company`, `Pending fiscal`, `Issued`, `Fiscal failed`, `Voided`), number, fiscal ref/QR, download.
+- Admin finance: receipt list, filter, retry failed, void, tax profile settings.
+
+## Edge Cases / Rules
+- **Idempotency:** one receipt per journey; retries never duplicate.
+- **Receipt party:** always company, resolved by fixed order, snapshotted at issue.
+- **Amount:** `shippingCostByDriver ?? shippingCost`; treat `0` and null as missing and reject.
+- **TIN optional:** never blocks issuance.
+- **VAT:** from `PlatformTaxProfile` only.
+- **Fiscal failure:** does not affect completion; retry safe.
+- **Cancelled journeys:** no receipt.
+- **Disputed later:** void + reissue, never edit issued receipt.
+- **Subscription journeys:** still issue.
+- **Queue journeys:** receipt party is the company resolved for the driver, not the queue org.
+- **No company resolved:** status `awaiting_company`; admin fixes company link, then generate.
+
+## Security / Audit / Compliance
+- Receipt and billing profile are sensitive financial/PII data.
+- Company admin only for own company; shipper read-only for own journey receipts is optional.
+- Authorized download endpoint only; no public static paths.
+- Audit log for profile change, generate, void, retry.
+- Issued receipts immutable.
+
+## Rollout Phases
+
+### Phase 0 - Product decisions
+- Done: receipt party = company; manual company issue; amount rule; VAT from platform tax profile; no backfill.
+- Remaining: confirm Ethiopia legal fields (TIN, VAT, QR, fiscal device/e-invoice), numbering format, retention policy.
+- **Pick and validate a named Ethiopian fiscal provider (API, sandbox, credentials).** This is the largest open unknown before Phase 1.
+
+### Phase 1 - Data foundation
+- Add `CompanyBillingProfile`, `PlatformTaxProfile`, `JobRecite`, `JobReciteEvent`.
+- Add billing profile read/write APIs and UI.
+- Add feature flag `SHIPPER_RECEIPTS_ENABLED`.
+
+### Phase 2 - Company manual issue on completion
+- Completion hook creates `awaiting_company` receipt row.
+- Company admin generates/issues receipt and downloads it.
+- Sweep job for completed journeys with missing receipt rows.
+- Shipper read view if required.
+
+### Phase 3 - Fiscal integration
+- Integrate the chosen Ethiopian provider with idempotency, retries, and stored responses.
+
+### Phase 4 - Operations
+- Admin receipt list, retry failed, void, alerts on failures.
+- No backfill phase.
+
+## Testing Plan (when implemented)
+- Unit: per-company `companyJobId`, idempotency, amount rule (`shippingCostByDriver ?? shippingCost`, zero and null), VAT calc inclusive/exclusive, TIN validation.
+- Integration: complete journey → `awaiting_company` row; manual generate → issued; missing TIN → issued (no block); missing company → `awaiting_company`; duplicate generate → one receipt.
+- API: company admin only own company; system admin any; download authorized; void audited.
+- Regression: completion and POD flows unchanged.
+
+## Resolved Questions
+1. Trigger = delivery completion, with manual company issue. Confirmed.
+2. TIN = optional. Confirmed.
+3. Receipt party = always company. Confirmed.
+4. Amount = `shippingCostByDriver ?? shippingCost`. Confirmed.
+5. VAT fields included, 0% or 15%, from platform tax profile. Confirmed.
+6. Fiscal integration required; **provider name is still open** (Phase 0).
+7. Backfill = no. Confirmed.

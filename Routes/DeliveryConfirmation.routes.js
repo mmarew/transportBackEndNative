@@ -110,17 +110,18 @@ router.get(
 );
 
 /**
- * POST /receipt
+ * POST /deliveryEvidence (preferred) and POST /receipt (backward-compatible alias)
  *
- * Submit receipt photos for a receipt-required journey. The confirmation is
- * auto-confirmed immediately (no shipper review). Placed after static routes
- * but before param routes to avoid matching "receipt" as a UUID.
+ * Submit delivery evidence photos for a receipt-required journey. The confirmation
+ * is auto-confirmed immediately (no shipper review). Placed after static routes
+ * but before param routes to avoid matching the path as a UUID.
  *
+ * @route POST /api/deliveryConfirmations/deliveryEvidence
  * @route POST /api/deliveryConfirmations/receipt
- * @summary Submit receipt photos (auto-confirmed immediately)
+ * @summary Submit delivery evidence photos (auto-confirmed immediately)
  * @access Driver (journey owner)
  * @contentType multipart/form-data
- * @param {File[]} photos - Receipt images (1–20 files, field name "photos")
+ * @param {File[]} photos - Delivery evidence images (1–20 files, field name "photos")
  * @param {string} body.journeyUniqueId - UUID of the completed journey
  * @param {string} [body.notes] - Free-text delivery notes
  * @param {number} [body.latitude] - GPS latitude at submission
@@ -129,6 +130,15 @@ router.get(
  * @param {string} [body.quantityUnit] - Unit of delivered quantity
  * @param {string} [body.condition] - Condition of goods (default: GOOD)
  */
+router.post(
+  DELIVERY_CONFIRMATION_ENDPOINTS.SUBMIT_DELIVERY_EVIDENCE,
+  verifyTokenOfAxios,
+  upload.fields([{ name: "photos", maxCount: 20 }]),
+  validator(submitReceiptConfirmation),
+  deliveryConfirmationController.submitReceiptPhotos,
+);
+
+// Backward-compatible alias for older clients.
 router.post(
   DELIVERY_CONFIRMATION_ENDPOINTS.SUBMIT_RECEIPT,
   verifyTokenOfAxios,

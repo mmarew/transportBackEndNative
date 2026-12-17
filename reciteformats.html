@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VAT Cash Sales Invoice</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        margin: 25px;
+        color: #222;
+      }
+      .invoice {
+        max-width: 1100px;
+        margin: auto;
+      }
+      h2,
+      .center {
+        text-align: center;
+      }
+      .columns {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 25px;
+      }
+      p {
+        margin: 9px 0;
+      }
+      .field {
+        border-bottom: 1px solid #777;
+        min-height: 25px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 20px;
+      }
+      th,
+      td {
+        border: 1px solid #333;
+        padding: 9px;
+      }
+      th {
+        text-align: center;
+      }
+      .items td {
+        height: 25px;
+      }
+      .totals {
+        width: 50%;
+        margin-left: auto;
+      }
+      .totals td:first-child {
+        font-weight: bold;
+      }
+      [contenteditable="true"] {
+        outline: none;
+      }
+      @media (max-width: 700px) {
+        .columns {
+          grid-template-columns: 1fr;
+        }
+        .totals {
+          width: 100%;
+        }
+      }
+      @media print {
+        body {
+          margin: 10mm;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="invoice">
+      <h2>የተ.እ.ታ. የገንዘብ ሽያጭ ደረሰኝ</h2>
+      <p class="center"><strong>Value Added Tax Cash Sales Invoice</strong></p>
+      <p class="center">የገንዘብ ሽያጭ (Cash Sales)</p>
+
+      <div class="columns">
+        <section>
+          <p class="field">ደረሰኝ ቁጥር / Invoice No.: 0000300</p>
+        </section>
+        <section>
+          <p class="field">ቀን / Invoice Date:</p>
+        </section>
+      </div>
+
+      <div class="columns">
+        <section>
+          <h3>ከ / From (Supplier)</h3>
+          <p class="field">የንግድ ስም / Trade Name:</p>
+          <p class="field">አድራሻ፡ ከተማ / Address City/Town:</p>
+          <p class="field">ዞን / ክፍለ ከተማ / Zone/Sub-City: NEDEMI</p>
+          <p class="field">ወረዳ / Woreda:</p>
+          <p class="field">ቀበሌ / Kebele: C2</p>
+          <p class="field">ቤ.ቁ / H.No.: 6736</p>
+          <p class="field">ስልክ / Telephone: 0930233567</p>
+          <p class="field">የሻጭ የግብር ከፋይ መለያ ቁጥር / Supplier's TIN: 0045161562</p>
+          <p class="field">
+            የሻጭ ተ.እ.ታ. ቁጥር / Supplier's VAT Reg. No.: 23602270073
+          </p>
+          <p class="field">
+            ተ.እ.ታ. የተመዘገበበት ቀን / Date of VAT Registration: 2024-05-20
+          </p>
+        </section>
+
+        <section>
+          <h3>ለ / To (Customer)</h3>
+          <p class="field">የደንበኛ ስም / Customer Name:</p>
+          <p class="field">አድራሻ፡ ከተማ / Address City/Town:</p>
+          <p class="field">ዞን / ክፍለ ከተማ / Zone/Sub-City:</p>
+          <p class="field">ወረዳ / Woreda:</p>
+          <p class="field">ቀበሌ / Kebele:</p>
+          <p class="field">ቤ.ቁ / H.No.:</p>
+          <p class="field">የገዥ የግብር ከፋይ መለያ / Customer's TIN:</p>
+          <p class="field">የገዥ ተ.እ.ታ. ቁጥር / Customer's VAT Reg. No.:</p>
+          <p class="field">ተ.እ.ታ. የተመዘገበበት ቀን / Date of VAT Registration:</p>
+        </section>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>ተ.ቁ<br />No.</th>
+            <th>የእቃው ዝርዝር<br />Description</th>
+            <th>መለኪያ<br />Unit</th>
+            <th>ብዛት<br />Qty</th>
+            <th>የአንዱ ዋጋ<br />Unit Price</th>
+            <th>ጠቅላላ ዋጋ<br />Total Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+          </tr>
+          <tr>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+          </tr>
+          <tr>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+          </tr>
+          <tr>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+          </tr>
+          <tr>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+          </tr>
+          <tr>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+          </tr>
+          <tr>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <table class="totals">
+        <tr>
+          <td>የአገልግሎት ክፍያ / Service Charge</td>
+          <td></td>
+        </tr>
+        <tr>
+          <td>ድምር / Total</td>
+          <td></td>
+        </tr>
+        <tr>
+          <td>ተ.እ.ታ. / VAT (15%)</td>
+          <td></td>
+        </tr>
+        <tr>
+          <td>ተ.እ.ታ. ጨምሮ ጠቅላላ ዋጋ / Total Selling Price Including VAT</td>
+          <td></td>
+        </tr>
+      </table>
+
+      <p class="field">በፊደል / In Word Birr:</p>
+
+      <h3>የክፍያ ሁኔታ / Mode of Payment</h3>
+      <p>ጥሬ ገንዘብ / Cash: □</p>
+      <p>ቼክ / Check: □</p>
+      <p class="field">የቼክ ቁጥር / Check No.:</p>
+      <p class="field">ቫውቸር ቁጥር / Voucher No.:</p>
+
+      <p><strong>Distribution:</strong></p>
+      <p>Original – Customer</p>
+      <p>1st Copy – Account</p>
+      <p>2nd Copy – Pad</p>
+
+      <p class="field">ተቀባይ ስምና ፊርማ / Receiver Name &amp; Signature:</p>
+    </div>
+  </body>
+</html>

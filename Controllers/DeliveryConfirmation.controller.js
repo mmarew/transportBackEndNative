@@ -225,13 +225,15 @@ exports.verifyDeliveryConfirmationHash = async (req, res, next) => {
 };
 
 /**
- * POST /api/deliveryConfirmations/receipt
+ * POST /api/deliveryConfirmations/deliveryEvidence (preferred)
+ * POST /api/deliveryConfirmations/receipt (backward-compatible alias)
  *
- * Driver submits receipt photos for a receipt-required journey. The confirmation
- * is auto-confirmed immediately (source='RECEIPT_AUTO') — no shipper review.
+ * Driver submits delivery evidence photos for a receipt-required journey. The
+ * confirmation is auto-confirmed immediately (source='RECEIPT_AUTO') — no
+ * shipper review.
  *
  * Expects multipart form-data with:
- * - `photos[]`: receipt image files (1–20, handled by multer)
+ * - `photos[]`: delivery evidence image files (1–20, handled by multer)
  * - Body fields: `journeyUniqueId`, `notes`, `latitude`, `longitude`,
  *   `deliveredQuantity`, `quantityUnit`, `condition`
  *
