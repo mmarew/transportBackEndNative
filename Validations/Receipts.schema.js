@@ -43,9 +43,12 @@ exports.generateReceipt = Joi.object({
     then: Joi.number().positive().precision(2).required(),
     otherwise: Joi.forbidden(),
   }),
-  driverName: Joi.when("jobSource", {
+  driverPhone: Joi.when("jobSource", {
     is: "OFF_PLATFORM",
-    then: Joi.string().trim().max(255).allow("", null).optional(),
+    then: Joi.string()
+      .trim()
+      .pattern(/^\+?[0-9]{7,20}$/)
+      .required(),
     otherwise: Joi.forbidden(),
   }),
   vehiclePlate: Joi.when("jobSource", {

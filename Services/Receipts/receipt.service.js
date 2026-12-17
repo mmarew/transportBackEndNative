@@ -494,10 +494,68 @@ async function generatePlatformReceipt(data, user, conn) {
   return { message: "Receipt generated", data: toReceiptResponse(saved) };
 }
 
+async function getActiveCompanyDriverByPhone(companyUniqueId, phoneNumber) {
+  const [rows] = await db().query(
+    `SELECT u.userUniqueId, u.fullName, u.phoneNumber
+       FROM Users u
+       JOIN CompanyMembership cm ON cm.userUniqueId = u.userUniqueId
+       JOIN CompanyRoles cr ON cr.companyRoleUniqueId = cm.companyRoleUniqueId
+      WHERE u.phoneNumber = ?
+        AND u.isDeleted = 0
+        AND cm.companyUniqueId = ?
+        AND cm.membershipStatus = 'active'
+        AND cm.membershipDeletedAt IS NULL
+        AND (cm.membershipEndDate IS NULL OR cm.membershipEndDate >= NOW())
+        AND cr.companyRoleName = 'driver'
+        AND cr.companyRoleDeletedAt IS NULL
+      LIMIT 1`,
+    [phoneNumber, companyUniqueId],
+  );
+  return rows?.[0] || null;
+}
+
+async function getActiveCompanyVehicleByPlate(companyUniqueId, licensePlate) {
+  const [rows] = await db().query(
+    `SELECT v.vehicleUniqueId, v.licensePlate, cv.companyVehicleUniqueId
+       FROM Vehicle v
+       JOIN CompanyVehicle cv ON cv.vehicleUniqueId = v.vehicleUniqueId
+      WHERE v.licensePlate = ?
+        AND v.vehicleDeletedAt IS NULL
+        AND cv.companyUniqueId = ?
+        AND cv.fleetAvailabilityStatus = 'active'
+        AND cv.companyVehicleDeletedAt IS NULL
+        AND (cv.assignmentEndDate IS NULL OR cv.assignmentEndDate >= NOW())
+      LIMIT 1`,
+    [licensePlate, companyUniqueId],
+  );
+  return rows?.[0] || null;
+}
+
 async function generateOffPlatformReceipt(data, user, conn) {
   const companyUniqueId = await resolveCompanyUniqueIdForUser(user, data.companyUniqueId);
   const company = await getCompany(companyUniqueId);
   if (!company) throw new AppError("Company not found", AppError.NOT_FOUND);
+
+  const driverPhone = String(data.driverPhone || "").trim();
+  const driver = await getActiveCompanyDriverByPhone(companyUniqueId, driverPhone);
+  if (!driver) {
+    throw new AppError(
+      "Driver is not an active member of the company",
+      AppError.BAD_REQUEST,
+    );
+  }
+
+  const vehiclePlate = data.vehiclePlate ? String(data.vehiclePlate).trim() : null;
+  let vehicle = null;
+  if (vehiclePlate) {
+    vehicle = await getActiveCompanyVehicleByPlate(companyUniqueId, vehiclePlate);
+    if (!vehicle) {
+      throw new AppError(
+        "Vehicle is not an active vehicle of the company",
+        AppError.BAD_REQUEST,
+      );
+    }
+  }
 
   const idempotencyKey = data.idempotencyKey || null;
   if (idempotencyKey) {
@@ -557,8 +615,10 @@ async function generateOffPlatformReceipt(data, user, conn) {
       originPlace: data.originPlace || null,
       destinationPlace: data.destinationPlace || null,
       amount: Number(data.amount),
-      driverName: data.driverName || null,
-      vehiclePlate: data.vehiclePlate || null,
+      driverPhone: driver.phoneNumber,
+      driverUserUniqueId: driver.userUniqueId,
+      vehiclePlate: vehicle ? vehicle.licensePlate : null,
+      vehicleUniqueId: vehicle ? vehicle.vehicleUniqueId : null,
       externalJobReference: data.externalJobReference || null,
     }),
     issuerSnapshot: JSON.stringify(buildIssuerSnapshot(tax)),

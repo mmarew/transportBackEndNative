@@ -7,7 +7,7 @@ const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
 const { ensureUser } = require("../Auth/ensureUser");
 
-const RECEIPTS_URL = backendURL + "/api/receipts";
+const RECEIPTS_URL = backendURL + "/api/transportCompany/receipts";
 const TAX_PROFILE_URL = backendURL + "/api/admin/tax-profile";
 
 const assert = (condition, message) => {
@@ -95,6 +95,60 @@ const runReceiptTests = async () => {
   );
 
   // ── Off-platform generate ──────────────────────────────────────────────────
+  // The off-platform driver must be an active company member with the driver role.
+  await ensureUser({ userType: "driver", options: { fetchAccount: false } });
+  const driverPhone = usersData.driver.phoneNumber;
+  // Pick one existing vehicle and make sure it is an active vehicle of this company.
+  const [vehicleRows] = await pool.query(
+    "SELECT vehicleUniqueId, licensePlate FROM Vehicle WHERE vehicleDeletedAt IS NULL LIMIT 1",
+  );
+  let fleetPlate = null;
+  const [driverUserRows] = await pool.query(
+    "SELECT userUniqueId FROM Users WHERE phoneNumber = ? AND isDeleted = 0 LIMIT 1",
+    [driverPhone],
+  );
+  assert(driverUserRows?.[0]?.userUniqueId, "Driver user was not found for receipt tests");
+  const driverUser = { userUniqueId: driverUserRows[0].userUniqueId };
+  const [driverRoleRows] = await pool.query(
+    "SELECT companyRoleUniqueId FROM CompanyRoles WHERE companyRoleName = 'driver' AND companyRoleDeletedAt IS NULL LIMIT 1",
+  );
+  assert(driverRoleRows?.[0], "Seed driver company role is missing");
+  const [existingMembership] = await pool.query(
+    "SELECT membershipUniqueId FROM CompanyMembership WHERE companyUniqueId = ? AND userUniqueId = ?",
+    [company.companyUniqueId, driverUser.userUniqueId],
+  );
+  if (!existingMembership?.length) {
+    await pool.query(
+      `INSERT INTO CompanyMembership
+        (membershipUniqueId, companyUniqueId, userUniqueId, companyRoleUniqueId,
+         membershipStatus, membershipStartDate, membershipCreatedBy, membershipCreatedAt)
+       VALUES (?, ?, ?, ?, 'active', NOW(), ?, NOW())`,
+      [
+        require("crypto").randomUUID(),
+        company.companyUniqueId,
+        driverUser.userUniqueId,
+        driverRoleRows[0].companyRoleUniqueId,
+        driverUser.userUniqueId,
+      ],
+    );
+  }
+  if (vehicleRows?.[0]) {
+    const vehicleId = vehicleRows[0].vehicleUniqueId;
+    fleetPlate = vehicleRows[0].licensePlate;
+    const [fleetMembership] = await pool.query(
+      "SELECT companyVehicleUniqueId FROM CompanyVehicle WHERE companyUniqueId = ? AND vehicleUniqueId = ?",
+      [company.companyUniqueId, vehicleId],
+    );
+    if (!fleetMembership?.length) {
+      await pool.query(
+        `INSERT INTO CompanyVehicle
+          (companyVehicleUniqueId, companyUniqueId, vehicleUniqueId, fleetAvailabilityStatus,
+           assignmentStartDate, companyVehicleCreatedBy)
+         VALUES (?, ?, ?, 'active', NOW(), ?)`,
+        [require("crypto").randomUUID(), company.companyUniqueId, vehicleId, driverUser.userUniqueId],
+      );
+    }
+  }
   const idempotencyKey = `e2e-${Date.now()}`;
   const offPayload = {
     jobSource: "OFF_PLATFORM",
@@ -103,9 +157,28 @@ const runReceiptTests = async () => {
     originPlace: "Adama",
     destinationPlace: "Addis Ababa",
     amount: 1000,
-    driverName: "E2E Driver",
+    driverPhone,
+    ...(fleetPlate ? { vehiclePlate: fleetPlate } : {}),
     idempotencyKey,
   };
+  await expectStatus(
+    "non-member driver phone is rejected",
+    axios.post(
+      RECEIPTS_URL + "/generate",
+      { ...offPayload, driverPhone: "+251900000000", idempotencyKey: `${idempotencyKey}-bad-driver` },
+      authConfig(companyToken),
+    ),
+    400,
+  );
+  await expectStatus(
+    "vehicle that is not an active company vehicle is rejected",
+    axios.post(
+      RECEIPTS_URL + "/generate",
+      { ...offPayload, vehiclePlate: "E2E-NOT-A-COMPANY-VEHICLE", idempotencyKey: `${idempotencyKey}-bad-vehicle` },
+      authConfig(companyToken),
+    ),
+    400,
+  );
   const generated = await axios.post(
     RECEIPTS_URL + "/generate",
     offPayload,

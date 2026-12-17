@@ -84,7 +84,7 @@ For batch shipments: one receipt per completed journey/order.
 ## When To Issue
 
 - **Start event:** after `journeyCompleted` commits. This starts the receipt flow, does not issue automatically.
-- **Issue event:** company (company admin role 7, with active membership in the company) calls `POST /api/receipts/generate` for the completed journey. System admin (3/6) can also call it.
+- **Issue event:** company (company admin role 7, with active membership in the company) calls `POST /api/transportCompany/receipts/generate` for the completed journey. System admin (3/6) can also call it.
 - **Failure isolation:** receipt/fiscal failure must not block or roll back journey completion. Store status/error and retry.
 - **Sweep job:** a job scans completed journeys with no receipt row and marks them `awaiting_company`. It does not auto-issue.
 
@@ -113,7 +113,7 @@ Payment is not the trigger. Store payment status separately as an ENUM (`unpaid`
 - TIN and company VAT data are already handled on the role document side (`RoleDocumentRequirements` + `AttachedDocuments`, e.g. `Tax Registration (TIN) Certificate`). Do not add a new billing profile table.
 - TIN is optional; never block issuance on missing TIN or missing document.
 - At issue time, read the company's required documents and take `tin`, `vatRegistrationNumber`, `isVatRegistered` when present, then store them in `customerSnapshot`.
-- Company admin or system admin can add a `customerTin` during `POST /api/receipts/generate` (audited). It is saved in the receipt snapshot only; it does not change the company document.
+- Company admin or system admin can add a `customerTin` during `POST /api/transportCompany/receipts/generate` (audited). It is saved in the receipt snapshot only; it does not change the company document.
 - Issued receipts keep immutable snapshots.
 
 ## Proposed Data Model (plan)
@@ -220,7 +220,7 @@ CREATE TABLE IF NOT EXISTS JobRecite (
 4. The company is notified that the journey is completed and a receipt is ready to issue.
 
 ### B. Manual generate (primary path)
-`POST /api/receipts/generate` — company admin (own company) or system admin.
+`POST /api/transportCompany/receipts/generate` — company admin (own company) or system admin.
 1. Load completed journey, decision, shipper request/batch, driver's company.
 2. Require journey completed and company matches the resolved party.
 3. Amount = `shippingCostByDriver ?? shippingCost`. Reject missing or negative amount.
@@ -242,7 +242,7 @@ Use `reciteformats.html` as the visual reference for the VAT Cash Sales Invoice 
 - Reference: `receiptNumber`, `issuedAt`, journey/request IDs, fiscal number/QR.
 
 ### C. Off-platform job (manual by company)
-`POST /api/receipts/generate` with `jobSource: "OFF_PLATFORM"` and no `journeyUniqueId`.
+`POST /api/transportCompany/receipts/generate` with `jobSource: "OFF_PLATFORM"` and no `journeyUniqueId`.
 1. Company admin only (own company). System admin can issue for any company.
 2. Validate manual fields: `jobCompletedAt`, `serviceDescription`, origin/destination, `amount` (> 0), optional driver name and vehicle.
 3. `jobUniqueId` = server-generated UUID. `externalJobReference` = optional company reference.
@@ -254,12 +254,12 @@ Use `reciteformats.html` as the visual reference for the VAT Cash Sales Invoice 
 
 ## API / UX Plan (no implementation now)
 
-### Receipts (single prefix `/api/receipts`)
-- `POST /api/receipts/generate` — company admin (own company) or system admin; idempotent; optional `customerTin`.
-- `GET /api/receipts` — scoped list (company admin: own company; system admin: all).
-- `GET /api/receipts/:jobReciteUniqueId` — detail.
-- `GET /api/receipts/:jobReciteUniqueId/download` — PDF/HTML copy.
-- `POST /api/receipts/:jobReciteUniqueId/void` — audited void with reason (admin only).
+### Receipts (single prefix `/api/transportCompany/receipts`)
+- `POST /api/transportCompany/receipts/generate` — company admin (own company) or system admin; idempotent; optional `customerTin`.
+- `GET /api/transportCompany/receipts` — scoped list (company admin: own company; system admin: all).
+- `GET /api/transportCompany/receipts/:jobReciteUniqueId` — detail.
+- `GET /api/transportCompany/receipts/:jobReciteUniqueId/download` — PDF/HTML copy.
+- `POST /api/transportCompany/receipts/:jobReciteUniqueId/void` — audited void with reason (admin only).
 
 ### Tax profile
 - `GET/PUT /api/admin/tax-profile` (system admin).
@@ -282,8 +282,8 @@ Request body for generate (off-platform job):
   "originPlace": "Adama",
   "destinationPlace": "Addis Ababa",
   "amount": 45000,
-  "driverName": "Optional",
-  "vehiclePlate": "Optional",
+  "driverPhone": "Required. Must be an active member of the company with the driver role.",
+  "vehiclePlate": "Optional. If sent, must be an active vehicle in the company fleet (CompanyVehicle).",
   "externalJobReference": "Optional company ref",
   "customerTin": "optional when documents have no TIN",
   "idempotencyKey": "optional client key"
