@@ -96,9 +96,11 @@ exports.getDriverCompanies = async (driverUserUniqueId) => {
        cm.membershipUniqueId,
        cm.membershipStartDate,
        NULL               AS companyVehicleUniqueId,
+       cr.companyRoleName,
        'membership' AS source
      FROM CompanyMembership cm
      JOIN TransportCompany tc ON cm.companyUniqueId = tc.companyUniqueId
+     LEFT JOIN CompanyRoles cr ON cm.companyRoleUniqueId = cr.companyRoleUniqueId
      WHERE cm.userUniqueId = ?
        AND cm.membershipDeletedAt IS NULL
        AND tc.isDeleted = 0
@@ -116,6 +118,7 @@ exports.getDriverCompanies = async (driverUserUniqueId) => {
        NULL               AS membershipUniqueId,
        cv.assignmentStartDate AS membershipStartDate,
        cv.companyVehicleUniqueId,
+       NULL               AS companyRoleName,
        'fleet'            AS source
      FROM VehicleDriver vd
      JOIN CompanyVehicle cv
