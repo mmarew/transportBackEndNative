@@ -31,8 +31,33 @@ const {
   endActiveOwnership,
   createVehicleOwnership,
 } = require("./VehicleOwnership.service");
+const {
+  assertVehicleDriversHaveNoOtherActiveCompanyAssociation,
+} = require("./DriverCompanyAssociation.service");
 
 const FLEET_AVAILABILITY_STATUSES = ["active", "inactive"];
+
+/**
+ * Refuse to activate a fleet vehicle for a driver who already has another
+ * active company-fleet association. Fleet membership is role-bearing and
+ * dispatch uses it to decide who can work under which company, so one driver
+ * must not appear under two active fleets at once.
+ */
+const assertNoDriverHasOtherActiveFleetAssociation = async (
+  vehicleUniqueId,
+  allowedCompanyUniqueId = null,
+  executor = db(),
+) => {
+  await assertVehicleDriversHaveNoOtherActiveCompanyAssociation(
+    vehicleUniqueId,
+    {
+      allowedCompanyUniqueIds: allowedCompanyUniqueId
+        ? [allowedCompanyUniqueId]
+        : [],
+      executor,
+    },
+  );
+};
 
 /**
  * `assignmentStatus` was the old name on CompanyVehicle. Accept it as a legacy
@@ -208,6 +233,10 @@ exports.assignVehicle = async (data) => {
       AppError.CONFLICT,
     );
   }
+  await assertNoDriverHasOtherActiveFleetAssociation(
+    vehicleUniqueId,
+    companyUniqueId,
+  );
 
   // An unowned vehicle becomes company-owned when it joins a fleet. A vehicle
   // already owned by an individual keeps that ownership (fleet link only).
@@ -326,6 +355,10 @@ exports.moveVehicle = async (data) => {
      JOIN TransportCompany tc ON cv.companyUniqueId = tc.companyUniqueId
      WHERE cv.vehicleUniqueId = ? AND cv.fleetAvailabilityStatus = 'active' AND cv.companyVehicleDeletedAt IS NULL`,
     [vehicleUniqueId],
+  );
+  await assertNoDriverHasOtherActiveFleetAssociation(
+    vehicleUniqueId,
+    companyUniqueId,
   );
 
   // Company-owned vehicles transfer legal ownership with the fleet move. A
@@ -815,6 +848,18 @@ exports.updateCompanyVehicle = async (
 ) => {
   await assertCompanyVehicleAccess(user, companyVehicleUniqueId);
 
+  const [currentRows] = await db().query(
+    `SELECT vehicleUniqueId, companyUniqueId
+       FROM CompanyVehicle
+      WHERE companyVehicleUniqueId = ?
+      LIMIT 1`,
+    [companyVehicleUniqueId],
+  );
+  const current = currentRows[0];
+  if (!current) {
+    throw new AppError("Company vehicle not found", AppError.NOT_FOUND);
+  }
+
   const setParts = [];
   const values = [];
   const statusUpdate = resolveFleetAvailabilityStatus(changes, {
@@ -834,6 +879,12 @@ exports.updateCompanyVehicle = async (
     throw new AppError(
       "No updatable fields provided. Expected at least one of: fleetAvailabilityStatus, assignmentStartDate, assignmentEndDate.",
       AppError.BAD_REQUEST,
+    );
+  }
+  if (statusUpdate.provided && statusUpdate.value === "active") {
+    await assertNoDriverHasOtherActiveFleetAssociation(
+      current.vehicleUniqueId,
+      current.companyUniqueId,
     );
   }
 

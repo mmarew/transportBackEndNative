@@ -7,6 +7,9 @@ const { transactionStorage } = require("../Utils/TransactionContext");
 const { PAGINATION } = require("../Utils/Constants");
 const { usersRoles, USER_STATUS } = require("../Utils/ListOfSeedData");
 const { insertHistoryRecord } = require("./History/History.service");
+const {
+  assertDriverHasNoOtherActiveCompanyAssociation,
+} = require("./DriverCompanyAssociation.service");
 
 const DRIVER_LINK_STATUSES = ["active", "inactive"];
 
@@ -162,6 +165,42 @@ const assertNoOtherActiveLink = async (
   );
 };
 
+/**
+ * Reject a second active company-fleet association for the same driver.
+ * A driver may be linked to vehicles, but only one active link may point to a
+ * vehicle that is currently in an active company fleet; otherwise driver/account
+ * shows multiple active fleet companies and dispatch ownership becomes ambiguous.
+ */
+const assertNoOtherActiveFleetAssociation = async (
+  driverUserUniqueId,
+  executor,
+  excludeVehicleDriverUniqueId = null,
+) => {
+  const [rows] = await executor.query(
+    `SELECT vd.vehicleDriverUniqueId, vd.vehicleUniqueId, cv.companyUniqueId
+       FROM VehicleDriver vd
+       JOIN CompanyVehicle cv
+         ON cv.vehicleUniqueId = vd.vehicleUniqueId
+        AND cv.fleetAvailabilityStatus = 'active'
+        AND cv.companyVehicleDeletedAt IS NULL
+      WHERE vd.driverUserUniqueId = ?
+        AND vd.driverLinkStatus = 'active'
+        AND vd.vehicleDriverDeletedAt IS NULL
+        AND vd.assignmentEndDate IS NULL
+        ${excludeVehicleDriverUniqueId ? "AND vd.vehicleDriverUniqueId <> ?" : ""}
+      LIMIT 1`,
+    excludeVehicleDriverUniqueId
+      ? [driverUserUniqueId, excludeVehicleDriverUniqueId]
+      : [driverUserUniqueId],
+  );
+  if (rows.length > 0) {
+    throw new AppError(
+      "Driver already has an active fleet association. Deactivate the current fleet/driver link before adding another.",
+      AppError.CONFLICT,
+    );
+  }
+};
+
 // Create a new VehicleDriver assignment
 const createVehicleDriver = async (data) => {
   const {
@@ -194,6 +233,13 @@ const createVehicleDriver = async (data) => {
   await assertDriverIsAssignable(driverUserUniqueId, executor);
   await assertCompanyOwnsVehicle(companyUniqueId, vehicleUniqueId, executor);
   await assertNoOtherActiveLink(vehicleUniqueId, driverUserUniqueId, executor);
+  if (driverLinkStatus === "active") {
+    await assertNoOtherActiveFleetAssociation(driverUserUniqueId, executor);
+    await assertDriverHasNoOtherActiveCompanyAssociation(driverUserUniqueId, {
+      allowedCompanyUniqueIds: companyUniqueId ? [companyUniqueId] : [],
+      executor,
+    });
+  }
 
   const vehicleDriverUniqueId = uuidv4();
   const sql = `
@@ -473,6 +519,21 @@ const updateVehicleDriverByUniqueId = async (
       nextDriverUserUniqueId,
       executor,
       vehicleDriverUniqueId,
+    );
+    await assertNoOtherActiveFleetAssociation(
+      nextDriverUserUniqueId,
+      executor,
+      vehicleDriverUniqueId,
+    );
+    await assertDriverHasNoOtherActiveCompanyAssociation(
+      nextDriverUserUniqueId,
+      {
+        allowedCompanyUniqueIds: data.companyUniqueId
+          ? [data.companyUniqueId]
+          : [],
+        excludeVehicleDriverUniqueId: vehicleDriverUniqueId,
+        executor,
+      },
     );
   }
 

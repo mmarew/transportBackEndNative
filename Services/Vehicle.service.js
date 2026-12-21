@@ -178,6 +178,7 @@ const createVehicle = async (data, user, driverUserUniqueId, options = {}) => {
   await createVehicleDriver({
     vehicleUniqueId,
     driverUserUniqueId: driverUserUniqueId,
+    companyUniqueId,
     assignmentStartDate: currentDate(),
     driverLinkStatus: "active",
     vehicleDriverCreatedBy: user?.userUniqueId,

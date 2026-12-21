@@ -15,6 +15,9 @@ const {
   VEHICLE_REGISTRATION,
 } = require("../Utils/Constants");
 const { assertCompanyAccess } = require("../Services/CompanyHelper.service");
+const {
+  assertDriverHasNoOtherActiveCompanyAssociation,
+} = require("../Services/DriverCompanyAssociation.service");
 
 const createVehicleController = async (req, res, next) => {
   try {
@@ -80,6 +83,15 @@ const createVehicleController = async (req, res, next) => {
     // that the company exists and that the vehicle is not in another fleet.
     if (companyUniqueId && !isPlatformAdmin && !isDriver) {
       await assertCompanyAccess(user, companyUniqueId);
+    }
+
+    // A company selection creates an active driver-company relation (direct
+    // membership for company-side driver registration, or active fleet link
+    // for vehicle registration). Reject a second active company tie up front.
+    if (companyUniqueId && driverUserUniqueId) {
+      await assertDriverHasNoOtherActiveCompanyAssociation(driverUserUniqueId, {
+        allowedCompanyUniqueIds: [companyUniqueId],
+      });
     }
 
     const response = await executeInTransaction(async () => {

@@ -10,8 +10,11 @@ const {
   assertCompanyManageAccess,
 } = require("./CompanyHelper.service");
 const { getData } = require("../CRUD/Read/ReadData");
-const { usersRoles } = require("../Utils/ListOfSeedData");
+const { usersRoles, companyRoles } = require("../Utils/ListOfSeedData");
 const { insertHistoryRecord } = require("./History/History.service");
+const {
+  assertDriverHasNoOtherActiveCompanyAssociation,
+} = require("./DriverCompanyAssociation.service");
 
 /**
  * Adds a new member to a company with a specific role ID.
@@ -56,6 +59,15 @@ exports.addMember = async (data) => {
   // Status check (unless skipped for initial creation)
   if (!skipApprovalCheck && company.approvalStatus !== "approved") {
     throw new AppError("Company is not approved yet", AppError.BAD_REQUEST);
+  }
+
+  // Company-side driver registration creates the explicit company membership
+  // relation. Do not allow a second active company tie through membership or
+  // fleet; deactivate the current one before adding this driver.
+  if (companyRoleUniqueId === companyRoles.driverUniqueId) {
+    await assertDriverHasNoOtherActiveCompanyAssociation(userUniqueId, {
+      allowedCompanyUniqueIds: [companyUniqueId],
+    });
   }
 
   const [existing] = await db().query(
@@ -160,11 +172,21 @@ exports.getMembers = async (filters = {}, user = {}) => {
 
 exports.activateMember = async (membershipUniqueId, updatedBy, user = {}) => {
   const [existing] = await db().query(
-    "SELECT membershipUniqueId, companyUniqueId FROM CompanyMembership WHERE membershipUniqueId = ? AND membershipDeletedAt IS NULL",
+    "SELECT membershipUniqueId, companyUniqueId, userUniqueId, companyRoleUniqueId, membershipStatus FROM CompanyMembership WHERE membershipUniqueId = ? AND membershipDeletedAt IS NULL",
     [membershipUniqueId],
   );
   if (existing.length === 0) {throw new AppError("Membership not found", AppError.NOT_FOUND);}
   await assertCompanyManageAccess(user, existing[0].companyUniqueId);
+
+  if (
+    existing[0].companyRoleUniqueId === companyRoles.driverUniqueId &&
+    existing[0].membershipStatus !== "active"
+  ) {
+    await assertDriverHasNoOtherActiveCompanyAssociation(
+      existing[0].userUniqueId,
+      { allowedCompanyUniqueIds: [existing[0].companyUniqueId] },
+    );
+  }
 
   await insertHistoryRecord({
     sourceTable: "CompanyMembership",
@@ -245,7 +267,8 @@ const UPDATABLE_COLUMNS = {
 
 exports.updateMember = async (membershipUniqueId, changes = {}, user = {}) => {
   const [existing] = await db().query(
-    `SELECT membershipUniqueId, companyUniqueId, membershipStartDate, membershipEndDate
+    `SELECT membershipUniqueId, companyUniqueId, userUniqueId, companyRoleUniqueId,
+            membershipStatus, membershipStartDate, membershipEndDate
      FROM CompanyMembership
      WHERE membershipUniqueId = ? AND membershipDeletedAt IS NULL`,
     [membershipUniqueId],
@@ -254,6 +277,20 @@ exports.updateMember = async (membershipUniqueId, changes = {}, user = {}) => {
     throw new AppError("Membership not found", AppError.NOT_FOUND);
   }
   await assertCompanyManageAccess(user, existing[0].companyUniqueId);
+
+  const nextCompanyRoleUniqueId =
+    changes.companyRoleUniqueId || existing[0].companyRoleUniqueId;
+  if (
+    nextCompanyRoleUniqueId === companyRoles.driverUniqueId &&
+    existing[0].membershipStatus === "active" &&
+    changes.companyRoleUniqueId &&
+    changes.companyRoleUniqueId !== existing[0].companyRoleUniqueId
+  ) {
+    await assertDriverHasNoOtherActiveCompanyAssociation(
+      existing[0].userUniqueId,
+      { allowedCompanyUniqueIds: [existing[0].companyUniqueId] },
+    );
+  }
 
   const setParts = [];
   const values = [];
