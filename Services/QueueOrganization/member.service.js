@@ -18,63 +18,72 @@ const isPrivilegedActingUser = async (userUniqueId) => {
   );
 };
 
-const isActiveQueueOrgAdminMember = async (
+const getActiveQueueStaffMembershipRole = async (
   queueOrganizationUniqueId,
   userUniqueId,
 ) => {
   const [rows] = await db().query(
-    `SELECT queueOrganizationMembershipUniqueId
+    `SELECT roleId
      FROM QueueOrganizationMembership
      WHERE queueOrganizationUniqueId = ?
        AND userUniqueId = ?
+       AND roleId IN (?, ?)
        AND isActive = 1
        AND membershipDeletedAt IS NULL
      LIMIT 1`,
-    [queueOrganizationUniqueId, userUniqueId],
+    [
+      queueOrganizationUniqueId,
+      userUniqueId,
+      usersRoles.queueOrgAdminRoleId,
+      usersRoles.queueDispatcherRoleId,
+    ],
   );
-  return rows.length > 0;
+  return rows[0]?.roleId ?? null;
 };
 
-// Staff administration guard: ONLY an active org-admin (role 11) — or a platform
-// admin (3/6) — may add/remove/activate/deactivate queue-org staff. A queue
-// dispatcher (12) runs the queue but cannot manage members.
+// Staff administration guard:
+// - platform admins (3/6) can manage any staff role;
+// - an active QueueOrgAdmin (11) can manage admins and dispatchers;
+// - an active QueueDispatcher (12) can manage only dispatchers (12).
 const assertCanAdministerMembers = async (
   queueOrganizationUniqueId,
   actingUserUniqueId,
+  targetRoleId,
 ) => {
   if (await isPrivilegedActingUser(actingUserUniqueId)) return;
-  const [rows] = await db().query(
-    `SELECT queueOrganizationMembershipUniqueId
-     FROM QueueOrganizationMembership
-     WHERE queueOrganizationUniqueId = ?
-       AND userUniqueId = ?
-       AND roleId = ?
-       AND isActive = 1
-       AND membershipDeletedAt IS NULL
-     LIMIT 1`,
-    [queueOrganizationUniqueId, actingUserUniqueId, usersRoles.queueOrgAdminRoleId],
+
+  const actingRoleId = await getActiveQueueStaffMembershipRole(
+    queueOrganizationUniqueId,
+    actingUserUniqueId,
   );
-  if (rows.length === 0) {
-    throw new AppError(
-      "Only the queue organization admin can manage staff",
-      AppError.FORBIDDEN,
-    );
+  if (actingRoleId === usersRoles.queueOrgAdminRoleId) return;
+  if (
+    actingRoleId === usersRoles.queueDispatcherRoleId &&
+    Number(targetRoleId) === usersRoles.queueDispatcherRoleId
+  ) {
+    return;
   }
+
+  throw new AppError(
+    actingRoleId === usersRoles.queueDispatcherRoleId
+      ? "Queue dispatchers can only manage other queue dispatchers"
+      : "Only the queue organization admin can manage staff",
+    AppError.FORBIDDEN,
+  );
 };
 
 // Member-management guard: platform admins (roles 3/6) can manage any org's
-// members; a QueueOrgAdmin (11) can only manage members of an org they belong
-// to as an active member.
+// members; active queue staff (11/12) can view members of their own org.
 const assertCanManageMembers = async (
   queueOrganizationUniqueId,
   actingUserUniqueId,
 ) => {
   if (await isPrivilegedActingUser(actingUserUniqueId)) return;
   if (
-    await isActiveQueueOrgAdminMember(
+    (await getActiveQueueStaffMembershipRole(
       queueOrganizationUniqueId,
       actingUserUniqueId,
-    )
+    )) !== null
   ) {
     return;
   }
@@ -128,8 +137,15 @@ exports.addMember = async (
     throw new AppError("Queue organization not found", AppError.NOT_FOUND);
   }
 
-  // Acting user must be the org admin (11) — or a platform admin (3/6).
-  await assertCanAdministerMembers(queueOrganizationUniqueId, userId);
+  const { roleId, isActive } = body;
+
+  // Platform admins and org admins can add either staff role; dispatchers can
+  // only add other dispatchers.
+  await assertCanAdministerMembers(
+    queueOrganizationUniqueId,
+    userId,
+    roleId,
+  );
 
   const [user] = await getData({
     tableName: "Users",
@@ -151,7 +167,6 @@ exports.addMember = async (
     );
   }
 
-  const { roleId, isActive } = body;
   await db().query(
     `INSERT INTO QueueOrganizationMembership
       (queueOrganizationMembershipUniqueId, queueOrganizationUniqueId, userUniqueId,
@@ -239,7 +254,11 @@ exports.activateQueueMember = async (
     queueOrganizationUniqueId,
     queueOrganizationMembershipUniqueId,
   );
-  await assertCanAdministerMembers(queueOrganizationUniqueId, updatedBy);
+  await assertCanAdministerMembers(
+    queueOrganizationUniqueId,
+    updatedBy,
+    membership.roleId,
+  );
 
   await db().query(
     `UPDATE QueueOrganizationMembership
@@ -275,7 +294,11 @@ exports.deactivateQueueMember = async (
     queueOrganizationUniqueId,
     queueOrganizationMembershipUniqueId,
   );
-  await assertCanAdministerMembers(queueOrganizationUniqueId, updatedBy);
+  await assertCanAdministerMembers(
+    queueOrganizationUniqueId,
+    updatedBy,
+    membership.roleId,
+  );
 
   await db().query(
     `UPDATE QueueOrganizationMembership
@@ -315,7 +338,11 @@ exports.deleteQueueMember = async (
     queueOrganizationUniqueId,
     queueOrganizationMembershipUniqueId,
   );
-  await assertCanAdministerMembers(queueOrganizationUniqueId, deletedBy);
+  await assertCanAdministerMembers(
+    queueOrganizationUniqueId,
+    deletedBy,
+    membership.roleId,
+  );
 
   await db().query(
     `UPDATE QueueOrganizationMembership

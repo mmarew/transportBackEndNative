@@ -106,7 +106,7 @@ router.delete(
 /**
  * @route   POST /api/queueOrganization/:queueOrganizationUniqueId/members
  * @desc    Add a member (role 11 QueueOrgAdmin or role 12 QueueDispatcher) to the queue org
- * @access  Private (Admin / SuperAdmin / QueueOrgAdmin)
+ * @access  Private (Admin / SuperAdmin / QueueOrgAdmin / QueueDispatcher; dispatchers can add only role 12)
  */
 router.post(
   "/:queueOrganizationUniqueId/members",
@@ -119,7 +119,7 @@ router.post(
 /**
  * @route   GET /api/queueOrganization/:queueOrganizationUniqueId/members
  * @desc    List queue organization members (filter by roleId / isActive)
- * @access  Private (Admin / SuperAdmin / QueueOrgAdmin of that org)
+ * @access  Private (Admin / SuperAdmin / active queue staff of that org)
  */
 router.get(
   "/:queueOrganizationUniqueId/members",
@@ -132,7 +132,7 @@ router.get(
 /**
  * @route   PATCH /api/queueOrganization/:queueOrganizationUniqueId/members/:queueOrganizationMembershipUniqueId/reactivate
  * @desc    Reactivate a deactivated member (QueueOrgAdmin or QueueDispatcher)
- * @access  Private (Admin / SuperAdmin / QueueOrgAdmin of that org)
+ * @access  Private (Admin / SuperAdmin / QueueOrgAdmin; QueueDispatcher may reactivate role 12 only)
  */
 router.patch(
   "/:queueOrganizationUniqueId/members/:queueOrganizationMembershipUniqueId/reactivate",
@@ -144,7 +144,7 @@ router.patch(
 /**
  * @route   PATCH /api/queueOrganization/:queueOrganizationUniqueId/members/:queueOrganizationMembershipUniqueId/deactivate
  * @desc    Deactivate a member (kept for history, re-activatable)
- * @access  Private (Admin / SuperAdmin / QueueOrgAdmin of that org)
+ * @access  Private (Admin / SuperAdmin / QueueOrgAdmin; QueueDispatcher may deactivate role 12 only)
  */
 router.patch(
   "/:queueOrganizationUniqueId/members/:queueOrganizationMembershipUniqueId/deactivate",
@@ -156,7 +156,7 @@ router.patch(
 /**
  * @route   DELETE /api/queueOrganization/:queueOrganizationUniqueId/members/:queueOrganizationMembershipUniqueId
  * @desc    Soft-delete a member (removes them from the org entirely)
- * @access  Private (Admin / SuperAdmin / QueueOrgAdmin of that org)
+ * @access  Private (Admin / SuperAdmin / QueueOrgAdmin; QueueDispatcher may delete role 12 only)
  */
 router.delete(
   "/:queueOrganizationUniqueId/members/:queueOrganizationMembershipUniqueId",
