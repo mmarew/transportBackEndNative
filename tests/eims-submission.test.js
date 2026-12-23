@@ -250,6 +250,16 @@ describe("EIMS receipt submission", () => {
     expect(mockState.events.map((e) => e.eventType)).toContain("EIMS_CANCEL_FAILED");
   });
 
+  test("refuses to run EIMS HTTP calls inside a DB transaction", async () => {
+    const { transactionStorage } = require("../Utils/TransactionContext");
+    await expect(
+      transactionStorage.run({ query: jest.fn() }, () =>
+        submitReceiptToEims("receipt-uuid"),
+      ),
+    ).rejects.toMatchObject({ code: "EIMS_HTTP_IN_TRANSACTION" });
+    expect(postSigned).not.toHaveBeenCalled();
+  });
+
   test("audit events are sanitized and readable via getReceiptFiscalEvents", async () => {
     postSigned.mockResolvedValue({
       skipped: false,

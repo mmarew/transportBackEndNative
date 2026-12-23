@@ -100,6 +100,11 @@ const {
 } = require("./CompanyFinance");
 
 const {
+  runCompanyFinanceLedgerTests,
+  testCompanyFinanceLedgerAccessControl,
+} = require("./CompanyFinanceLedger");
+
+const {
   testDepositSourceWorkflow,
   testGetDepositSources,
   testGetDepositSourceById,
@@ -210,6 +215,8 @@ module.exports = {
   testCompanyFinanceAccessControl,
   testCompanyDepositLifecycle,
   testCompanySubscriptionLifecycle,
+  runCompanyFinanceLedgerTests,
+  testCompanyFinanceLedgerAccessControl,
   testDepositSourceWorkflow,
   testGetDepositSources,
   testGetDepositSourceById,

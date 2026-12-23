@@ -5,6 +5,7 @@ const { getPlaceholderEmail } = require("../../Utils/GetPlaceholderEmail");
 const { sqlQuery, driverQueueHistoryDdl } = require("../../Database/Database");
 const companyStatusDdl = require("../../Database/schema/20_company_status");
 const otpIssuanceThrottleDdl = require("../../Database/schema/23_otp_issuance_throttle");
+const companyFinanceDdl = require("../../Database/schema/25_company_finance");
 const { historyTablesDdl } = require("../../Database/HistoryTables");
 const { pool, config: dbConfig } = require("../../Middleware/Database.config");
 const {
@@ -1606,6 +1607,82 @@ const ensureJobReciteEimsColumns = async (connection) => {
   }
 };
 
+/**
+ * Idempotent company income/expense ledger migration for existing deployments.
+ * Fresh databases get the same tables from Database/schema/25_company_finance.js.
+ */
+const ensureCompanyFinanceTables = async (connection) => {
+  await connection.query(companyFinanceDdl);
+  const {
+    ensureCompanyFinanceLookups,
+  } = require("../CompanyFinance/companyFinance.service");
+  await ensureCompanyFinanceLookups(connection);
+  await ensureCompanyIncomeSettlementColumns(connection);
+};
+
+/**
+ * Idempotent settlement/payment-link columns for pre-existing CompanyIncome
+ * tables. New databases receive them from 25_company_finance.js directly.
+ */
+const ensureCompanyIncomeSettlementColumns = async (connection) => {
+  const dbName = dbConfig.database;
+  const [tableRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.tables
+     WHERE table_schema = ? AND table_name = 'CompanyIncome'`,
+    [dbName],
+  );
+  if (Number(tableRows[0].cnt) === 0) return;
+
+  const [colRows] = await connection.query(
+    `SELECT column_name AS columnName FROM information_schema.columns
+     WHERE table_schema = ? AND table_name = 'CompanyIncome'`,
+    [dbName],
+  );
+  const existing = new Set(colRows.map((row) => row.columnName));
+  const settlementColumns = {
+    settlementStatus: "ENUM('ACCRUED','SETTLED','REVERSED') NOT NULL DEFAULT 'ACCRUED'",
+    paymentUniqueId: "VARCHAR(36) NULL",
+    settledAt: "DATETIME NULL",
+    settlementReference: "VARCHAR(120) NULL",
+  };
+  for (const [columnName, definition] of Object.entries(settlementColumns)) {
+    if (existing.has(columnName)) continue;
+    await connection.query(
+      `ALTER TABLE CompanyIncome ADD COLUMN \`${columnName}\` ${definition}`,
+    );
+    logger.info(`Migration: added CompanyIncome.${columnName} column`);
+  }
+
+  const [fkRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.table_constraints
+     WHERE table_schema = ? AND table_name = 'CompanyIncome'
+       AND constraint_name = 'fk_company_income_payment'`,
+    [dbName],
+  );
+  if (Number(fkRows[0].cnt) === 0) {
+    await connection.query(
+      `ALTER TABLE CompanyIncome
+         ADD CONSTRAINT fk_company_income_payment
+         FOREIGN KEY (paymentUniqueId) REFERENCES JourneyPayments(paymentUniqueId)`,
+    );
+    logger.info("Migration: added CompanyIncome.fk_company_income_payment");
+  }
+
+  const [indexRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.statistics
+     WHERE table_schema = ? AND table_name = 'CompanyIncome'
+       AND index_name = 'idx_company_income_settlement'`,
+    [dbName],
+  );
+  if (Number(indexRows[0].cnt) === 0) {
+    await connection.query(
+      `ALTER TABLE CompanyIncome
+         ADD INDEX idx_company_income_settlement (companyUniqueId, settlementStatus, incomeDate)`,
+    );
+    logger.info("Migration: added CompanyIncome.idx_company_income_settlement index");
+  }
+};
+
 const runSchemaMigrations = async () => {
   const { database: dbName, ...configWithoutDb } = dbConfig;
   const adminConnection = await mysql.createConnection({
@@ -1643,6 +1720,7 @@ const runSchemaMigrations = async () => {
     await ensureSessionRefreshTokenColumn(adminConnection);
     await ensureCompanyStatusTables(adminConnection);
     await ensureJobReciteEimsColumns(adminConnection);
+    await ensureCompanyFinanceTables(adminConnection);
     const [[statusActor]] = await adminConnection.query(
       `SELECT userUniqueId FROM Users ORDER BY userId LIMIT 1`,
     );

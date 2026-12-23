@@ -411,6 +411,25 @@ const completeJourney = async (body) => {
       });
     }
 
+    // Company income settlement (best-effort): snapshots the ownership/fleet
+    // relation and 100% / 3% / 1.5% rate for OWN or SUPPORTER company fleet
+    // journeys. Never blocks journey completion. Internal ledger only — never
+    // exposed on the shipper-facing JobRecite or EIMS payload.
+    try {
+      const {
+        recordJourneyCompanyIncome,
+      } = require("../../CompanyFinance/companyFinance.service");
+      await recordJourneyCompanyIncome(
+        journeyData?.journeyUniqueId || body.journeyUniqueId,
+        { actorUserUniqueId: body.userUniqueId },
+      );
+    } catch (incomeError) {
+      logger.error("Failed to record company income after journey completion", {
+        journeyUniqueId: body.journeyUniqueId,
+        error: incomeError.message,
+      });
+    }
+
     return {
       message: "Journey completed successfully",
       status: journeyStatusMap.journeyCompleted,

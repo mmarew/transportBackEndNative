@@ -361,6 +361,208 @@ const companyRoleList = [
     companyRoleDescription: "Associated driver member of the company.",
   },
 ];
+
+// Stable IDs so seeding/migrations can be idempotent.
+const companyExpenseTypes = {
+  DRIVER_SALARY: "f7f1d0c1-0001-4000-8000-000000000001",
+  DRIVER_ALLOWANCE: "f7f1d0c1-0002-4000-8000-000000000002",
+  FUEL_OWN_VEHICLE: "f7f1d0c1-0003-4000-8000-000000000003",
+  REPAIR_MAINTENANCE_OWN_VEHICLE: "f7f1d0c1-0004-4000-8000-000000000004",
+  OFFICE_RENT: "f7f1d0c1-0005-4000-8000-000000000005",
+  UTILITIES: "f7f1d0c1-0006-4000-8000-000000000006",
+  VEHICLE_INSURANCE: "f7f1d0c1-0007-4000-8000-000000000007",
+  TIRE_SPARE_PARTS: "f7f1d0c1-0008-4000-8000-000000000008",
+  DEPRECIATION_OWN_VEHICLE: "f7f1d0c1-0009-4000-8000-000000000009",
+  TRANSPORT: "f7f1d0c1-0010-4000-8000-000000000010",
+  PENALTIES: "f7f1d0c1-0011-4000-8000-000000000011",
+  LOAD_UNLOAD: "f7f1d0c1-0012-4000-8000-000000000012",
+  CLEANING: "f7f1d0c1-0013-4000-8000-000000000013",
+  AUDITOR_FEE: "f7f1d0c1-0014-4000-8000-000000000014",
+  BOARD_ALLOWANCE_BANK_FEES: "f7f1d0c1-0015-4000-8000-000000000015",
+  STAFF_ALLOWANCES: "f7f1d0c1-0016-4000-8000-000000000016",
+  PRINTING: "f7f1d0c1-0017-4000-8000-000000000017",
+  OFFICE_REPAIR_MAINTENANCE: "f7f1d0c1-0018-4000-8000-000000000018",
+  TAX: "f7f1d0c1-0019-4000-8000-000000000019",
+  OTHER: "f7f1d0c1-0020-4000-8000-000000000020",
+};
+
+const companyExpenseTypeList = [
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.DRIVER_SALARY,
+    expenseTypeKey: "DRIVER_SALARY",
+    expenseTypeName: "Salary to driver",
+    description: "Salary paid to company drivers (not supporter drivers).",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.DRIVER_ALLOWANCE,
+    expenseTypeKey: "DRIVER_ALLOWANCE",
+    expenseTypeName: "Allowance to driver",
+    description: "Allowance paid to company drivers (not supporter drivers).",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.FUEL_OWN_VEHICLE,
+    expenseTypeKey: "FUEL_OWN_VEHICLE",
+    expenseTypeName: "Fuel for own vehicle",
+    description: "Fuel expense for company-owned vehicles only.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.REPAIR_MAINTENANCE_OWN_VEHICLE,
+    expenseTypeKey: "REPAIR_MAINTENANCE_OWN_VEHICLE",
+    expenseTypeName: "Repair and maintenance of own vehicle",
+    description: "Repair/maintenance for company-owned vehicles only.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.OFFICE_RENT,
+    expenseTypeKey: "OFFICE_RENT",
+    expenseTypeName: "Office rent",
+    description: "Office rent expense.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.UTILITIES,
+    expenseTypeKey: "UTILITIES",
+    expenseTypeName: "Utilities (electricity, water, internet, phone)",
+    description: "Office electricity, water, internet and phone bills.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.VEHICLE_INSURANCE,
+    expenseTypeKey: "VEHICLE_INSURANCE",
+    expenseTypeName: "Vehicle insurance",
+    description: "Vehicle insurance expense.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.TIRE_SPARE_PARTS,
+    expenseTypeKey: "TIRE_SPARE_PARTS",
+    expenseTypeName: "Tire and spare parts",
+    description: "Tire and spare parts expense.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.DEPRECIATION_OWN_VEHICLE,
+    expenseTypeKey: "DEPRECIATION_OWN_VEHICLE",
+    expenseTypeName: "Depreciation of own vehicle",
+    description: "Depreciation for company-owned vehicles only.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.TRANSPORT,
+    expenseTypeKey: "TRANSPORT",
+    expenseTypeName: "Transport",
+    description: "Transport-related company expense.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.PENALTIES,
+    expenseTypeKey: "PENALTIES",
+    expenseTypeName: "Penalties",
+    description: "Penalty/fine expenses.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.LOAD_UNLOAD,
+    expenseTypeKey: "LOAD_UNLOAD",
+    expenseTypeName: "Load/unload",
+    description: "Loading and unloading expense.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.CLEANING,
+    expenseTypeKey: "CLEANING",
+    expenseTypeName: "Cleaning",
+    description: "Cleaning expense.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.AUDITOR_FEE,
+    expenseTypeKey: "AUDITOR_FEE",
+    expenseTypeName: "Auditor fee",
+    description: "Auditor fee expense.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.BOARD_ALLOWANCE_BANK_FEES,
+    expenseTypeKey: "BOARD_ALLOWANCE_BANK_FEES",
+    expenseTypeName: "Board allowance and bank fees",
+    description: "Board allowance and bank fee expenses.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.STAFF_ALLOWANCES,
+    expenseTypeKey: "STAFF_ALLOWANCES",
+    expenseTypeName: "Staff allowances",
+    description: "Staff allowance expenses.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.PRINTING,
+    expenseTypeKey: "PRINTING",
+    expenseTypeName: "Printing",
+    description: "Printing expense.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.OFFICE_REPAIR_MAINTENANCE,
+    expenseTypeKey: "OFFICE_REPAIR_MAINTENANCE",
+    expenseTypeName: "Repair and maintenance of office",
+    description: "Office repair and maintenance expense.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.TAX,
+    expenseTypeKey: "TAX",
+    expenseTypeName: "Tax",
+    description: "Tax expense.",
+  },
+  {
+    companyExpenseTypeUniqueId: companyExpenseTypes.OTHER,
+    expenseTypeKey: "OTHER",
+    expenseTypeName: "Other expense",
+    description: "Other company expense (use note for details).",
+  },
+];
+
+const companyIncomeTypes = {
+  TRANSPORT_OWN_VEHICLE: "e8a2b0d2-0001-4000-8000-000000000001",
+  SUPPORTER_COMMISSION_COMPANY_ASSIGNED: "e8a2b0d2-0002-4000-8000-000000000002",
+  SUPPORTER_COMMISSION_DIRECT: "e8a2b0d2-0003-4000-8000-000000000003",
+  DJIBOUTY_ENTRANCE_FEE: "e8a2b0d2-0004-4000-8000-000000000004",
+  NEW_SUPPORTER_ENTRANCE_FEE: "e8a2b0d2-0005-4000-8000-000000000005",
+  SUPPORTER_AGREEMENT_FEE: "e8a2b0d2-0006-4000-8000-000000000006",
+  OTHER_MINOR_INCOME: "e8a2b0d2-0007-4000-8000-000000000007",
+};
+
+const companyIncomeTypeList = [
+  {
+    companyIncomeTypeUniqueId: companyIncomeTypes.TRANSPORT_OWN_VEHICLE,
+    incomeTypeKey: "TRANSPORT_OWN_VEHICLE",
+    incomeTypeName: "Transport income (own vehicle)",
+    description: "100% transport income when job is done by company-owned vehicle.",
+  },
+  {
+    companyIncomeTypeUniqueId: companyIncomeTypes.SUPPORTER_COMMISSION_COMPANY_ASSIGNED,
+    incomeTypeKey: "SUPPORTER_COMMISSION_COMPANY_ASSIGNED",
+    incomeTypeName: "Supporter commission (company assigned job)",
+    description: "Company gets 3% when company gives supporter a job (supporter gets 97%).",
+  },
+  {
+    companyIncomeTypeUniqueId: companyIncomeTypes.SUPPORTER_COMMISSION_DIRECT,
+    incomeTypeKey: "SUPPORTER_COMMISSION_DIRECT",
+    incomeTypeName: "Supporter commission (supporter direct job)",
+    description: "Company gets 1.5% when supporter does job directly (supporter gets 98.5%).",
+  },
+  {
+    companyIncomeTypeUniqueId: companyIncomeTypes.DJIBOUTY_ENTRANCE_FEE,
+    incomeTypeKey: "DJIBOUTY_ENTRANCE_FEE",
+    incomeTypeName: "Djibouti entrance facilitation fee",
+    description: "Fee collected from supporter for Djibouti entrance facilitation.",
+  },
+  {
+    companyIncomeTypeUniqueId: companyIncomeTypes.NEW_SUPPORTER_ENTRANCE_FEE,
+    incomeTypeKey: "NEW_SUPPORTER_ENTRANCE_FEE",
+    incomeTypeName: "New supporter entrance fee",
+    description: "Entrance/joining fee from new supporters.",
+  },
+  {
+    companyIncomeTypeUniqueId: companyIncomeTypes.SUPPORTER_AGREEMENT_FEE,
+    incomeTypeKey: "SUPPORTER_AGREEMENT_FEE",
+    incomeTypeName: "Supporter agreement/management fee",
+    description: "Income from making/managing supporter agreements.",
+  },
+  {
+    companyIncomeTypeUniqueId: companyIncomeTypes.OTHER_MINOR_INCOME,
+    incomeTypeKey: "OTHER_MINOR_INCOME",
+    incomeTypeName: "Other minor income",
+    description: "Other minor company income.",
+  },
+];
 const VEHICLE_STATUS_TYPES = {
   ACTIVE: 1,
   INACTIVE: 2,
@@ -1433,6 +1635,10 @@ module.exports = {
   VEHICLE_STATUS_TYPES,
   companyRoles,
   companyRoleList,
+  companyExpenseTypes,
+  companyExpenseTypeList,
+  companyIncomeTypes,
+  companyIncomeTypeList,
   companyDocumentRequirement,
   vehicleDocumentRequirement,
 };

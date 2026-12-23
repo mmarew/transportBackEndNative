@@ -37,4 +37,5 @@ module.exports = [
   require("./22_sessions"),
   require("./23_otp_issuance_throttle"),
   require("./24_receipts"),
+  require("./25_company_finance"),
 ];

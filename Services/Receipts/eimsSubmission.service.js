@@ -20,6 +20,18 @@ const {
 
 const db = () => transactionStorage.getStore() || pool;
 
+const assertNotInDbTransaction = (action) => {
+  if (transactionStorage.getStore()) {
+    throw new AppError(
+      {
+        message: `${action} must not run inside a DB transaction`,
+        code: "EIMS_HTTP_IN_TRANSACTION",
+      },
+      AppError.INTERNAL_SERVER_ERROR,
+    );
+  }
+};
+
 const parseMaybeJson = (v) => {
   if (v === null || v === undefined) return v;
   if (typeof v !== "string") return v;
@@ -179,6 +191,7 @@ const getPreviousIrn = async () => {
 };
 
 async function submitReceiptToEims(jobReciteUniqueId, { actorUserUniqueId, user } = {}) {
+  assertNotInDbTransaction("EIMS submission");
   if (!config.enabled) {
     return {
       message: "EIMS integration is disabled",
@@ -371,6 +384,7 @@ async function submitReceiptToEims(jobReciteUniqueId, { actorUserUniqueId, user 
 }
 
 async function cancelReceiptInEims(jobReciteUniqueId, { reason, actorUserUniqueId, user } = {}) {
+  assertNotInDbTransaction("EIMS cancellation");
   if (!config.enabled) return { cancelled: false, reason: "EIMS_DISABLED" };
   const row = await getById(jobReciteUniqueId);
   if (!row) throw new AppError("Receipt not found", AppError.NOT_FOUND);
@@ -489,6 +503,7 @@ async function submitSalesReceiptToEims(jobReciteUniqueId, { actorUserUniqueId, 
 }
 
 async function verifyReceiptInEims(irn, { actorUserUniqueId } = {}) {
+  assertNotInDbTransaction("EIMS verification");
   const result = await postSigned(eimsPath("verify"), { irn }, { auth: true });
   logger.info("EIMS verification completed", {
     irn,

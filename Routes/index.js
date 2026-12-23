@@ -29,6 +29,10 @@ const routesArray = [
   { path: "/api/finance", handler: require("./finance") }, // All financial routes consolidated
   { path: "/api/transportCompany/receipts", handler: require("./Receipts.routes") },
   { path: "/api/admin/tax-profile", handler: require("./AdminTaxProfile.routes") },
+  {
+    path: "/api/company-finance",
+    handler: require("./CompanyFinanceLedger.routes"),
+  },
   // ── Single-prefix routes (industry-standard: mounted with base prefix) ──
   {
     path: "/api/admin/tariffRateForVehicleType",

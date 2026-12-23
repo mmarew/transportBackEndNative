@@ -1,0 +1,114 @@
+# Transport Company Workflow (Idea Flow)
+
+## 1. Business context
+
+Transport companies are legal entities operating in Ethiopia in the goods transport sector.
+
+### Vehicle ownership types
+- **Own vehicle**: the vehicle belongs to the transport company.
+- **Supporter vehicle**: the vehicle belongs to another owner, but there is an agreement to do jobs together. The linkage is a formal agreement.
+
+## 2. How jobs are received
+
+Jobs come either directly to a company or directly to an individual driver.
+
+- **Job comes to company**: company admin or dispatcher assigns a vehicle/driver to the job.
+- **Job comes to driver directly**: the driver does the job independently (per company agreement/policy).
+
+## 3. Job start documents (driver must have)
+
+When starting a job, the driver must have:
+- Job agreement document with the shipper
+- Job order from dispatcher
+- Prepared waybill from the loading place
+- Customs declaration, if needed
+
+## 4. Job completion / proof of delivery
+
+On arrival at the destination, the driver must receive:
+- Proof of delivery (POD), or
+- Signed waybill
+
+### End-of-job document set (driver must bring to company)
+1. Job agreement document with shipper
+2. Job order from dispatcher
+3. Prepared waybill from loading place
+4. Customs declaration (if needed)
+5. Proof of delivery or signed waybill
+
+## 5. Money collection from shipper
+
+The driver brings the 5 documents to the transport company. The company then sends either a **cash sales invoice** or a **credit sales invoice** to the shipper, depending on the agreement made at the beginning.
+
+- **Cash sales invoice**: company must receive the money immediately.
+- **Credit sales invoice**: company receives the money after the agreed credit period. When payment is collected, the company issues a cash receiving invoice/receipt to show the amount is collected.
+
+## 6. Digital platform fiscal receipt flow (JobRecite / EIMS)
+
+This is the system flow implemented in the transport backend.
+
+### Trigger
+- Receipt creation is triggered by **delivery completion** (not by money received).
+- Only go-forward jobs are handled (no historical backfill).
+
+### Receipt ownership and data
+- Receipt party is always the **transport company** (seller/issuer).
+- Customer is the shipper/company receiving the service.
+- TIN is optional in input, but company TIN/VAT details come from the company's accepted role/document snapshot when available.
+- Amount source for platform journeys: `JourneyDecisions.shippingCostByDriver ?? ShipperRequest.shippingCost`.
+- VAT is configured in `PlatformTaxProfile` (0% or 15%, inclusive or exclusive). VAT is not accepted from client payload.
+
+### Job sources
+- **PLATFORM_JOURNEY**: completed platform journey.
+- **OFF_PLATFORM**: manual company entry for jobs done outside the platform (no synthetic shipper/journey status rows).
+
+### Flow
+1. Journey is completed -> system records an `awaiting_company` receipt trigger (`JobRecite`), best-effort and non-blocking.
+2. Company admin (or system admin) generates/issues the receipt.
+3. Backend commits the receipt in DB first (`pending_fiscal`), then submits the invoice to MoR EIMS **outside the DB transaction**.
+4. On MoR success, backend stores fiscal traceability: IRN, RRN, signed QR, signed invoice, invoice signature, acknowledgement date, status, and audit event.
+5. On MoR failure, receipt remains `pending_fiscal` or `fiscal_failed` with error details; it can be retried manually or by sweep (no data loss).
+6. If EIMS certificate/private key is missing, receipt stays pending with `missing_certificate` status (no crash).
+7. Void: system admin cancels the EIMS fiscal document first; only after successful cancellation is the local receipt marked `voided`.
+
+### EIMS/MoR integration notes
+- Invoice registration is the primary fiscal submission (`/v1/register` or `/v2/register`).
+- Sales receipt (`/v1/receipt/sales`) is a separate MoR operation that requires an existing Invoice IRN; use it when payment collection needs a separate sales receipt record.
+- Signed request envelope: canonical JSON + RSA-SHA512 signature + INSA-issued certificate.
+- Credentials/cert paths are environment-configured; secrets are never stored in DB.
+
+## 7. Payment to supporter vehicle owner
+
+- If the job is from the company and given to a supporter vehicle: company deducts **3%** and pays **97%** to supporter.
+- If the job is done by supporter directly: **1.5%** is deducted to company and **98.5%** goes to supporter.
+- If the job is done by a company-owned vehicle: all income goes to the company.
+
+## 8. Company income sources
+
+- Transport service income (own vehicles and company-managed jobs)
+- Agreement/management fee from supporters
+- Djibouti entrance facilitation fee (when company makes agreement with Ministry of Transport on behalf of supporter)
+- New supporter entrance/joining fee
+- Other minor incomes
+
+## 9. Company expenses
+
+Company has many expenses, including:
+- Salary to driver (not supporter drivers)
+- Allowance to driver (not supporter drivers)
+- Fuel for own vehicles (not supporter vehicles)
+- Repair and maintenance of own vehicles (not supporter vehicles)
+- Office rent, electricity, water, internet, phone bills
+- Vehicle insurance
+- Tire and spare parts
+- Depreciation of own vehicles (not supporter vehicles)
+- Transport
+- Penalties
+- Load/unload
+- Cleaning
+- Auditor fee
+- Board allowance and bank fees
+- Staff allowances
+- Printing
+- Repair and maintenance of office
+- Tax

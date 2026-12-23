@@ -96,6 +96,9 @@ const {
 const {
   createPricing
 } = require("../SubscriptionPlanPricing.service");
+const {
+  ensureCompanyFinanceLookups
+} = require("../CompanyFinance/companyFinance.service");
 
 const installPreDefinedDataForUser = async (user) => {
   const userUniqueId = user?.userUniqueId;
@@ -372,6 +375,11 @@ const installPreDefinedDataForUser = async (user) => {
     ...pricing,
     user
   }), subscriptionPlanPricingSuccess, subscriptionPlanPricingErrors, "subscriptionPlanPricing");
+  try {
+    await ensureCompanyFinanceLookups();
+  } catch (error) {
+    logger.error("Error seeding company finance lookup types", { error: error.message });
+  }
   return {
     message: "Seed data installed successfully",
     data: {
