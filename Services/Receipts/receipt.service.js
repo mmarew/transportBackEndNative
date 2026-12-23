@@ -669,10 +669,11 @@ async function generateReceipt(data, user) {
   const jobSource = data.jobSource || "PLATFORM_JOURNEY";
   const conn = db();
 
-  if (jobSource === "PLATFORM_JOURNEY") {
-    return await generatePlatformReceipt(data, user, conn);
-  }
-  return await generateOffPlatformReceipt(data, user, conn);
+  // Pure DB work: external EIMS HTTP calls must happen only after this
+  // transaction commits (see Controllers/Receipts.controller.js).
+  return jobSource === "PLATFORM_JOURNEY"
+    ? await generatePlatformReceipt(data, user, conn)
+    : await generateOffPlatformReceipt(data, user, conn);
 }
 
 /**
@@ -888,6 +889,7 @@ async function voidReceipt(jobReciteUniqueId, reason, user) {
 }
 
 module.exports = {
+  assertSystemAdmin,
   generateReceipt,
   listReceipts,
   getReceipt,

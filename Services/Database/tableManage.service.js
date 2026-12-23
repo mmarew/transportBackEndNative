@@ -1514,6 +1514,98 @@ const ensureCompanyStatusTables = async (connection) => {
  * Fresh databases get the current shape from Database/schema/*.js and
  * HistoryTables.js.
  */
+/**
+ * Idempotent EIMS fiscal traceability migration for JobRecite plus the
+ * JobReciteEvent audit table. Fresh databases get these from
+ * Database/schema/24_receipts.js; existing deployments get the missing
+ * columns/index/table via information_schema checks.
+ */
+const ensureJobReciteEimsColumns = async (connection) => {
+  const dbName = dbConfig.database;
+
+  const [tableRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.tables
+     WHERE table_schema = ? AND table_name = 'JobRecite'`,
+    [dbName],
+  );
+  if (Number(tableRows[0].cnt) === 0) return;
+
+  const eimsColumns = {
+    eimsDocumentType: "VARCHAR(20) NULL",
+    eimsDocumentNumber: "VARCHAR(100) NULL",
+    eimsInvoiceCounter: "VARCHAR(50) NULL",
+    eimsPreviousIrn: "VARCHAR(100) NULL",
+    eimsIrn: "VARCHAR(100) NULL",
+    eimsRrn: "VARCHAR(100) NULL",
+    eimsSignedQr: "TEXT NULL",
+    eimsSignedInvoice: "LONGTEXT NULL",
+    eimsInvoiceSignature: "TEXT NULL",
+    eimsAckDate: "VARCHAR(50) NULL",
+    eimsCancelledAt: "DATETIME NULL",
+    eimsCancelResponse: "JSON NULL",
+    eimsLastAttemptAt: "DATETIME NULL",
+  };
+
+  const [colRows] = await connection.query(
+    `SELECT column_name AS columnName
+     FROM information_schema.columns
+     WHERE table_schema = ? AND table_name = 'JobRecite'`,
+    [dbName],
+  );
+  const existing = new Set(colRows.map((row) => row.columnName));
+  for (const [columnName, definition] of Object.entries(eimsColumns)) {
+    if (existing.has(columnName)) continue;
+    await connection.query(
+      `ALTER TABLE JobRecite ADD COLUMN \`${columnName}\` ${definition}`,
+    );
+    logger.info(`Migration: added JobRecite.${columnName} column`);
+  }
+
+  const [indexRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.statistics
+     WHERE table_schema = ? AND table_name = 'JobRecite'
+       AND index_name = 'idx_job_recite_eims_irn'`,
+    [dbName],
+  );
+  if (Number(indexRows[0].cnt) === 0) {
+    await connection.query(
+      `ALTER TABLE JobRecite ADD INDEX idx_job_recite_eims_irn (eimsIrn)`,
+    );
+    logger.info("Migration: added JobRecite.idx_job_recite_eims_irn index");
+  }
+
+  const [eventTableRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.tables
+     WHERE table_schema = ? AND table_name = 'JobReciteEvent'`,
+    [dbName],
+  );
+  if (Number(eventTableRows[0].cnt) === 0) {
+    await connection.query(`
+      CREATE TABLE JobReciteEvent (
+          jobReciteEventId BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+          jobReciteEventUniqueId VARCHAR(36) NOT NULL,
+          jobReciteUniqueId VARCHAR(36) NOT NULL,
+          eventType VARCHAR(50) NOT NULL,
+          eventStatus VARCHAR(30) NULL,
+          fiscalProvider VARCHAR(50) NULL,
+          requestPayload JSON NULL,
+          responsePayload JSON NULL,
+          errorCode VARCHAR(100) NULL,
+          errorMessage TEXT NULL,
+          actorUserUniqueId VARCHAR(36) NULL,
+          createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE KEY uk_job_recite_event_unique_id (jobReciteEventUniqueId),
+          KEY idx_job_recite_event_receipt (jobReciteUniqueId, createdAt),
+          CONSTRAINT fk_job_recite_event_receipt
+              FOREIGN KEY (jobReciteUniqueId) REFERENCES JobRecite(jobReciteUniqueId),
+          CONSTRAINT fk_job_recite_event_actor
+              FOREIGN KEY (actorUserUniqueId) REFERENCES Users(userUniqueId)
+      )
+    `);
+    logger.info("Migration: created JobReciteEvent table");
+  }
+};
+
 const runSchemaMigrations = async () => {
   const { database: dbName, ...configWithoutDb } = dbConfig;
   const adminConnection = await mysql.createConnection({
@@ -1550,6 +1642,7 @@ const runSchemaMigrations = async () => {
     await ensureOtpIssuanceThrottleTable(adminConnection);
     await ensureSessionRefreshTokenColumn(adminConnection);
     await ensureCompanyStatusTables(adminConnection);
+    await ensureJobReciteEimsColumns(adminConnection);
     const [[statusActor]] = await adminConnection.query(
       `SELECT userUniqueId FROM Users ORDER BY userId LIMIT 1`,
     );
@@ -1938,6 +2031,7 @@ module.exports = {
   ensureOtpIssuanceThrottleTable,
   ensureSessionRefreshTokenColumn,
   ensureCompanyStatusTables,
+  ensureJobReciteEimsColumns,
   ensureSchemaEnums,
   ensureDriverQueueStatusJourneyMapInt,
   ensureDriverQueueHistorySnapshotShape,

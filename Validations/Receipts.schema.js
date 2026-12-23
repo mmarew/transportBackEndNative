@@ -113,3 +113,7 @@ exports.updateTaxProfile = Joi.object({
 })
   .min(1)
   .unknown(false);
+
+exports.eimsVerify = Joi.object({
+  irn: Joi.string().trim().min(10).max(128).required(),
+}).unknown(false);

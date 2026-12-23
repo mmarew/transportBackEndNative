@@ -231,6 +231,18 @@ const onStartUp = async () => {
         message: reconcileStartError.message,
       });
     }
+
+    // Receipt completion + EIMS fiscal retry sweeps (self-gated by config).
+    try {
+      const {
+        startEimsSweepService,
+      } = require("./Services/Receipts/eimsSweep.service");
+      global.eimsSweepControl = startEimsSweepService({ runImmediately: false });
+    } catch (eimsSweepError) {
+      logger.error("EIMS receipt sweep failed to start", {
+        message: eimsSweepError.message,
+      });
+    }
   } catch (error) {
     logger.error("Startup Error", error);
     process.exit(1);
@@ -286,6 +298,10 @@ const startServer = async () => {
       // Stop Telegram bot polling if it's running
       if (global.telegramPollingControl) {
         global.telegramPollingControl.stop();
+      }
+      // Stop receipt / EIMS sweep if it's running
+      if (global.eimsSweepControl) {
+        global.eimsSweepControl.stop();
       }
 
       server.close(() => {

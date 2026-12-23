@@ -24,7 +24,7 @@ function assertAdmin(user) {
   }
 }
 
-function validateProfileValues({ vatRate, vatMode, defaultCurrency }) {
+function validateProfileValues({ vatRate, vatMode, defaultCurrency, issuerTin }) {
   if (vatRate !== undefined && ![0, 15].includes(Number(vatRate))) {
     throw new AppError("vatRate must be 0 or 15", AppError.BAD_REQUEST);
   }
@@ -33,6 +33,10 @@ function validateProfileValues({ vatRate, vatMode, defaultCurrency }) {
   }
   if (defaultCurrency !== undefined && !/^[A-Z]{3}$/.test(String(defaultCurrency))) {
     throw new AppError("defaultCurrency must be a 3-letter currency code", AppError.BAD_REQUEST);
+  }
+
+  if (issuerTin !== undefined && issuerTin !== null && String(issuerTin).trim() !== "" && !/^[A-Za-z0-9-]{3,50}$/.test(String(issuerTin).trim())) {
+    throw new AppError("issuerTin format is invalid", AppError.BAD_REQUEST);
   }
 }
 

@@ -28,6 +28,18 @@ router.get(
   controller.downloadReceipt,
 );
 
+router.post(
+  EP.ROUTER.SUBMIT_RECEIPT_TO_EIMS,
+  validator(schema.receiptParams, "params"),
+  controller.submitReceiptToEims,
+);
+
+router.get(
+  EP.ROUTER.GET_RECEIPT_EVENTS,
+  validator(schema.receiptParams, "params"),
+  controller.getReceiptFiscalEvents,
+);
+
 router.get(
   EP.ROUTER.GET_RECEIPT_BY_ID,
   validator(schema.receiptParams, "params"),

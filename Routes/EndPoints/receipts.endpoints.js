@@ -5,6 +5,8 @@ const RECEIPTS_ENDPOINTS = {
   GET_RECEIPTS: "/api/transportCompany/receipts",
   GET_RECEIPT_BY_ID: "/api/transportCompany/receipts/:jobReciteUniqueId",
   DOWNLOAD_RECEIPT: "/api/transportCompany/receipts/:jobReciteUniqueId/download",
+  SUBMIT_RECEIPT_TO_EIMS: "/api/transportCompany/receipts/:jobReciteUniqueId/submit-eims",
+  GET_RECEIPT_EVENTS: "/api/transportCompany/receipts/:jobReciteUniqueId/events",
   VOID_RECEIPT: "/api/transportCompany/receipts/:jobReciteUniqueId/void",
 
   ROUTER: {
@@ -12,6 +14,8 @@ const RECEIPTS_ENDPOINTS = {
     GET_RECEIPTS: "/",
     GET_RECEIPT_BY_ID: "/:jobReciteUniqueId",
     DOWNLOAD_RECEIPT: "/:jobReciteUniqueId/download",
+    SUBMIT_RECEIPT_TO_EIMS: "/:jobReciteUniqueId/submit-eims",
+    GET_RECEIPT_EVENTS: "/:jobReciteUniqueId/events",
     VOID_RECEIPT: "/:jobReciteUniqueId/void",
   },
 

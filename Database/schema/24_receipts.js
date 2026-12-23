@@ -79,6 +79,21 @@ CREATE TABLE IF NOT EXISTS JobRecite (
     fiscalLastErrorMessage TEXT NULL,
     fiscalRetryCount INT UNSIGNED NOT NULL DEFAULT 0,
 
+    -- EIMS/MoR fiscal traceability (populated on submission/acknowledgement).
+    eimsDocumentType VARCHAR(20) NULL,
+    eimsDocumentNumber VARCHAR(100) NULL,
+    eimsInvoiceCounter VARCHAR(50) NULL,
+    eimsPreviousIrn VARCHAR(100) NULL,
+    eimsIrn VARCHAR(100) NULL,
+    eimsRrn VARCHAR(100) NULL,
+    eimsSignedQr TEXT NULL,
+    eimsSignedInvoice LONGTEXT NULL,
+    eimsInvoiceSignature TEXT NULL,
+    eimsAckDate VARCHAR(50) NULL,
+    eimsCancelledAt DATETIME NULL,
+    eimsCancelResponse JSON NULL,
+    eimsLastAttemptAt DATETIME NULL,
+
     jobCompletedAt DATETIME NOT NULL,
     issuedAt DATETIME NULL,
     issuedByUserUniqueId VARCHAR(36) NULL,
@@ -101,6 +116,7 @@ CREATE TABLE IF NOT EXISTS JobRecite (
     KEY idx_job_recite_status (receiptStatus),
     KEY idx_job_recite_completed_at (jobCompletedAt),
     KEY idx_job_recite_fiscal_receipt_id (fiscalReceiptId),
+    KEY idx_job_recite_eims_irn (eimsIrn),
     KEY idx_job_recite_company (companyUniqueId),
     CONSTRAINT fk_job_recite_company
         FOREIGN KEY (companyUniqueId) REFERENCES TransportCompany(companyUniqueId),
@@ -110,5 +126,28 @@ CREATE TABLE IF NOT EXISTS JobRecite (
         FOREIGN KEY (issuedByUserUniqueId) REFERENCES Users(userUniqueId),
     CONSTRAINT fk_job_recite_voided_by
         FOREIGN KEY (voidedByUserUniqueId) REFERENCES Users(userUniqueId)
+);
+
+-- JobReciteEvent: append-only audit trail for receipt lifecycle and EIMS attempts.
+-- Request/response payloads are sanitized before storage (no tokens/private keys).
+CREATE TABLE IF NOT EXISTS JobReciteEvent (
+    jobReciteEventId BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    jobReciteEventUniqueId VARCHAR(36) NOT NULL,
+    jobReciteUniqueId VARCHAR(36) NOT NULL,
+    eventType VARCHAR(50) NOT NULL,
+    eventStatus VARCHAR(30) NULL,
+    fiscalProvider VARCHAR(50) NULL,
+    requestPayload JSON NULL,
+    responsePayload JSON NULL,
+    errorCode VARCHAR(100) NULL,
+    errorMessage TEXT NULL,
+    actorUserUniqueId VARCHAR(36) NULL,
+    createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_job_recite_event_unique_id (jobReciteEventUniqueId),
+    KEY idx_job_recite_event_receipt (jobReciteUniqueId, createdAt),
+    CONSTRAINT fk_job_recite_event_receipt
+        FOREIGN KEY (jobReciteUniqueId) REFERENCES JobRecite(jobReciteUniqueId),
+    CONSTRAINT fk_job_recite_event_actor
+        FOREIGN KEY (actorUserUniqueId) REFERENCES Users(userUniqueId)
 );
 `;
