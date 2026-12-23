@@ -45,8 +45,9 @@ const ensureCompanyContext = async () => {
         usersData.companyAdmin.companies = companies;
         companyUniqueId = companies[0].companyUniqueId;
       }
-    } catch (_) {
+    } catch (lookupError) {
       // handled by skip below
+      void lookupError;
     }
   }
   return { token, companyUniqueId };
@@ -243,10 +244,10 @@ const runCompanyFinanceLedgerTests = async () => {
   } finally {
     // best-effort cleanup
     for (const id of createdIncomeIds.filter(Boolean)) {
-      try { await pool.query("DELETE FROM CompanyIncome WHERE companyIncomeUniqueId = ?", [id]); } catch (_) {}
+      try { await pool.query("DELETE FROM CompanyIncome WHERE companyIncomeUniqueId = ?", [id]); } catch (cleanupError) { void cleanupError; }
     }
     for (const id of createdExpenseIds.filter(Boolean)) {
-      try { await pool.query("DELETE FROM CompanyExpense WHERE companyExpenseUniqueId = ?", [id]); } catch (_) {}
+      try { await pool.query("DELETE FROM CompanyExpense WHERE companyExpenseUniqueId = ?", [id]); } catch (cleanupError) { void cleanupError; }
     }
   }
 };

@@ -9,5 +9,5 @@ module.exports = {
   ...activeDrivers,
   ...offlineDrivers,
   ...onlineDrivers,
-  ...unauthorizedDrivers
+  ...unauthorizedDrivers,
 };

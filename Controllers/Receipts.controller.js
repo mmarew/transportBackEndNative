@@ -23,8 +23,11 @@ exports.generateReceipt = async (req, res, next) => {
           actorUserUniqueId: req.user?.userUniqueId,
           user: req.user,
         });
-        if (submitted?.data) {
+        if (submitted?.data?.jobReciteUniqueId) {
           finalResult = { ...result, fiscal: submitted.message, data: submitted.data };
+        } else if (submitted?.message) {
+          // EIMS disabled / skipped: keep the receipt payload intact.
+          finalResult = { ...result, fiscal: submitted.message };
         }
       } catch (error) {
         logger.warn("Receipt saved but EIMS submission failed", {

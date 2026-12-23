@@ -16,7 +16,7 @@ Seeded idempotently by:
 
 - `CompanyExpenseType`, `CompanyIncomeType`: seeded lookup tables.
 - `CompanyExpense`: **`companyExpenseTypeUniqueId` is NOT NULL with FK to `CompanyExpenseType`** — every company expense must be linked to a type. Optional vehicle, driver, journey, reference, note.
-- `CompanyIncome`: type NOT NULL, `sourceType` (`JOURNEY_SETTLEMENT` / `MANUAL`), gross amount, company income amount, supporter payout, snapshotted `commissionRatePercent`, `vehicleRelation`, `jobSource`, and `idempotencyKey` UNIQUE to prevent double-crediting.
+- `CompanyIncome`: type NOT NULL, `sourceType` (`JOURNEY_SETTLEMENT` / `MANUAL`), gross amount, company income amount, supporter payout, snapshotted `commissionRatePercent`, `vehicleRelation`, `jobSource`, and `idempotencyKey` UNIQUE to prevent double-crediting. Settlement fields: `settlementStatus` (`ACCRUED`/`SETTLED`/`REVERSED`, default `ACCRUED`), optional `paymentUniqueId` FK to `JourneyPayments` (settlement link), `settledAt`, `settlementReference`. Journey-derived rows are created as `ACCRUED`; manual rows default to `SETTLED`. Settling/reversing updates the existing row (no duplicate income row).
 
 ## Income derivation (snapshotted at journey completion)
 

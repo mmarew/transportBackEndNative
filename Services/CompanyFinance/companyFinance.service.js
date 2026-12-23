@@ -193,8 +193,10 @@ const listExpenses = async (filters, user) => {
   const conditions = ["e.companyUniqueId = ?", "e.deletedAt IS NULL"];
   const params = [companyUniqueId];
   if (filters.companyExpenseTypeUniqueId) {
-    conditions.push("e.companyExpenseTypeUniqueId = ?");
-    params.push(filters.companyExpenseTypeUniqueId);
+    conditions.push(
+      "(e.companyExpenseTypeUniqueId = ? OR t.expenseTypeKey = ?)",
+    );
+    params.push(filters.companyExpenseTypeUniqueId, filters.companyExpenseTypeUniqueId);
   }
   if (filters.fromDate) {
     conditions.push("e.expenseDate >= ?");
@@ -209,7 +211,10 @@ const listExpenses = async (filters, user) => {
   const offset = (page - 1) * limit;
   const where = `WHERE ${conditions.join(" AND ")}`;
   const [countRows] = await db().query(
-    `SELECT COUNT(*) AS total FROM CompanyExpense e ${where}`,
+    `SELECT COUNT(*) AS total
+       FROM CompanyExpense e
+       JOIN CompanyExpenseType t ON t.companyExpenseTypeUniqueId = e.companyExpenseTypeUniqueId
+       ${where}`,
     params,
   );
   const [rows] = await db().query(
@@ -303,8 +308,10 @@ const listIncomes = async (filters, user) => {
   const conditions = ["i.companyUniqueId = ?", "i.deletedAt IS NULL"];
   const params = [companyUniqueId];
   if (filters.companyIncomeTypeUniqueId) {
-    conditions.push("i.companyIncomeTypeUniqueId = ?");
-    params.push(filters.companyIncomeTypeUniqueId);
+    conditions.push(
+      "(i.companyIncomeTypeUniqueId = ? OR t.incomeTypeKey = ?)",
+    );
+    params.push(filters.companyIncomeTypeUniqueId, filters.companyIncomeTypeUniqueId);
   }
   if (filters.sourceType) {
     conditions.push("i.sourceType = ?");
@@ -331,7 +338,10 @@ const listIncomes = async (filters, user) => {
   const offset = (page - 1) * limit;
   const where = `WHERE ${conditions.join(" AND ")}`;
   const [countRows] = await db().query(
-    `SELECT COUNT(*) AS total FROM CompanyIncome i ${where}`,
+    `SELECT COUNT(*) AS total
+       FROM CompanyIncome i
+       JOIN CompanyIncomeType t ON t.companyIncomeTypeUniqueId = i.companyIncomeTypeUniqueId
+       ${where}`,
     params,
   );
   const [rows] = await db().query(
