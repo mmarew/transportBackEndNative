@@ -10,6 +10,10 @@ const AppError = require("../../Utils/AppError");
 const logger = require("../../Utils/logger");
 const { usersRoles, journeyStatusMap } = require("../../Utils/ListOfSeedData");
 const { getPlatformTaxProfile } = require("./taxProfile.service");
+const { createUser } = require("../User.service");
+const { createNewShipperRequest, createDriverRequest } = require("../../CRUD/Create/CreateData");
+const { createJourneyDecision } = require("../JourneyDecisions.service");
+const { createJourney } = require("../Journey");
 
 const db = () => transactionStorage.getStore() || pool;
 
@@ -122,7 +126,6 @@ async function resolveJourneyForReceipt(journeyUniqueId) {
         sr.originPlace, sr.destinationPlace,
         sr.shippableItemName, sr.shippableItemQtyInQuintal,
         srb.batchUniqueId, srb.targetCompanyUniqueId AS batchTargetCompanyUniqueId,
-        srb.originPlace AS batchOriginPlace, srb.destinationPlace AS batchDestinationPlace,
         srb.shippableItemName AS batchItemName, srb.shippableItemQtyInQuintal AS batchItemQty,
         dr.userUniqueId AS driverUserUniqueId, u.fullName AS driverName,
         driver_cm.companyUniqueId AS driverCompanyUniqueId,
@@ -268,8 +271,9 @@ function buildPlatformServiceSnapshot(journey, amount) {
     journeyDecisionUniqueId: journey.journeyDecisionUniqueId,
     shipperRequestUniqueId: journey.shipperRequestUniqueId,
     batchUniqueId: journey.batchUniqueId,
-    originPlace: journey.originPlace || journey.batchOriginPlace || null,
-    destinationPlace: journey.destinationPlace || journey.batchDestinationPlace || null,
+    // ShipperRequest is the single source of truth for pickup/destination.
+    originPlace: journey.originPlace || null,
+    destinationPlace: journey.destinationPlace || null,
     itemType: journey.shippableItemName || journey.batchItemName || null,
     quantity: quantity === null ? null : Number(quantity),
     unit: quantity === null ? null : "quintal",
@@ -531,6 +535,215 @@ async function getActiveCompanyVehicleByPlate(companyUniqueId, licensePlate) {
   return rows?.[0] || null;
 }
 
+async function resolveOrCreateShipperForOffPlatform(data) {
+  const shipperPhoneNumber = String(data.shipperPhoneNumber || "").trim();
+  if (!shipperPhoneNumber) {
+    throw new AppError("shipperPhoneNumber is required", AppError.BAD_REQUEST);
+  }
+  // Use createUser service: creates shipper if missing, resolves if existing.
+  // "street" avoids OTP-delivery semantics for existing users (internal flow).
+  const result = await createUser({
+    phoneNumber: shipperPhoneNumber,
+    fullName: data.shipperFullName || null,
+    roleId: usersRoles.shipperRoleId,
+    statusId: 1,
+    email: data.shipperEmail || null,
+    requestedFrom: "street",
+    userRoleStatusDescription: "Off-platform shipper (receipt)",
+  });
+
+  if (result?.message === "error") {
+    throw new AppError(
+      result?.error || "Failed to resolve shipper for off-platform job",
+      AppError.BAD_REQUEST,
+    );
+  }
+  const shipperUserUniqueId =
+    result?.data?.userUniqueId || result?.user?.userUniqueId || null;
+  if (!shipperUserUniqueId) {
+    throw new AppError(
+      "Failed to resolve shipper user for off-platform job",
+      AppError.INTERNAL_SERVER_ERROR,
+    );
+  }
+  return { shipperUserUniqueId, shipper: result.data || null };
+}
+
+/**
+ * Off-platform jobs use ShipperRequest as the single source of truth for
+ * pickup/destination. The completed records are created via existing services
+ * (shipper user + shipper request + driver request + journey decision + journey)
+ * with journeyStatusId=9 so they do not enter active matching/queue flows.
+ */
+async function createOffPlatformJourneyRecords({
+  data,
+  companyUniqueId,
+  user,
+  driver,
+  jobCompletedAt,
+}) {
+  const actorUserUniqueId = user?.userUniqueId || null;
+  if (!actorUserUniqueId) {
+    throw new AppError("Authenticated user required for off-platform job", AppError.UNAUTHORIZED);
+  }
+
+  const [[vehicleType]] = await db().query(
+    `SELECT vehicleTypeUniqueId FROM VehicleTypes ORDER BY vehicleTypeId LIMIT 1`,
+  );
+  if (!vehicleType) {
+    throw new AppError("No vehicle type available for off-platform job", AppError.BAD_REQUEST);
+  }
+
+  const roleId =
+    Number(user?.roleId) ||
+    (isAdmin(user) ? Number(usersRoles.adminRoleId) : Number(usersRoles.companyAdminRoleId));
+  const statusId = Number(journeyStatusMap.journeyCompleted); // 9
+  const originPlace = String(data.originPlace).trim();
+  const destinationPlace = data.destinationPlace ? String(data.destinationPlace).trim() : "";
+  const originLatitude = Number(data.originLatitude ?? 0);
+  const originLongitude = Number(data.originLongitude ?? 0);
+  const destinationLatitude = Number(data.destinationLatitude ?? 0);
+  const destinationLongitude = Number(data.destinationLongitude ?? 0);
+  const shippingCost = Number(data.amount);
+
+  const { shipperUserUniqueId } = await resolveOrCreateShipperForOffPlatform(data);
+
+  const shipperRequestBatchUniqueId = uuidv4();
+  const shipperRequestBody = {
+    shipperRequestBatchUniqueId,
+    userUniqueId: shipperUserUniqueId,
+    shipperRequestCreatedBy: actorUserUniqueId,
+    shipperRequestCreatedByRoleId: roleId,
+    numberOfVehicles: 1,
+    requestMode: "company_target",
+    targetCompanyUniqueId: companyUniqueId,
+    vehicle: { vehicleTypeUniqueId: vehicleType.vehicleTypeUniqueId },
+    originLocation: {
+      latitude: originLatitude,
+      longitude: originLongitude,
+      description: originPlace,
+    },
+    destination: {
+      latitude: destinationLatitude,
+      longitude: destinationLongitude,
+      description: destinationPlace,
+    },
+    shippingDate: jobCompletedAt,
+    deliveryDate: jobCompletedAt,
+    shippingCost,
+    shippableItemName: data.serviceDescription || "Transport service",
+    shippableItemQtyInQuintal: null,
+    isPodRequired: false,
+    isBiddingApproved: false,
+  };
+
+  // Batch header first (createNewShipperRequest does not upsert it). Inserted
+  // directly to avoid company-target batch notifications for completed off-platform jobs.
+  await db().query(
+    `INSERT INTO ShipperRequestBatch
+      (batchUniqueId, shipperUserUniqueId, vehicleTypeUniqueId, totalVehicles,
+       requestMode, targetCompanyUniqueId,
+       originLatitude, originLongitude, originPlace,
+       destinationLatitude, destinationLongitude, destinationPlace,
+       shippableItemName, shippingCost, deliveryDate, isPodRequired,
+       batchCreatedBy, batchCreatedByRoleId, journeyStatusId, batchCreatedAt)
+     VALUES (?, ?, ?, 1, 'company_target', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?, ?, ?)`,
+    [
+      shipperRequestBatchUniqueId,
+      shipperUserUniqueId,
+      vehicleType.vehicleTypeUniqueId,
+      companyUniqueId,
+      originLatitude,
+      originLongitude,
+      originPlace,
+      destinationLatitude,
+      destinationLongitude,
+      destinationPlace,
+      data.serviceDescription || "Transport service",
+      shippingCost,
+      jobCompletedAt,
+      actorUserUniqueId,
+      roleId,
+      statusId,
+      currentDate(),
+    ],
+  );
+
+  // 1) ShipperRequest via existing service.
+  const shipperRequestResult = await createNewShipperRequest(
+    shipperRequestBody,
+    shipperUserUniqueId,
+    statusId,
+  );
+  const shipperRequest = shipperRequestResult?.data?.[0];
+  if (!shipperRequest?.shipperRequestId || !shipperRequest?.shipperRequestUniqueId) {
+    throw new AppError("Failed to create off-platform ShipperRequest", AppError.INTERNAL_SERVER_ERROR);
+  }
+
+  // 2) DriverRequest (completed, so it does not count as active).
+  const driverRequestResult = await createDriverRequest(
+    {
+      currentLocation: {
+        latitude: originLatitude,
+        longitude: originLongitude,
+        description: originPlace,
+      },
+    },
+    driver.userUniqueId,
+    statusId,
+  );
+  const driverRequest = driverRequestResult?.data?.[0];
+  if (!driverRequest?.driverRequestId) {
+    throw new AppError("Failed to create off-platform DriverRequest", AppError.INTERNAL_SERVER_ERROR);
+  }
+
+  // 3) JourneyDecision.
+  const decisionResult = await createJourneyDecision(
+    {
+      shipperRequestId: shipperRequest.shipperRequestId,
+      driverRequestId: driverRequest.driverRequestId,
+      journeyStatusId: statusId,
+      decisionTime: jobCompletedAt,
+      decisionBy: "company",
+      shippingDateByDriver: jobCompletedAt,
+      deliveryDateByDriver: jobCompletedAt,
+      shippingCostByDriver: shippingCost,
+      journeyDecisionCreatedBy: actorUserUniqueId,
+    },
+  );
+  const decision = decisionResult?.data?.[0];
+  if (!decision?.journeyDecisionUniqueId) {
+    throw new AppError("Failed to create off-platform JourneyDecision", AppError.INTERNAL_SERVER_ERROR);
+  }
+
+  // 4) Journey (completed).
+  const journeyResult = await createJourney({
+    journeyDecisionUniqueId: decision.journeyDecisionUniqueId,
+    journeyStartedAt: jobCompletedAt,
+    journeyCompletedAt: jobCompletedAt,
+    fare: shippingCost,
+    journeyStatusId: statusId,
+    journeyCreatedBy: actorUserUniqueId,
+    journeyStartingLat: originLatitude,
+    journeyStartingLng: originLongitude,
+    journeyCompletingLat: destinationLatitude,
+    journeyCompletingLng: destinationLongitude,
+  });
+  const journey = journeyResult?.data?.[0];
+
+  return {
+    shipperRequestUniqueId: shipperRequest.shipperRequestUniqueId,
+    shipperRequestBatchUniqueId,
+    journeyStatusId: statusId,
+    originPlace,
+    destinationPlace,
+    shipperUserUniqueId,
+    driverRequestUniqueId: driverRequest.driverRequestUniqueId || null,
+    journeyDecisionUniqueId: decision.journeyDecisionUniqueId,
+    journeyUniqueId: journey?.journeyUniqueId || null,
+  };
+}
+
 async function generateOffPlatformReceipt(data, user, conn) {
   const companyUniqueId = await resolveCompanyUniqueIdForUser(user, data.companyUniqueId);
   const company = await getCompany(companyUniqueId);
@@ -577,12 +790,22 @@ async function generateOffPlatformReceipt(data, user, conn) {
   const tinFromDocs = await getCompanyTinFromDocuments(companyUniqueId);
   const companyJobId = await nextCompanyJobId(companyUniqueId, conn);
   const receiptUniqueId = uuidv4();
-  const jobUniqueId = uuidv4();
   const now = currentDate();
   const jobCompletedAt = toMysqlDateTime(data.jobCompletedAt);
   if (!jobCompletedAt) {
     throw new AppError("Invalid jobCompletedAt", AppError.BAD_REQUEST);
   }
+
+  // ShipperRequest (status 9 = journeyCompleted) is the single source of truth
+  // for off-platform location; the receipt snapshots the persisted values.
+  const offPlatform = await createOffPlatformJourneyRecords({
+    data,
+    companyUniqueId,
+    user,
+    driver,
+    jobCompletedAt,
+  });
+  const jobUniqueId = offPlatform.shipperRequestUniqueId;
 
   const row = {
     jobReciteUniqueId: receiptUniqueId,
@@ -612,8 +835,15 @@ async function generateOffPlatformReceipt(data, user, conn) {
       jobType: "TRANSPORT_JOURNEY",
       jobSource: "OFF_PLATFORM",
       serviceDescription: data.serviceDescription,
-      originPlace: data.originPlace || null,
-      destinationPlace: data.destinationPlace || null,
+      shipperRequestUniqueId: offPlatform.shipperRequestUniqueId,
+      shipperRequestBatchUniqueId: offPlatform.shipperRequestBatchUniqueId,
+      journeyStatusId: Number(offPlatform.journeyStatusId),
+      journeyDecisionUniqueId: offPlatform.journeyDecisionUniqueId,
+      journeyUniqueId: offPlatform.journeyUniqueId,
+      driverRequestUniqueId: offPlatform.driverRequestUniqueId,
+      shipperUserUniqueId: offPlatform.shipperUserUniqueId,
+      originPlace: offPlatform.originPlace,
+      destinationPlace: offPlatform.destinationPlace || null,
       amount: Number(data.amount),
       driverPhone: driver.phoneNumber,
       driverUserUniqueId: driver.userUniqueId,
@@ -655,6 +885,30 @@ async function generateOffPlatformReceipt(data, user, conn) {
         [companyUniqueId, idempotencyKey],
       );
       if (existingRows?.[0]) {
+        // Avoid orphaning records created for this losing race (transaction will commit).
+        if (offPlatform.journeyUniqueId) {
+          await conn.query(`DELETE FROM Journey WHERE journeyUniqueId = ?`, [
+            offPlatform.journeyUniqueId,
+          ]);
+        }
+        await conn.query(
+          `DELETE FROM JourneyDecisions WHERE journeyDecisionUniqueId = ?`,
+          [offPlatform.journeyDecisionUniqueId],
+        );
+        if (offPlatform.driverRequestUniqueId) {
+          await conn.query(
+            `DELETE FROM DriverRequest WHERE driverRequestUniqueId = ?`,
+            [offPlatform.driverRequestUniqueId],
+          );
+        }
+        await conn.query(
+          `DELETE FROM ShipperRequest WHERE shipperRequestUniqueId = ?`,
+          [offPlatform.shipperRequestUniqueId],
+        );
+        await conn.query(
+          `DELETE FROM ShipperRequestBatch WHERE batchUniqueId = ?`,
+          [offPlatform.shipperRequestBatchUniqueId],
+        );
         return { message: "Receipt already exists", data: toReceiptResponse(existingRows[0]) };
       }
     }

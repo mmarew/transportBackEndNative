@@ -28,14 +28,42 @@ exports.generateReceipt = Joi.object({
     then: Joi.string().trim().max(2000).required(),
     otherwise: Joi.forbidden(),
   }),
+  shipperPhoneNumber: Joi.when("jobSource", {
+    is: "OFF_PLATFORM",
+    then: Joi.string()
+      .trim()
+      .pattern(/^\+?[0-9]{7,20}$/)
+      .required(),
+    otherwise: Joi.forbidden(),
+  }),
   originPlace: Joi.when("jobSource", {
     is: "OFF_PLATFORM",
-    then: Joi.string().trim().max(255).allow("", null).optional(),
+    then: Joi.string().trim().min(1).max(255).required(),
     otherwise: Joi.forbidden(),
   }),
   destinationPlace: Joi.when("jobSource", {
     is: "OFF_PLATFORM",
     then: Joi.string().trim().max(255).allow("", null).optional(),
+    otherwise: Joi.forbidden(),
+  }),
+  originLatitude: Joi.when("jobSource", {
+    is: "OFF_PLATFORM",
+    then: Joi.number().min(-90).max(90).precision(8).optional(),
+    otherwise: Joi.forbidden(),
+  }),
+  originLongitude: Joi.when("jobSource", {
+    is: "OFF_PLATFORM",
+    then: Joi.number().min(-180).max(180).precision(8).optional(),
+    otherwise: Joi.forbidden(),
+  }),
+  destinationLatitude: Joi.when("jobSource", {
+    is: "OFF_PLATFORM",
+    then: Joi.number().min(-90).max(90).precision(8).optional(),
+    otherwise: Joi.forbidden(),
+  }),
+  destinationLongitude: Joi.when("jobSource", {
+    is: "OFF_PLATFORM",
+    then: Joi.number().min(-180).max(180).precision(8).optional(),
     otherwise: Joi.forbidden(),
   }),
   amount: Joi.when("jobSource", {

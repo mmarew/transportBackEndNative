@@ -60,7 +60,7 @@ This is the system flow implemented in the transport backend.
 
 ### Job sources
 - **PLATFORM_JOURNEY**: completed platform journey.
-- **OFF_PLATFORM**: manual company entry for jobs done outside the platform (no synthetic shipper/journey status rows).
+- **OFF_PLATFORM**: manual company entry for jobs done outside the platform. Creates a completed `ShipperRequest` (`journeyStatusId = 9`) as the single source of truth for pickup/destination; no synthetic `DriverRequest`/`JourneyDecision`/`Journey` rows.
 
 ### Flow
 1. Journey is completed -> system records an `awaiting_company` receipt trigger (`JobRecite`), best-effort and non-blocking.

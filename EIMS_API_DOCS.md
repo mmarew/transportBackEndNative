@@ -39,6 +39,7 @@ See `EIMS_INTEGRATION.md` for `.env` keys, certificate/signing setup, and contra
   "originPlace": "Addis Ababa",
   "destinationPlace": "Dire Dawa",
   "amount": 1000,
+  "shipperPhoneNumber": "+251922000001",
   "driverPhone": "+251911234567",
   "vehiclePlate": "AA-12345",
   "externalJobReference": "MANUAL-001",
@@ -46,7 +47,9 @@ See `EIMS_INTEGRATION.md` for `.env` keys, certificate/signing setup, and contra
   "customerTin": "0999930000"
 }
 ```
-Required for `OFF_PLATFORM`: `jobCompletedAt`, `serviceDescription`, `amount` (> 0), `driverPhone` (active driver of the company). `companyUniqueId` optional when the company admin belongs to exactly one company. `idempotencyKey` makes retries safe.
+Required for `OFF_PLATFORM`: `jobCompletedAt`, `serviceDescription`, `originPlace` (pickup), `amount` (> 0), `shipperPhoneNumber` (shipper; created/resolved via the create-user service), `driverPhone` (active driver of the company). Optional: `destinationPlace`, `originLatitude`/`originLongitude`/`destinationLatitude`/`destinationLongitude`, `vehiclePlate`, `externalJobReference`, `companyUniqueId` (optional when the company admin belongs to exactly one company), `customerTin`, `idempotencyKey` (makes retries safe).
+
+Off-platform generation creates completed records via existing services (create user for shipper, `ShipperRequest` + batch, `DriverRequest`, `JourneyDecision`, `Journey`) with `journeyStatusId = 9` (`journeyCompleted`) so they do not enter active matching/queue flows. **`ShipperRequest` remains the single source of truth for pickup/destination**. `JobRecite.jobUniqueId = ShipperRequest.shipperRequestUniqueId`, and `JobRecite.serviceSnapshot` copies `originPlace`/`destinationPlace` from that persisted row.
 
 **Behavior:** DB transaction commits the `JobRecite` row (`pending_fiscal`), then EIMS invoice registration is attempted **outside** the transaction (best-effort; failure never loses the receipt). Response includes `fiscal` / `fiscalError` plus the updated receipt (`receiptStatus`, `fiscalStatus`, `eimsIrn`, `eimsSignedQr`, `fiscalLastErrorCode`, ...).
 

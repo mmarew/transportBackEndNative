@@ -157,6 +157,7 @@ const runReceiptTests = async () => {
     originPlace: "Adama",
     destinationPlace: "Addis Ababa",
     amount: 1000,
+    shipperPhoneNumber: usersData.shipper.phoneNumber,
     driverPhone,
     ...(fleetPlate ? { vehiclePlate: fleetPlate } : {}),
     idempotencyKey,
@@ -193,7 +194,43 @@ const runReceiptTests = async () => {
   assert(Number(receipt.totalAmount) === 1150, "Total amount should be 1150");
   assert(receipt.receiptStatus === "pending_fiscal", "Receipt should be pending_fiscal");
   assert(String(receipt.receiptNumber || "").startsWith("JR-"), "Receipt number format is wrong");
+  assert(
+    receipt.serviceSnapshot?.originPlace === offPayload.originPlace &&
+      receipt.serviceSnapshot?.destinationPlace === offPayload.destinationPlace,
+    "serviceSnapshot must copy pickup/destination from ShipperRequest",
+  );
+  const [srRows] = await pool.query(
+    `SELECT shipperRequestUniqueId, journeyStatusId, originPlace, destinationPlace
+       FROM ShipperRequest WHERE shipperRequestUniqueId = ? LIMIT 1`,
+    [receipt.jobUniqueId],
+  );
+  const sr = srRows?.[0];
+  assert(sr, "Off-platform receipt must link to a ShipperRequest");
+  assert(Number(sr.journeyStatusId) === 9, "Off-platform ShipperRequest status must be 9");
+  assert(
+    sr.originPlace === offPayload.originPlace && sr.destinationPlace === offPayload.destinationPlace,
+    "ShipperRequest must be the source of pickup/destination",
+  );
   console.log(`✅ Off-platform receipt generated: ${receipt.receiptNumber}`);
+
+  await expectStatus(
+    "originPlace (pickup) is required",
+    axios.post(
+      RECEIPTS_URL + "/generate",
+      { ...offPayload, originPlace: undefined, idempotencyKey: `${idempotencyKey}-no-origin` },
+      authConfig(companyToken),
+    ),
+    400,
+  );
+  await expectStatus(
+    "shipperPhoneNumber is required",
+    axios.post(
+      RECEIPTS_URL + "/generate",
+      { ...offPayload, shipperPhoneNumber: undefined, idempotencyKey: `${idempotencyKey}-no-shipper` },
+      authConfig(companyToken),
+    ),
+    400,
+  );
 
   const idem = await axios.post(
     RECEIPTS_URL + "/generate",
@@ -203,6 +240,14 @@ const runReceiptTests = async () => {
   assert(
     idem.data?.data?.jobReciteUniqueId === receipt.jobReciteUniqueId,
     "Same idempotencyKey must return the same receipt",
+  );
+  const [srAfterIdem] = await pool.query(
+    `SELECT COUNT(*) AS cnt FROM ShipperRequest WHERE shipperRequestUniqueId = ?`,
+    [receipt.jobUniqueId],
+  );
+  assert(
+    Number(srAfterIdem?.[0]?.cnt) === 1,
+    "Idempotent retry must not create a duplicate ShipperRequest",
   );
   console.log("✅ Idempotency key returns the same receipt");
 
@@ -278,11 +323,20 @@ const runReceiptTests = async () => {
   const [journeys] = await pool.query(
     `SELECT j.journeyUniqueId
        FROM Journey j
+       JOIN JourneyDecisions jd ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
+       LEFT JOIN ShipperRequest sr ON sr.shipperRequestId = jd.shipperRequestId
+       LEFT JOIN ShipperRequestBatch srb ON srb.batchUniqueId = sr.shipperRequestBatchUniqueId
+       LEFT JOIN CompanyBidVehicleAssignment cbva
+         ON cbva.journeyDecisionUniqueId = jd.journeyDecisionUniqueId
+        AND cbva.assignmentDeletedAt IS NULL
+       LEFT JOIN CompanyBidRequest cbr
+         ON cbr.companyBidRequestUniqueId = cbva.companyBidRequestUniqueId
        LEFT JOIN JobRecite r
          ON r.jobUniqueId = j.journeyUniqueId
         AND r.jobType = 'TRANSPORT_JOURNEY'
         AND r.transactionType = 'JOB_COMPLETION'
       WHERE j.journeyStatusId = 9 AND r.jobReciteId IS NULL
+        AND COALESCE(sr.targetCompanyUniqueId, srb.targetCompanyUniqueId, cbr.companyUniqueId) IS NOT NULL
       LIMIT 1`,
   );
   if (!journeys?.length) {

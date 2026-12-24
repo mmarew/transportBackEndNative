@@ -97,13 +97,13 @@ For batch shipments: one receipt per completed journey/order.
 - fiscal response stored, or pending retry state
 
 ### Off-platform jobs
-- No `Journey` row exists. The company admin enters the job details directly in the generate call.
-- Required manual data: company (caller's company), job completion date, service description (origin/destination/item/quantity), amount, optional driver name or driver user, optional vehicle.
-- `JobRecite.jobUniqueId` is a server-generated UUID for off-platform jobs. `jobSource='OFF_PLATFORM'`.
-- **Do not create fake `ShipperRequest` / `DriverRequest` / `JourneyDecision` / `Journey` rows at status 9.** Those rows carry side effects: matching, bidding, queue slots, commission/subscription, driver balance credit, shipper notifications, POD auto-confirm. A synthetic row would trigger or distort them. The receipt uses its own immutable snapshots, so it does not need a `Journey` join.
-- If a full platform record is ever needed, it must be a separate feature with a dedicated flag and side-effect guards. Not part of this receipt feature.
+- Company admin enters the job details directly in the generate call.
+- Required manual data: company (caller's company), job completion date, service description, `originPlace` (pickup), amount, `shipperPhoneNumber` (shipper), active driver phone; optional `destinationPlace` and coordinates, optional vehicle.
+- Records are created via existing services to keep the path small and consistent: resolve/create shipper via the create-user service (`createUser`), then create `ShipperRequest`/batch, `DriverRequest`, `JourneyDecision`, and `Journey` with `journeyStatusId = 9` (`journeyCompleted`).
+- **ShipperRequest is the single source of truth for pickup/destination**. `JobRecite.jobUniqueId = ShipperRequest.shipperRequestUniqueId`, and `JobRecite.serviceSnapshot` snapshots the persisted `originPlace`/`destinationPlace`.
+- Because rows are born completed (status 9), they do not enter active matching/queue flows; completion-side effects (commission/balance/POD notifications) are not triggered by this path.
 - Same VAT rule from `PlatformTaxProfile`, same optional TIN, same fiscal integration and idempotency.
-- No duplicate guard by journey. A duplicate manual submit is caught by an optional client idempotency key or a short duplicate check (company + driver + date + amount).
+- No duplicate guard by journey. A duplicate manual submit is caught by an optional client idempotency key (which also cleans up the created completed records on the losing race).
 
 ### Payment note
 Payment is not the trigger. Store payment status separately as an ENUM (`unpaid`, `paid`, `settled_external`) for reporting only.
@@ -244,8 +244,8 @@ Use `reciteformats.html` as the visual reference for the VAT Cash Sales Invoice 
 ### C. Off-platform job (manual by company)
 `POST /api/transportCompany/receipts/generate` with `jobSource: "OFF_PLATFORM"` and no `journeyUniqueId`.
 1. Company admin only (own company). System admin can issue for any company.
-2. Validate manual fields: `jobCompletedAt`, `serviceDescription`, origin/destination, `amount` (> 0), optional driver name and vehicle.
-3. `jobUniqueId` = server-generated UUID. `externalJobReference` = optional company reference.
+2. Validate manual fields: `jobCompletedAt`, `serviceDescription`, `originPlace` (required), optional `destinationPlace`/coordinates, `amount` (> 0), `shipperPhoneNumber`, active `driverPhone`, optional vehicle.
+3. Resolve/create the shipper via `createUser` service (requestedFrom `system`), then create completed `ShipperRequest` (+ batch), `DriverRequest`, `JourneyDecision`, and `Journey` via existing services with `journeyStatusId = 9`. `jobUniqueId = ShipperRequest.shipperRequestUniqueId`; `originPlace`/`destinationPlace` are snapshotted from that row.
 4. VAT from `PlatformTaxProfile`. Customer snapshot from company data and role documents, or from `customerTin` when the documents have no TIN.
 5. Same fiscal call, idempotency, retry and download path as a platform journey.
 
@@ -281,6 +281,10 @@ Request body for generate (off-platform job):
   "serviceDescription": "Transport of 200 quintal teff, Adama to Addis Ababa",
   "originPlace": "Adama",
   "destinationPlace": "Addis Ababa",
+  "originLatitude": 8.54,
+  "originLongitude": 39.27,
+  "destinationLatitude": 9.03,
+  "destinationLongitude": 38.74,
   "amount": 45000,
   "driverPhone": "Required. Must be an active member of the company with the driver role.",
   "vehiclePlate": "Optional. If sent, must be an active vehicle in the company fleet (CompanyVehicle).",
