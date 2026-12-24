@@ -10,10 +10,7 @@ const AppError = require("../Utils/AppError");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 const { assignVehicle } = require("../Services/CompanyVehicle.service");
 const { currentDate } = require("../Utils/CurrentDate");
-const {
-  HTTP_STATUS,
-  VEHICLE_REGISTRATION,
-} = require("../Utils/Constants");
+const { HTTP_STATUS, VEHICLE_REGISTRATION } = require("../Utils/Constants");
 const { assertCompanyAccess } = require("../Services/CompanyHelper.service");
 const {
   assertDriverHasNoOtherActiveCompanyAssociation,
@@ -24,12 +21,12 @@ const createVehicleController = async (req, res, next) => {
     const requestedTarget = req?.params?.driverUserUniqueId;
     const user = req?.user;
     const roleId = user?.roleId;
-    const noDriverAssigned =
-      requestedTarget === VEHICLE_REGISTRATION.NO_DRIVER;
+    const noDriverAssigned = requestedTarget === VEHICLE_REGISTRATION.NO_DRIVER;
 
     const isPlatformAdmin =
       roleId === usersRoles.adminRoleId ||
-      roleId === usersRoles.supperAdminRoleId;
+      roleId === usersRoles.supperAdminRoleId ||
+      roleId === usersRoles.driverRoleId;
     const isCompanyAdmin = roleId === usersRoles.companyAdminRoleId;
     const isDriver = roleId === usersRoles.driverRoleId;
 
@@ -94,39 +91,42 @@ const createVehicleController = async (req, res, next) => {
       });
     }
 
-    const response = await executeInTransaction(async () => {
-      // 1. Create the vehicle (driver/ownership links are added only for the
-      //    driver's first active vehicle, or when no driver is assigned)
-      const vehicleResponse = await createVehicle(
-        req.body,
-        user,
-        driverUserUniqueId,
-        {
-          vehicleOnly: noDriverAssigned,
-          companyUniqueId,
-          isDriverOwnerOfVehicle: req.body?.isDriverOwnerOfVehicle,
-        },
-      );
+    const response = await executeInTransaction(
+      async () => {
+        // 1. Create the vehicle (driver/ownership links are added only for the
+        //    driver's first active vehicle, or when no driver is assigned)
+        const vehicleResponse = await createVehicle(
+          req.body,
+          user,
+          driverUserUniqueId,
+          {
+            vehicleOnly: noDriverAssigned,
+            companyUniqueId,
+            isDriverOwnerOfVehicle: req.body?.isDriverOwnerOfVehicle,
+          },
+        );
 
-      const { vehicleUniqueId } = vehicleResponse.data;
+        const { vehicleUniqueId } = vehicleResponse.data;
 
-      /**
-       * AUTOMATED FLEET ASSIGNMENT:
-       * If a companyUniqueId is provided in the request body, link this vehicle
-       * to the company fleet in the same transaction. For a company admin's
-       * unassigned vehicle this is what makes it a company vehicle.
-       */
-      if (companyUniqueId) {
-        await assignVehicle({
-          companyUniqueId,
-          vehicleUniqueId,
-          assignmentStartDate: currentDate(),
-          createdByUserUniqueId: user?.userUniqueId,
-        });
-      }
+        /**
+         * AUTOMATED FLEET ASSIGNMENT:
+         * If a companyUniqueId is provided in the request body, link this vehicle
+         * to the company fleet in the same transaction. For a company admin's
+         * unassigned vehicle this is what makes it a company vehicle.
+         */
+        if (companyUniqueId) {
+          await assignVehicle({
+            companyUniqueId,
+            vehicleUniqueId,
+            assignmentStartDate: currentDate(),
+            createdByUserUniqueId: user?.userUniqueId,
+          });
+        }
 
-      return vehicleResponse;
-    }, { timeout: 90000 }); // 90s — createVehicle chains 5+ DB calls on remote server
+        return vehicleResponse;
+      },
+      { timeout: 90000 },
+    ); // 90s — createVehicle chains 5+ DB calls on remote server
     ServerResponder(res, response, HTTP_STATUS.CREATED);
   } catch (error) {
     next(error);
@@ -175,7 +175,10 @@ const getVehiclesController = async (req, res, next) => {
     } else if (roleId === usersRoles.driverRoleId) {
       if (ownerUserUniqueId !== user?.userUniqueId) {
         return next(
-          new AppError("You can't get vehicles for another driver", AppError.FORBIDDEN),
+          new AppError(
+            "You can't get vehicles for another driver",
+            AppError.FORBIDDEN,
+          ),
         );
       }
     }
