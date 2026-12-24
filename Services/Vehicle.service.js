@@ -58,28 +58,34 @@ const createVehicle = async (data, user, driverUserUniqueId, options = {}) => {
   });
   let vehicleUniqueId = existingVehicle?.[0]?.vehicleUniqueId;
 
-  // Idempotency is per plate, not per driver. Re-posting the SAME plate for a
-  // driver who is already assigned to it is a no-op. A driver who registered a
-  // different plate earlier must still be able to register this new plate —
-  // otherwise the old vehicle is returned, fleet assignment targets that old
-  // vehicle, and the new plate is reported as "already registered".
-  if (!vehicleOnly && driverUserUniqueId && vehicleUniqueId) {
-    const activeAssignmentForPlate = await getData({
+  // One driver may actively drive only one vehicle. Check BEFORE inserting a
+  // new Vehicle row so we never create an unlinked vehicle when the driver
+  // already has another active vehicle.
+  if (!vehicleOnly && driverUserUniqueId) {
+    const activeAssignments = await getData({
       tableName: "VehicleDriver",
       conditions: {
-        vehicleUniqueId,
         driverUserUniqueId,
         driverLinkStatus: "active",
+        vehicleDriverDeletedAt: null,
+        assignmentEndDate: null,
       },
     });
-    if (activeAssignmentForPlate?.length > 0) {
-      return {
-        message: "Vehicle created successfully",
-        data: {
-          message: "Driver already has an active vehicle",
-          vehicleUniqueId,
-        },
-      };
+    const activeLink = activeAssignments?.[0];
+    if (activeLink) {
+      if (vehicleUniqueId && activeLink.vehicleUniqueId === vehicleUniqueId) {
+        return {
+          message: "Vehicle created successfully",
+          data: {
+            message: "Driver already has an active vehicle",
+            vehicleUniqueId,
+          },
+        };
+      }
+      throw new AppError(
+        "Driver already has an active vehicle",
+        AppError.CONFLICT,
+      );
     }
   }
 
@@ -122,41 +128,6 @@ const createVehicle = async (data, user, driverUserUniqueId, options = {}) => {
     };
   }
 
-  // One driver may actively drive only one vehicle. If this driver already
-  // has an active vehicle on a different plate, register the new plate as a
-  // Vehicle row only: do NOT create a VehicleOwnership or VehicleDriver row
-  // and do NOT move the existing relation onto the new vehicle.
-  let driverHasOtherVehicle = false;
-  if (driverUserUniqueId) {
-    const activeAssignments = await getData({
-      tableName: "VehicleDriver",
-      conditions: { driverUserUniqueId, driverLinkStatus: "active" },
-    });
-    driverHasOtherVehicle = (activeAssignments || []).some(
-      (assignment) => assignment.vehicleUniqueId !== vehicleUniqueId,
-    );
-  }
-
-  if (driverHasOtherVehicle) {
-    // The driver cannot take a second active VehicleDriver link, but a company
-    // that registered this vehicle still legally owns it.
-    if (companyOwnsVehicle) {
-      await ensureVehicleOwnership({
-        vehicleUniqueId,
-        ownerUniqueId: companyUniqueId,
-        roleId: usersRoles.companyRoleId,
-        createdByUserUniqueId: user?.userUniqueId,
-      });
-    }
-    return {
-      message: "Vehicle created successfully",
-      data: {
-        vehicleUniqueId,
-        message: `${licensePlate} is registered, but the driver has another active vehicle`,
-      },
-    };
-  }
-
   // Create vehicle ownership record. Omitting roleId lets the service derive
   // driver (2), other individual (4) or company (8) from the owner UUID.
   if (companyOwnsVehicle) {
@@ -174,15 +145,19 @@ const createVehicle = async (data, user, driverUserUniqueId, options = {}) => {
     });
   }
 
-  // Assign driver to vehicle
-  await createVehicleDriver({
-    vehicleUniqueId,
-    driverUserUniqueId: driverUserUniqueId,
-    companyUniqueId,
-    assignmentStartDate: currentDate(),
-    driverLinkStatus: "active",
-    vehicleDriverCreatedBy: user?.userUniqueId,
-  });
+  // Assign driver to vehicle (the controller's assignVehicle step creates the
+  // CompanyVehicle fleet link right after createVehicle in the same txn).
+  await createVehicleDriver(
+    {
+      vehicleUniqueId,
+      driverUserUniqueId: driverUserUniqueId,
+      companyUniqueId,
+      assignmentStartDate: currentDate(),
+      driverLinkStatus: "active",
+      vehicleDriverCreatedBy: user?.userUniqueId,
+    },
+    { skipCompanyFleetCheck: true },
+  );
 
   // Fetch full driver and vehicle info for admin notification
   const driverData = await performJoinSelect({

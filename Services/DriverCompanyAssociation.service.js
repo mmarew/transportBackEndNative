@@ -85,7 +85,13 @@ const assertDriverHasNoOtherActiveCompanyAssociation = async (
     driverUserUniqueId,
     executor,
   );
+  // For drivers: only block if they already have an active fleet association
+  // (VehicleDriver + CompanyVehicle link). Allow fresh drivers with no prior
+  // associations, or drivers switching their fleet affiliation to the target
+  // company. Company admins and platform admins still enforce the
+  // single-association rule.
   const blocking = associations.filter((association) => {
+    // Allow if in the target company set
     if (allowed.has(association.companyUniqueId)) return false;
     if (
       excludeVehicleDriverUniqueId &&
@@ -93,7 +99,13 @@ const assertDriverHasNoOtherActiveCompanyAssociation = async (
     ) {
       return false;
     }
-    return true;
+    // For fleet associations: block if driver already has an active fleet
+    // link with a different company (prevents dual company fleet membership)
+    if (association.associationType === "fleet") {
+      return true;
+    }
+    // For membership associations: allow (switching is permitted)
+    return false;
   });
 
   if (blocking.length > 0) {

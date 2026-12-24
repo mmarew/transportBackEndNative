@@ -202,7 +202,7 @@ const assertNoOtherActiveFleetAssociation = async (
 };
 
 // Create a new VehicleDriver assignment
-const createVehicleDriver = async (data) => {
+const createVehicleDriver = async (data, options = {}) => {
   const {
     vehicleUniqueId,
     driverUserUniqueId,
@@ -231,7 +231,12 @@ const createVehicleDriver = async (data) => {
 
   await assertVehicleIsActive(vehicleUniqueId, executor);
   await assertDriverIsAssignable(driverUserUniqueId, executor);
-  await assertCompanyOwnsVehicle(companyUniqueId, vehicleUniqueId, executor);
+  // Internal callers creating the vehicle and CompanyVehicle fleet link in the
+  // same transaction pass skipCompanyFleetCheck=true via the options parameter
+  // (never from req.body) because CompanyVehicle is inserted immediately after.
+  if (!options?.skipCompanyFleetCheck) {
+    await assertCompanyOwnsVehicle(companyUniqueId, vehicleUniqueId, executor);
+  }
   await assertNoOtherActiveLink(vehicleUniqueId, driverUserUniqueId, executor);
   if (driverLinkStatus === "active") {
     await assertNoOtherActiveFleetAssociation(driverUserUniqueId, executor);

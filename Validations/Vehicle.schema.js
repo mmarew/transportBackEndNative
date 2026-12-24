@@ -1,10 +1,7 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
 const { PAGINATION, VEHICLE_REGISTRATION } = require("../Utils/Constants");
-const {
-  requiredTextSchema,
-  optionalTextSchema,
-} = require("./Common.schema");
+const { requiredTextSchema, optionalTextSchema } = require("./Common.schema");
 
 // Vehicle.licensePlate and Vehicle.color are VARCHAR(50). Capping here keeps an
 // overlong value a clean 400 instead of a MySQL data-too-long error (500).
@@ -55,5 +52,9 @@ exports.getVehiclesQuery = Joi.object({
   color: Joi.string().optional(),
   search: Joi.string().optional(),
   page: Joi.number().integer().min(1).default(1),
-  limit: Joi.number().integer().min(1).max(PAGINATION.MAX_PAGE_SIZE).default(PAGINATION.DEFAULT_PAGE_SIZE),
+  limit: Joi.number()
+    .integer()
+    .min(1)
+    .max(PAGINATION.MAX_PAGE_SIZE)
+    .default(PAGINATION.DEFAULT_PAGE_SIZE),
 }).unknown(true);

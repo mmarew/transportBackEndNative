@@ -25,8 +25,7 @@ const createVehicleController = async (req, res, next) => {
 
     const isPlatformAdmin =
       roleId === usersRoles.adminRoleId ||
-      roleId === usersRoles.supperAdminRoleId ||
-      roleId === usersRoles.driverRoleId;
+      roleId === usersRoles.supperAdminRoleId;
     const isCompanyAdmin = roleId === usersRoles.companyAdminRoleId;
     const isDriver = roleId === usersRoles.driverRoleId;
 
@@ -84,8 +83,9 @@ const createVehicleController = async (req, res, next) => {
 
     // A company selection creates an active driver-company relation (direct
     // membership for company-side driver registration, or active fleet link
-    // for vehicle registration). Reject a second active company tie up front.
-    if (companyUniqueId && driverUserUniqueId) {
+    // for vehicle registration). Drivers may register vehicles and choose their
+    // company; the assignment is validated during fleet link creation.
+    if (companyUniqueId && driverUserUniqueId && !isDriver) {
       await assertDriverHasNoOtherActiveCompanyAssociation(driverUserUniqueId, {
         allowedCompanyUniqueIds: [companyUniqueId],
       });

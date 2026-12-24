@@ -16,12 +16,18 @@ jest.mock("../Services/CompanyVehicle.service", () => ({
 jest.mock("../Services/CompanyHelper.service", () => ({
   assertCompanyAccess: jest.fn(),
 }));
+jest.mock("../Services/DriverCompanyAssociation.service", () => ({
+  assertDriverHasNoOtherActiveCompanyAssociation: jest.fn(),
+}));
 
 const { createVehicle } = require("../Services/Vehicle.service");
 const ServerResponder = require("../Utils/ServerResponder");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 const { assignVehicle } = require("../Services/CompanyVehicle.service");
 const { assertCompanyAccess } = require("../Services/CompanyHelper.service");
+const {
+  assertDriverHasNoOtherActiveCompanyAssociation,
+} = require("../Services/DriverCompanyAssociation.service");
 const {
   createVehicleController,
 } = require("../Controllers/Vehicle.controller");
@@ -69,7 +75,39 @@ describe("driver company vehicle registration", () => {
       createdByUserUniqueId: user.userUniqueId,
     });
     expect(assertCompanyAccess).not.toHaveBeenCalled();
+    expect(
+      assertDriverHasNoOtherActiveCompanyAssociation,
+    ).not.toHaveBeenCalled();
     expect(ServerResponder).toHaveBeenCalled();
+  });
+
+  test("allows a driver to register a company-owned vehicle (isDriverOwnerOfVehicle=false)", async () => {
+    const next = jest.fn();
+    const companyOwnedBody = { ...body, isDriverOwnerOfVehicle: false };
+
+    await createVehicleController(
+      { params: { driverUserUniqueId: "self" }, user, body: companyOwnedBody },
+      res,
+      next,
+    );
+
+    expect(next).not.toHaveBeenCalled();
+    expect(createVehicle).toHaveBeenCalledWith(
+      companyOwnedBody,
+      user,
+      user.userUniqueId,
+      {
+        vehicleOnly: false,
+        companyUniqueId: companyOwnedBody.companyUniqueId,
+        isDriverOwnerOfVehicle: false,
+      },
+    );
+    expect(assignVehicle).toHaveBeenCalledWith({
+      companyUniqueId: companyOwnedBody.companyUniqueId,
+      vehicleUniqueId: "vehicle-1",
+      assignmentStartDate: expect.any(String),
+      createdByUserUniqueId: user.userUniqueId,
+    });
   });
 
   test("still rejects a driver trying to register for another driver", async () => {
