@@ -12,7 +12,16 @@ const { getData, performJoinSelect } = require("../../../CRUD/Read/ReadData");
 const { updateData } = require("../../../CRUD/Update/Data.update");
 const { insertData } = require("../../../CRUD/Create/CreateData");
 const { v4: uuidv4 } = require("uuid");
-const { phoneNumberVariants } = require("../../../Utils/PhoneNumber");
+const {
+  assertValidPhoneNumber,
+  normalizePhoneNumber,
+  phoneNumberVariants,
+} = require("../../../Utils/PhoneNumber");
+const {
+  getPlaceholderEmail,
+  isPlaceholderEmail,
+} = require("../../../Utils/GetPlaceholderEmail");
+const { usersRoles, USER_STATUS } = require("../../../Utils/ListOfSeedData");
 const { getUserRoleAccessBlock } = require("../../../Utils/UserAccessState");
 
 let registryService;
@@ -31,6 +40,86 @@ const GENERIC_LOGIN_MESSAGE_DETAIL = "Verification code request received.";
 // performed for a real login so response timing does not reveal account state.
 const performNonDisclosingLoginWork = () =>
   bcrypt.hash(String(generateOTP()), DOMAIN.BCRYPT_SALT_ROUNDS);
+
+// Self-service roles may be provisioned by an OTP login so any new driver or
+// shipper can create their account through /api/user/loginUser. Privileged
+// roles (admin, company admin, queue staff, system) are never auto-created
+// here — they must be assigned by an authorized administrator (CWE-269).
+const SELF_SERVICE_LOGIN_ROLES = new Set([
+  usersRoles.shipperRoleId,
+  usersRoles.driverRoleId,
+]);
+
+const initialStatusForSelfServiceRole = (roleId) =>
+  roleId === usersRoles.driverRoleId
+    ? USER_STATUS.INACTIVE_VEHICLE_NOT_REGISTERED
+    : USER_STATUS.ACTIVE;
+
+const genericLoginResponse = () => ({
+  message: GENERIC_LOGIN_MESSAGE,
+  messageDetail: GENERIC_LOGIN_MESSAGE_DETAIL,
+});
+
+const shapeLoginResult = (result) => {
+  const deliveryData = { ...(result.data || {}) };
+  // Placeholder emails are not real inboxes; never try to mail them.
+  if (isPlaceholderEmail(deliveryData.email)) {
+    deliveryData.email = null;
+  }
+  return {
+    ...genericLoginResponse(),
+    deliveryData,
+    deferredOTP: result.deferredOTP,
+  };
+};
+
+const createAccountFromLogin = async ({ phoneNumber, requestedRoleId }) => {
+  let validatedPhone;
+  try {
+    validatedPhone = assertValidPhoneNumber(phoneNumber, "phoneNumber");
+  } catch {
+    return { status: "skipped" };
+  }
+  const canonicalPhone = normalizePhoneNumber(validatedPhone);
+  const placeholderEmail = getPlaceholderEmail(canonicalPhone);
+  if (!placeholderEmail) return { status: "skipped" };
+
+  // Phone and email are UNIQUE in Users. Guard against an existing row whose
+  // phone is stored in another format or whose placeholder email collides.
+  const variants = phoneNumberVariants(canonicalPhone);
+  const [existing] = await getData({
+    tableName: "Users",
+    conditions: {
+      phoneNumber: variants.length > 1 ? variants : canonicalPhone,
+      email: placeholderEmail,
+    },
+    operator: "OR",
+    limit: 1,
+  });
+  if (existing?.length) return { status: "skipped" };
+
+  try {
+    if (!registryService) {
+      registryService = require("../User.registry.service");
+    }
+    const result = await registryService.registerNewUser({
+      fullName: null,
+      phoneNumber: canonicalPhone,
+      email: placeholderEmail,
+      roleId: requestedRoleId,
+      statusId: initialStatusForSelfServiceRole(requestedRoleId),
+      requestedFrom: "user",
+    });
+    return { status: "created", response: shapeLoginResult(result) };
+  } catch (error) {
+    if (error?.code === "ER_DUP_ENTRY") {
+      // A concurrent login created the identity first; re-run the lookup to
+      // dispatch the OTP through the winning account.
+      return { status: "race" };
+    }
+    throw error;
+  }
+};
 
 const handleExistingUser = async ({
   requestedFrom,
@@ -234,70 +323,83 @@ const loginUser = async (phoneNumber, roleId, email = null) => {
         "Users.email": email,
       };
 
-  const userDataResult = await performJoinSelect({
-    baseTable: "Users",
-    joins: [
-      {
-        table: "UserRole",
-        on: "Users.userUniqueId = UserRole.userUniqueId AND UserRole.userRoleDeletedAt IS NULL",
-      },
-      {
-        table: "UserRoleStatusCurrent",
-        on: "UserRole.userRoleId = UserRoleStatusCurrent.userRoleId",
-      },
-    ],
-    conditions: identityConditions,
-  });
+  // Two passes at most: the second pass resolves a concurrent account-creation
+  // race (ER_DUP_ENTRY) so the winning account still receives its OTP.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const userDataResult = await performJoinSelect({
+      baseTable: "Users",
+      joins: [
+        {
+          table: "UserRole",
+          on: "Users.userUniqueId = UserRole.userUniqueId AND UserRole.userRoleDeletedAt IS NULL",
+        },
+        {
+          table: "UserRoleStatusCurrent",
+          on: "UserRole.userRoleId = UserRoleStatusCurrent.userRoleId",
+        },
+      ],
+      conditions: identityConditions,
+    });
 
-  const userRows = userDataResult || [];
-  const userData = userRows[0];
-  const roleEntry = requestedRoleId
-    ? userRows.find((row) => Number(row.roleId) === requestedRoleId)
-    : userRows.find((row) => row?.roleId !== null && row?.roleId !== undefined);
+    const userRows = userDataResult || [];
+    const userData = userRows[0];
+    const roleEntry = requestedRoleId
+      ? userRows.find((row) => Number(row.roleId) === requestedRoleId)
+      : userRows.find((row) => row?.roleId !== null && row?.roleId !== undefined);
 
-  // Deleted accounts, unknown identities and role mismatches all take the same
-  // path: burn equivalent CPU, send nothing, and return the generic message.
-  if (!userData || userData.isDeleted || userData.userDeletedAt || !roleEntry) {
-    await performNonDisclosingLoginWork();
-    return {
-      message: GENERIC_LOGIN_MESSAGE,
-      messageDetail: GENERIC_LOGIN_MESSAGE_DETAIL,
-    };
+    if (!userData) {
+      // Get-or-create: a new phone requesting a self-service role gets an
+      // account here so the OTP login works for first-time drivers/shippers.
+      // The public response is identical to an existing account's response,
+      // and the OTP is only sent to the channel the caller proves (CWE-204).
+      if (
+        phoneNumber?.trim() &&
+        SELF_SERVICE_LOGIN_ROLES.has(requestedRoleId)
+      ) {
+        const created = await createAccountFromLogin({
+          phoneNumber,
+          requestedRoleId,
+        });
+        if (created.status === "created") return created.response;
+        if (created.status === "race") continue;
+      }
+      await performNonDisclosingLoginWork();
+      return genericLoginResponse();
+    }
+
+    // Deleted accounts and role mismatches keep the same non-disclosing path.
+    if (userData.isDeleted || userData.userDeletedAt || !roleEntry) {
+      await performNonDisclosingLoginWork();
+      return genericLoginResponse();
+    }
+
+    // CWE-613: banned/suspended roles must not receive a fresh OTP (and, once
+    // verifyUserByOTP runs, must not receive a session). Keep the response
+    // identical to every other non-usable account so login remains a
+    // non-disclosure oracle (CWE-204).
+    const accessBlock = await getUserRoleAccessBlock(
+      userData.userUniqueId,
+      Number(roleEntry.roleId),
+    );
+    if (accessBlock) {
+      await performNonDisclosingLoginWork();
+      return genericLoginResponse();
+    }
+
+    const result = await handleExistingUser({
+      requestedFrom: "user",
+      user: userData,
+      email: email || userData.email,
+      // Use provided email to potentially upgrade placeholder
+      roleId: Number(roleEntry.roleId),
+      statusId: roleEntry.statusId,
+    });
+
+    return shapeLoginResult(result);
   }
 
-  // CWE-613: banned/suspended roles must not receive a fresh OTP (and, once
-  // verifyUserByOTP runs, must not receive a session). Keep the response
-  // identical to every other non-usable account so login remains a
-  // non-disclosure oracle (CWE-204).
-  const accessBlock = await getUserRoleAccessBlock(
-    userData.userUniqueId,
-    Number(roleEntry.roleId),
-  );
-  if (accessBlock) {
-    await performNonDisclosingLoginWork();
-    return {
-      message: GENERIC_LOGIN_MESSAGE,
-      messageDetail: GENERIC_LOGIN_MESSAGE_DETAIL,
-    };
-  }
-
-  const result = await handleExistingUser({
-    requestedFrom: "user",
-    user: userData,
-    email: email || userData.email,
-    // Use provided email to potentially upgrade placeholder
-    roleId: Number(roleEntry.roleId),
-    statusId: roleEntry.statusId,
-  });
-
-  return {
-    message: GENERIC_LOGIN_MESSAGE,
-    messageDetail: GENERIC_LOGIN_MESSAGE_DETAIL,
-    // Internal-only payload consumed by the controller to dispatch the OTP.
-    // The controller removes it before the HTTP response is serialized.
-    deliveryData: result.data,
-    deferredOTP: result.deferredOTP,
-  };
+  await performNonDisclosingLoginWork();
+  return genericLoginResponse();
 };
 
 /**

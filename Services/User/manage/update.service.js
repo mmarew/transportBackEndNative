@@ -73,19 +73,6 @@ const updateUser = async (body, clientMeta = {}) => {
   } else {
     throw new AppError("You can only update your own profile", AppError.FORBIDDEN);
   }
-  // 1. Security Check: Block drivers from self-updating (INSA Compliance)
-  const userRoles = await getData({
-    tableName: "UserRole",
-    conditions: {
-      userUniqueId
-    }
-  });
-  const isDriver = userRoles?.some(role => role.roleId === usersRolesList?.driver?.roleId);
-  const isRequesterAdmin = [usersRolesList?.admin?.roleId, usersRolesList?.supperAdmin?.roleId].includes(roleIdFromToken);
-  if (isDriver && !isRequesterAdmin) {
-    throw new AppError("Dear user, you are a driver and cannot update your own profile for security reasons. Please contact an admin for assistance.", AppError.FORBIDDEN);
-  }
-
   // Fetch current user details to compare contact info
   const [currentUser] = await getData({
     tableName: "Users",
@@ -95,6 +82,36 @@ const updateUser = async (body, clientMeta = {}) => {
   });
   if (!currentUser) {
     throw new AppError("User not found", AppError.NOT_FOUND);
+  }
+
+  // 1. Security Check: Block drivers from self-updating (INSA Compliance).
+  // One narrow exception: a driver created by /api/user/loginUser has no name
+  // yet; allow inserting only `fullName` once so the driver app can complete
+  // the account with the name the driver enters after OTP verification.
+  const userRoles = await getData({
+    tableName: "UserRole",
+    conditions: {
+      userUniqueId
+    }
+  });
+  const isDriver = userRoles?.some(role => role.roleId === usersRolesList?.driver?.roleId);
+  const isRequesterAdmin = [usersRolesList?.admin?.roleId, usersRolesList?.supperAdmin?.roleId].includes(roleIdFromToken);
+  // Controller forwards only whitelisted profile fields plus server-owned ids.
+  const driverNameOnlyFields = new Set([
+    "fullName",
+    "userUniqueId",
+    "userUniqueIdFromToken",
+    "roleIdFromToken",
+    "roleId",
+  ]);
+  const isFirstTimeNameInsertion =
+    isSelfRequest &&
+    (!currentUser.fullName || !String(currentUser.fullName).trim()) &&
+    typeof fullName === "string" &&
+    !!fullName.trim() &&
+    Object.keys(body).every(key => driverNameOnlyFields.has(key));
+  if (isDriver && !isRequesterAdmin && !isFirstTimeNameInsertion) {
+    throw new AppError("Dear user, you are a driver and cannot update your own profile for security reasons. Please contact an admin for assistance.", AppError.FORBIDDEN);
   }
   const updateValues = {};
   const errors = [];

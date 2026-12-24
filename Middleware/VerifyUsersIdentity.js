@@ -107,6 +107,25 @@ const verifyDriversIdentity = async (req, res, next) => {
   }
 };
 
+const UPDATE_USER_PROFILE_FIELDS = [
+  "fullName",
+  "email",
+  "phoneNumber",
+  "profilePhotoTypeId",
+  "ProfilePhotoDescription",
+  "ProfilePhotoExpirationDate",
+  "attachedDocumentUniqueId",
+];
+
+const hasProfileFieldsOtherThanName = (body = {}) =>
+  UPDATE_USER_PROFILE_FIELDS.some(
+    (field) =>
+      field !== "fullName" &&
+      body[field] !== undefined &&
+      body[field] !== null &&
+      body[field] !== "",
+  );
+
 // Verify if the user is NOT a Driver
 const verifyIfOperationIsAllowedByUserDriver = async (req, res, next) => {
   try {
@@ -120,11 +139,32 @@ const verifyIfOperationIsAllowedByUserDriver = async (req, res, next) => {
       conditions: { userUniqueId, roleId },
     });
 
-    // If user has driver role (roleId 2), restrict certain updates
+    // If user has driver role (roleId 2), restrict self-service profile edits.
+    // The single exception is first-time name insertion for an account created
+    // without a name by /api/user/loginUser: the driver app checks whether the
+    // name exists and, if not, submits only `fullName` to
+    // PUT /api/user/updateUser/:userUniqueId (or /self).
     if (userRoles?.some((r) => r.roleId === usersRolesList.driver.roleId)) {
-      if (fullUrl === "/api/user/updateUser/self") {
-        // Driver can update its email or fullname if it was empty
-        if (!user?.fullName || !user?.email) {
+      const targetParam = req?.params?.ownerUserUniqueId;
+      const isSelfProfileUpdate =
+        fullUrl === "/api/user/updateUser/self" ||
+        targetParam === "self" ||
+        targetParam === userUniqueId;
+
+      if (isSelfProfileUpdate) {
+        const [currentUser] = await getData({
+          tableName: "Users",
+          conditions: { userUniqueId },
+          limit: 1,
+        });
+        const nameIsMissing =
+          !currentUser?.fullName || !String(currentUser.fullName).trim();
+        const onlyInsertingName =
+          typeof req.body?.fullName === "string" &&
+          !!req.body.fullName.trim() &&
+          !hasProfileFieldsOtherThanName(req.body);
+
+        if (nameIsMissing && onlyInsertingName) {
           return next();
         }
         throw new AppError("This action is not allowed for drivers.", AppError.FORBIDDEN);
