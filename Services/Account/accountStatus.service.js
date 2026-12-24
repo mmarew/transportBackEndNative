@@ -14,6 +14,7 @@ const {
   getUserByFilterDetailed
 } = require("../User.service");
 const { phoneNumberVariants } = require("../../Utils/PhoneNumber");
+const { resolveDocumentUrl } = require("../../Utils/FTPHandler");
 const {
   getDriverCompanies
 } = require("../CompanyVehicle.service");
@@ -335,6 +336,9 @@ const accountStatus = async ({
         const executor = transactionStorage.getStore() || pool;
         const [allDocs] = await executor.query(sql, [resolvedUserUniqueId, roleId]);
         allDocs.forEach(doc => {
+          if (doc.attachedDocumentName) {
+            doc.attachedDocumentName = resolveDocumentUrl(doc.attachedDocumentName);
+          }
           if (doc.doc_status === "NOT_ATTACHED") {
             unAttachedDocumentTypes.push(doc);
           } else if (attachedDocumentsByStatus[doc.doc_status]) {
@@ -366,6 +370,9 @@ const accountStatus = async ({
         const executorV = transactionStorage.getStore() || pool;
         const [vehicleDocs] = await executorV.query(vehicleDocSql, [userVehicle.vehicleUniqueId, vehicleRoleId]);
         vehicleDocs.forEach(doc => {
+          if (doc.attachedDocumentName) {
+            doc.attachedDocumentName = resolveDocumentUrl(doc.attachedDocumentName);
+          }
           if (doc.doc_status === "NOT_ATTACHED") {
             unAttachedDocumentTypes.push(doc);
           } else if (attachedDocumentsByStatus[doc.doc_status]) {
