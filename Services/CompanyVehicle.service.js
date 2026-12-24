@@ -117,10 +117,14 @@ exports.getDriverCompanies = async (driverUserUniqueId) => {
        tc.companyPhone,
        tc.companyEmail,
        tc.companyAddress,
-       tc.approvalStatus,
+       tc.approvalStatus AS companyApprovalStatus,
+       'approved' AS approvalStatus,
+       NULL AS approvalReason,
+       NULL AS approvedAt,
        cm.membershipUniqueId,
        cm.membershipStartDate,
        NULL               AS companyVehicleUniqueId,
+       NULL               AS vehicleUniqueId,
        cr.companyRoleName,
        'membership' AS source
      FROM CompanyMembership cm
@@ -132,30 +136,34 @@ exports.getDriverCompanies = async (driverUserUniqueId) => {
 
      UNION
 
-     -- Path 2: driver's vehicle is in a company fleet
+     -- Path 2: driver's vehicle is in a company fleet (approved, pending, or rejected)
      SELECT
        tc.companyUniqueId,
        tc.companyName,
        tc.companyPhone,
        tc.companyEmail,
        tc.companyAddress,
-       tc.approvalStatus,
+       tc.approvalStatus AS companyApprovalStatus,
+       cv.approvalStatus AS approvalStatus,
+       cv.approvalReason AS approvalReason,
+       cv.approvedAt AS approvedAt,
        NULL               AS membershipUniqueId,
        cv.assignmentStartDate AS membershipStartDate,
        cv.companyVehicleUniqueId,
+       cv.vehicleUniqueId,
        NULL               AS companyRoleName,
        'fleet'            AS source
      FROM VehicleDriver vd
      JOIN CompanyVehicle cv
         ON cv.vehicleUniqueId = vd.vehicleUniqueId
-       AND cv.fleetAvailabilityStatus = 'active'
        AND cv.companyVehicleDeletedAt IS NULL
      JOIN TransportCompany tc
         ON tc.companyUniqueId = cv.companyUniqueId
        AND tc.isDeleted = 0
      WHERE vd.driverUserUniqueId = ?
        AND vd.driverLinkStatus = 'active'
-       AND vd.assignmentEndDate IS NULL`,
+       AND vd.assignmentEndDate IS NULL
+     ORDER BY membershipStartDate DESC`,
     [driverUserUniqueId, driverUserUniqueId],
   );
   return rows || [];
@@ -177,6 +185,7 @@ exports.assignVehicle = async (data) => {
     assignmentEndDate,
     createdByUserUniqueId,
     actor,
+    pendingApproval = false,
   } = data;
 
   const [companyCheck] = await getData({
@@ -210,12 +219,15 @@ exports.assignVehicle = async (data) => {
     );
   }
 
-  // A vehicle can only be in ONE company's active fleet
+  // A vehicle can only be in ONE company's approved active fleet.
   const [dup] = await db().query(
     `SELECT cv.companyVehicleId, cv.companyUniqueId, tc.companyName
      FROM CompanyVehicle cv
      JOIN TransportCompany tc ON cv.companyUniqueId = tc.companyUniqueId
-     WHERE cv.vehicleUniqueId = ? AND cv.fleetAvailabilityStatus = 'active' AND cv.companyVehicleDeletedAt IS NULL`,
+     WHERE cv.vehicleUniqueId = ?
+       AND cv.approvalStatus = 'approved'
+       AND cv.fleetAvailabilityStatus = 'active'
+       AND cv.companyVehicleDeletedAt IS NULL`,
     [vehicleUniqueId],
   );
   if (dup.length > 0) {
@@ -233,14 +245,40 @@ exports.assignVehicle = async (data) => {
       AppError.CONFLICT,
     );
   }
-  await assertNoDriverHasOtherActiveFleetAssociation(
-    vehicleUniqueId,
-    companyUniqueId,
-  );
+  if (!pendingApproval) {
+    await assertNoDriverHasOtherActiveFleetAssociation(
+      vehicleUniqueId,
+      companyUniqueId,
+    );
+  } else {
+    // Supersede any prior pending request for a different company on this vehicle
+    // so only the latest company selection remains pending.
+    const now = currentDate();
+    await db().query(
+      `UPDATE CompanyVehicle
+       SET fleetAvailabilityStatus = 'inactive',
+           companyVehicleDeletedAt = ?,
+           companyVehicleDeletedBy = ?,
+           companyVehicleUpdatedAt = ?,
+           companyVehicleUpdatedBy = ?
+       WHERE vehicleUniqueId = ?
+         AND companyUniqueId <> ?
+         AND approvalStatus = 'pending'
+         AND companyVehicleDeletedAt IS NULL`,
+      [
+        now,
+        createdByUserUniqueId,
+        now,
+        createdByUserUniqueId,
+        vehicleUniqueId,
+        companyUniqueId,
+      ],
+    );
+  }
 
-  // An unowned vehicle becomes company-owned when it joins a fleet. A vehicle
-  // already owned by an individual keeps that ownership (fleet link only).
-  if (!activeOwnership) {
+  // An unowned vehicle becomes company-owned when it joins an approved fleet.
+  // Pending driver-submitted requests never grant company ownership.
+  if (!activeOwnership && !pendingApproval) {
     await createVehicleOwnership({
       vehicleUniqueId,
       ownerUniqueId: companyUniqueId,
@@ -250,7 +288,13 @@ exports.assignVehicle = async (data) => {
     });
   }
 
-  // Reactivate a previously removed (soft-deleted) link instead of inserting a
+  const targetFleetStatus = pendingApproval ? "inactive" : "active";
+  const targetApprovalStatus = pendingApproval ? "pending" : "approved";
+  const now = currentDate();
+  const approvedBy = pendingApproval ? null : createdByUserUniqueId;
+  const approvedAt = pendingApproval ? null : now;
+
+  // Reactivate a previously removed or rejected link instead of inserting a
   // duplicate row that would violate uq_company_vehicle.
   const [existingRow] = await db().query(
     `SELECT companyVehicleUniqueId FROM CompanyVehicle
@@ -268,22 +312,34 @@ exports.assignVehicle = async (data) => {
     });
     await db().query(
       `UPDATE CompanyVehicle
-       SET fleetAvailabilityStatus = 'active',
+       SET fleetAvailabilityStatus = ?,
+           approvalStatus = ?,
+           approvalReason = NULL,
+           approvedBy = ?,
+           approvedAt = ?,
            assignmentStartDate = ?, assignmentEndDate = ?,
            companyVehicleDeletedAt = NULL, companyVehicleDeletedBy = NULL,
            companyVehicleUpdatedBy = ?, companyVehicleUpdatedAt = ?
        WHERE companyVehicleUniqueId = ?`,
       [
+        targetFleetStatus,
+        targetApprovalStatus,
+        approvedBy,
+        approvedAt,
         assignmentStartDate,
         assignmentEndDate || null,
         createdByUserUniqueId,
-        currentDate(),
+        now,
         companyVehicleUniqueId,
       ],
     );
     return {
       message: "Company vehicle operation completed",
-      data: { companyVehicleUniqueId },
+      data: {
+        companyVehicleUniqueId,
+        companyUniqueId,
+        approvalStatus: targetApprovalStatus,
+      },
     };
   }
 
@@ -291,22 +347,31 @@ exports.assignVehicle = async (data) => {
   await db().query(
     `INSERT INTO CompanyVehicle
       (companyVehicleUniqueId, companyUniqueId, vehicleUniqueId,
-       fleetAvailabilityStatus, assignmentStartDate, assignmentEndDate,
+       fleetAvailabilityStatus, approvalStatus, approvedBy, approvedAt,
+       assignmentStartDate, assignmentEndDate,
        companyVehicleCreatedBy, companyVehicleCreatedAt)
-     VALUES (?, ?, ?, 'active', ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       companyVehicleUniqueId,
       companyUniqueId,
       vehicleUniqueId,
+      targetFleetStatus,
+      targetApprovalStatus,
+      approvedBy,
+      approvedAt,
       assignmentStartDate,
       assignmentEndDate || null,
       createdByUserUniqueId,
-      currentDate(),
+      now,
     ],
   );
   return {
     message: "Company vehicle operation completed",
-    data: { companyVehicleUniqueId },
+    data: {
+      companyVehicleUniqueId,
+      companyUniqueId,
+      approvalStatus: targetApprovalStatus,
+    },
   };
 };
 
@@ -585,6 +650,10 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
     clauses.push("cv.fleetAvailabilityStatus = ?");
     params.push(statusFilter.value);
   }
+  if (filters.approvalStatus) {
+    clauses.push("cv.approvalStatus = ?");
+    params.push(filters.approvalStatus);
+  }
   if (filters.driverStatus === "active") {
     clauses.push("ursc.statusId = ?");
     params.push(USER_STATUS.ACTIVE);
@@ -625,6 +694,7 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
             cv.fleetAvailabilityStatus AS fleetAvailabilityStatusRaw,
             CASE
               WHEN vs.VehicleStatusTypeId = ${VEHICLE_STATUS_TYPES.ACTIVE}
+               AND cv.approvalStatus = 'approved'
                 THEN cv.fleetAvailabilityStatus
               ELSE 'inactive'
             END AS effectiveFleetAvailabilityStatus
@@ -733,9 +803,12 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
       tripAssignmentStatus: trip ? trip.tripAssignmentStatus : null,
       tripJourneyStatusId: trip ? trip.tripJourneyStatusId : null,
       tripJourneyStatusName: trip ? trip.tripJourneyStatusName : null,
-      // Dispatch can assign this truck only when the pool flag is active and
-      // no live assignment already holds it.
-      isAssignable: row.fleetAvailabilityStatus === "active" && !trip,
+      // Dispatch can assign this truck only when approved, pool flag is active,
+      // and no live assignment already holds it.
+      isAssignable:
+        row.approvalStatus === "approved" &&
+        row.fleetAvailabilityStatus === "active" &&
+        !trip,
       lastActivityAt: trip?.tripUpdatedAt || row.companyVehicleUpdatedAt || null,
     };
   });
@@ -849,7 +922,7 @@ exports.updateCompanyVehicle = async (
   await assertCompanyVehicleAccess(user, companyVehicleUniqueId);
 
   const [currentRows] = await db().query(
-    `SELECT vehicleUniqueId, companyUniqueId
+    `SELECT vehicleUniqueId, companyUniqueId, approvalStatus
        FROM CompanyVehicle
       WHERE companyVehicleUniqueId = ?
       LIMIT 1`,
@@ -866,6 +939,12 @@ exports.updateCompanyVehicle = async (
     required: false,
   });
   if (statusUpdate.provided) {
+    if (statusUpdate.value === "active" && current.approvalStatus !== "approved") {
+      throw new AppError(
+        "Cannot activate a vehicle before company approval",
+        AppError.CONFLICT,
+      );
+    }
     setParts.push("fleetAvailabilityStatus = ?");
     values.push(statusUpdate.value);
   }
@@ -920,5 +999,114 @@ exports.updateCompanyVehicle = async (
           assignmentStatus: row.fleetAvailabilityStatus,
         }
       : null,
+  };
+};
+
+// Company Owner/Manager approval or rejection for driver-submitted fleet links.
+exports.updateCompanyVehicleApproval = async (
+  companyVehicleUniqueId,
+  changes = {},
+  user = {},
+) => {
+  const [currentRows] = await db().query(
+    `SELECT companyVehicleUniqueId, vehicleUniqueId, companyUniqueId, approvalStatus
+       FROM CompanyVehicle
+      WHERE companyVehicleUniqueId = ? AND companyVehicleDeletedAt IS NULL
+      LIMIT 1`,
+    [companyVehicleUniqueId],
+  );
+  const current = currentRows[0];
+  if (!current) {
+    throw new AppError("Company vehicle not found", AppError.NOT_FOUND);
+  }
+
+  // Only Company Owner or Manager (or platform admin) can approve/reject.
+  await assertCompanyManageAccess(user, current.companyUniqueId);
+
+  const nextApproval = changes.approvalStatus;
+  if (!["approved", "rejected"].includes(nextApproval)) {
+    throw new AppError(
+      "approvalStatus must be 'approved' or 'rejected'",
+      AppError.BAD_REQUEST,
+    );
+  }
+
+  if (nextApproval === "approved") {
+    const [dup] = await db().query(
+      `SELECT cv.companyUniqueId, tc.companyName
+         FROM CompanyVehicle cv
+         JOIN TransportCompany tc ON cv.companyUniqueId = tc.companyUniqueId
+        WHERE cv.vehicleUniqueId = ?
+          AND cv.companyUniqueId <> ?
+          AND cv.approvalStatus = 'approved'
+          AND cv.fleetAvailabilityStatus = 'active'
+          AND cv.companyVehicleDeletedAt IS NULL
+        LIMIT 1`,
+      [current.vehicleUniqueId, current.companyUniqueId],
+    );
+    if (dup.length > 0) {
+      const existing = dup[0].companyName
+        ? `"${dup[0].companyName}"`
+        : "another company";
+      throw new AppError(
+        `Vehicle is already approved in ${existing}`,
+        AppError.CONFLICT,
+      );
+    }
+    await assertNoDriverHasOtherActiveFleetAssociation(
+      current.vehicleUniqueId,
+      current.companyUniqueId,
+    );
+  }
+
+  await insertHistoryRecord({
+    sourceTable: "CompanyVehicle",
+    conditions: { companyVehicleUniqueId },
+    changeType: "UPDATE",
+    changedByUserId: user.userUniqueId,
+  });
+
+  const now = currentDate();
+  const nextFleetStatus = nextApproval === "approved" ? "active" : "inactive";
+  const reason = changes.approvalReason ? String(changes.approvalReason).trim() : null;
+
+  await db().query(
+    `UPDATE CompanyVehicle
+        SET approvalStatus = ?,
+            fleetAvailabilityStatus = ?,
+            approvalReason = ?,
+            approvedBy = ?,
+            approvedAt = ?,
+            companyVehicleUpdatedBy = ?,
+            companyVehicleUpdatedAt = ?
+      WHERE companyVehicleUniqueId = ?`,
+    [
+      nextApproval,
+      nextFleetStatus,
+      reason,
+      user.userUniqueId,
+      now,
+      user.userUniqueId,
+      now,
+      companyVehicleUniqueId,
+    ],
+  );
+
+  const [updated] = await db().query(
+    `SELECT companyVehicleUniqueId, companyUniqueId, vehicleUniqueId,
+            fleetAvailabilityStatus, approvalStatus, approvalReason,
+            approvedBy, approvedAt, assignmentStartDate, assignmentEndDate,
+            companyVehicleUpdatedAt
+       FROM CompanyVehicle
+      WHERE companyVehicleUniqueId = ?`,
+    [companyVehicleUniqueId],
+  );
+
+  return {
+    message:
+      nextApproval === "approved"
+        ? "Vehicle approved for company fleet"
+        : "Vehicle rejected from company fleet",
+    data: updated?.[0] ?? null,
   };
 };

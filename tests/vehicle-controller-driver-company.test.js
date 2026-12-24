@@ -66,13 +66,14 @@ describe("driver company vehicle registration", () => {
     expect(createVehicle).toHaveBeenCalledWith(body, user, user.userUniqueId, {
       vehicleOnly: false,
       companyUniqueId: body.companyUniqueId,
-      isDriverOwnerOfVehicle: undefined,
+      isDriverOwnerOfVehicle: true,
     });
     expect(assignVehicle).toHaveBeenCalledWith({
       companyUniqueId: body.companyUniqueId,
       vehicleUniqueId: "vehicle-1",
       assignmentStartDate: expect.any(String),
       createdByUserUniqueId: user.userUniqueId,
+      pendingApproval: true,
     });
     expect(assertCompanyAccess).not.toHaveBeenCalled();
     expect(
@@ -81,7 +82,7 @@ describe("driver company vehicle registration", () => {
     expect(ServerResponder).toHaveBeenCalled();
   });
 
-  test("allows a driver to register a company-owned vehicle (isDriverOwnerOfVehicle=false)", async () => {
+  test("keeps driver ownership (isDriverOwnerOfVehicle=true) and pendingApproval=true when driver sends isDriverOwnerOfVehicle=false", async () => {
     const next = jest.fn();
     const companyOwnedBody = { ...body, isDriverOwnerOfVehicle: false };
 
@@ -99,7 +100,7 @@ describe("driver company vehicle registration", () => {
       {
         vehicleOnly: false,
         companyUniqueId: companyOwnedBody.companyUniqueId,
-        isDriverOwnerOfVehicle: false,
+        isDriverOwnerOfVehicle: true,
       },
     );
     expect(assignVehicle).toHaveBeenCalledWith({
@@ -107,6 +108,7 @@ describe("driver company vehicle registration", () => {
       vehicleUniqueId: "vehicle-1",
       assignmentStartDate: expect.any(String),
       createdByUserUniqueId: user.userUniqueId,
+      pendingApproval: true,
     });
   });
 

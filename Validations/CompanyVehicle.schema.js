@@ -24,6 +24,11 @@ exports.assignVehicle = Joi.object({
 }).unknown(true);
 
 const fleetAvailabilityStatusSchema = Joi.string().valid("active", "inactive");
+const fleetApprovalStatusSchema = Joi.string().valid(
+  "pending",
+  "approved",
+  "rejected",
+);
 
 exports.companyVehicleParams = Joi.object({
   companyVehicleUniqueId: uuidSchema.required(),
@@ -34,6 +39,7 @@ exports.getCompanyVehiclesQuery = Joi.object({
   vehicleUniqueId: uuidSchema.optional(),
   fleetAvailabilityStatus: fleetAvailabilityStatusSchema.optional(),
   assignmentStatus: fleetAvailabilityStatusSchema.optional(), // legacy alias
+  approvalStatus: fleetApprovalStatusSchema.optional(),
   // Independent of the fleet-pool flag; active uses the driver's current role status.
   driverStatus: Joi.string().valid("all", "active", "inactive").optional(),
   page: Joi.number().integer().min(1).default(1).optional(),
@@ -63,3 +69,8 @@ exports.updateCompanyVehicle = Joi.object({
     "object.min": "Provide at least one field to update: fleetAvailabilityStatus, assignmentStartDate or assignmentEndDate",
     "object.unknown": "Unknown field provided",
   });
+
+exports.approveCompanyVehicle = Joi.object({
+  approvalStatus: Joi.string().valid("approved", "rejected").required(),
+  approvalReason: Joi.string().trim().max(500).optional().allow("", null),
+}).unknown(false);

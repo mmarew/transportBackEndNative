@@ -65,6 +65,21 @@ exports.updateCompanyVehicle = async (req, res, next) => {
   }
 };
 
+exports.updateCompanyVehicleApproval = async (req, res, next) => {
+  try {
+    const result = await executeInTransaction(() =>
+      service.updateCompanyVehicleApproval(
+        req.params.companyVehicleUniqueId,
+        req.body,
+        req.user,
+      ),
+    );
+    ServerResponder(res, result);
+  } catch (e) {
+    next(e);
+  }
+};
+
 exports.removeVehicle = async (req, res, next) => {
   try {
     const result = await executeInTransaction(() =>

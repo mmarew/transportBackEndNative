@@ -35,7 +35,7 @@ const assertAssignableVehicle = async ({ companyUniqueId, vehicleUniqueId, compa
   const [[vehicle]] = companyVehicleUniqueId
     ? await db().query(
         `SELECT cv.vehicleUniqueId, cv.companyUniqueId, cv.fleetAvailabilityStatus,
-                cv.companyVehicleDeletedAt
+                cv.approvalStatus, cv.companyVehicleDeletedAt
            FROM CompanyVehicle cv
           WHERE cv.companyVehicleUniqueId = ?
           LIMIT 1`,
@@ -43,9 +43,11 @@ const assertAssignableVehicle = async ({ companyUniqueId, vehicleUniqueId, compa
       )
     : await db().query(
         `SELECT cv.vehicleUniqueId, cv.companyUniqueId, cv.fleetAvailabilityStatus,
-                cv.companyVehicleDeletedAt
+                cv.approvalStatus, cv.companyVehicleDeletedAt
            FROM CompanyVehicle cv
           WHERE cv.vehicleUniqueId = ?
+            AND cv.companyVehicleDeletedAt IS NULL
+          ORDER BY (cv.approvalStatus = 'approved') DESC, cv.companyVehicleId DESC
           LIMIT 1`,
         [vehicleUniqueId],
       );
@@ -58,6 +60,13 @@ const assertAssignableVehicle = async ({ companyUniqueId, vehicleUniqueId, compa
     throw new AppError(
       "Vehicle does not belong to this company's fleet",
       AppError.FORBIDDEN,
+    );
+  }
+
+  if (vehicle.approvalStatus && vehicle.approvalStatus !== "approved") {
+    throw new AppError(
+      "Vehicle has not been approved by the company yet",
+      AppError.CONFLICT,
     );
   }
 

@@ -340,6 +340,61 @@ const ensureAssignmentStatusColumnRenames = async (connection) => {
 };
 
 /**
+ * Add CompanyVehicle(.History) approval columns on existing deployments.
+ * Existing rows default to 'approved' so approved fleet members stay intact;
+ * driver-initiated company requests explicitly insert 'pending'.
+ */
+const ensureCompanyVehicleApprovalColumns = async (connection) => {
+  const dbName = dbConfig.database;
+  const cols = [
+    [
+      "approvalStatus",
+      "ENUM('pending','approved','rejected') NOT NULL DEFAULT 'approved' AFTER fleetAvailabilityStatus",
+    ],
+    ["approvalReason", "VARCHAR(500) NULL AFTER approvalStatus"],
+    ["approvedBy", "VARCHAR(36) NULL AFTER approvalReason"],
+    ["approvedAt", "DATETIME NULL AFTER approvedBy"],
+  ];
+
+  for (const tableName of ["CompanyVehicle", "CompanyVehicleHistory"]) {
+    const [tableRows] = await connection.query(
+      `SELECT COUNT(*) AS cnt FROM information_schema.tables
+       WHERE table_schema = ? AND table_name = ?`,
+      [dbName, tableName],
+    );
+    if (Number(tableRows[0].cnt) === 0) continue;
+
+    for (const [colName, ddl] of cols) {
+      const [colRows] = await connection.query(
+        `SELECT COUNT(*) AS cnt FROM information_schema.columns
+         WHERE table_schema = ? AND table_name = ? AND column_name = ?`,
+        [dbName, tableName, colName],
+      );
+      if (Number(colRows[0].cnt) === 0) {
+        await connection.query(
+          `ALTER TABLE \`${tableName}\` ADD COLUMN \`${colName}\` ${ddl}`,
+        );
+        logger.info(`Migration: added ${tableName}.${colName} column`);
+      }
+    }
+  }
+
+  const [idxRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.statistics
+     WHERE table_schema = ? AND table_name = 'CompanyVehicle'
+       AND index_name = 'idx_companyVehicle_approvalStatus'`,
+    [dbName],
+  );
+  if (Number(idxRows[0].cnt) === 0) {
+    await connection.query(
+      `ALTER TABLE CompanyVehicle
+       ADD INDEX idx_companyVehicle_approvalStatus (companyUniqueId, approvalStatus)`,
+    );
+    logger.info("Migration: added CompanyVehicle.idx_companyVehicle_approvalStatus");
+  }
+};
+
+/**
  * Move VehicleOwnership from a Users-only owner to a polymorphic owner.
  *
  * - `userUniqueId` is renamed to `ownerUniqueId`.
@@ -1698,6 +1753,7 @@ const runSchemaMigrations = async () => {
 
     await ensureVehicleStatusDescriptionColumn(adminConnection);
     await ensureAssignmentStatusColumnRenames(adminConnection);
+    await ensureCompanyVehicleApprovalColumns(adminConnection);
     await ensureVehicleOwnershipOwnerModel(adminConnection);
     await ensureCompanyMembershipStatusColumn(adminConnection);
     await ensureQueueOrgReferences(adminConnection);
@@ -2097,6 +2153,7 @@ module.exports = {
   checkTableExists,
   ensureDriverActiveRequestGuard,
   ensureAssignmentStatusColumnRenames,
+  ensureCompanyVehicleApprovalColumns,
   ensureCompanyMembershipStatusColumn,
   ensureDeliveryConfirmationColumns,
   ensureDeliveryConfirmationPhotoAttachedBy,

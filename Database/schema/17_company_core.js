@@ -171,6 +171,10 @@ CREATE TABLE IF NOT EXISTS CompanyVehicle (
     companyUniqueId VARCHAR(36) NOT NULL,                  -- FK → TransportCompany
     vehicleUniqueId VARCHAR(36) NOT NULL,                  -- FK → Vehicle
     fleetAvailabilityStatus ENUM('active','inactive') NOT NULL DEFAULT 'active',  -- Fleet-pool availability (not dispatch eligibility)
+    approvalStatus ENUM('pending','approved','rejected') NOT NULL DEFAULT 'approved', -- Company onboarding approval
+    approvalReason VARCHAR(500) NULL,
+    approvedBy VARCHAR(36) NULL,
+    approvedAt DATETIME NULL,
     assignmentStartDate DATETIME NOT NULL,
     assignmentEndDate DATETIME NULL,
 
@@ -185,8 +189,10 @@ CREATE TABLE IF NOT EXISTS CompanyVehicle (
     INDEX idx_companyVehicle_company (companyUniqueId),
     INDEX idx_companyVehicle_vehicle (vehicleUniqueId),
     INDEX idx_companyVehicle_fleetAvailabilityStatus (fleetAvailabilityStatus),
+    INDEX idx_companyVehicle_approvalStatus (companyUniqueId, approvalStatus),
     FOREIGN KEY (companyUniqueId) REFERENCES TransportCompany(companyUniqueId),
     FOREIGN KEY (vehicleUniqueId) REFERENCES Vehicle(vehicleUniqueId),
+    FOREIGN KEY (approvedBy) REFERENCES Users(userUniqueId),
     FOREIGN KEY (companyVehicleCreatedBy) REFERENCES Users(userUniqueId),
     FOREIGN KEY (companyVehicleUpdatedBy) REFERENCES Users(userUniqueId),
     FOREIGN KEY (companyVehicleDeletedBy) REFERENCES Users(userUniqueId)

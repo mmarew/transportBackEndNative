@@ -44,6 +44,7 @@ const getActiveCompanyAssociations = async (driverUserUniqueId, executor = db())
      FROM VehicleDriver vd
      JOIN CompanyVehicle cv
        ON cv.vehicleUniqueId = vd.vehicleUniqueId
+      AND cv.approvalStatus = 'approved'
       AND cv.fleetAvailabilityStatus = 'active'
       AND cv.companyVehicleDeletedAt IS NULL
      JOIN TransportCompany tc

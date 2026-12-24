@@ -150,6 +150,7 @@ const getAssignmentAvailability = async ({
       LEFT JOIN UserRoleStatusCurrent ursc ON ursc.userRoleId = ur.userRoleId
       LEFT JOIN Statuses s ON s.statusId = ursc.statusId
       WHERE cv.companyUniqueId = ?
+        AND cv.approvalStatus = 'approved'
         AND cv.fleetAvailabilityStatus = 'active'
         AND cv.companyVehicleDeletedAt IS NULL
         AND vd.driverLinkStatus = 'active'

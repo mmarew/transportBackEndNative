@@ -3,6 +3,7 @@ const router = express.Router();
 const {
   createVehicleController,
   updateVehicleController,
+  assignVehicleCompanyController,
   deleteVehicleController,
   getVehiclesController,
 } = require("../Controllers/Vehicle.controller");
@@ -13,6 +14,7 @@ const { validator } = require("../Middleware/Validator");
 const {
   createVehicle,
   updateVehicle,
+  assignVehicleCompany,
   vehicleUniqueIdParam,
   driverUserUniqueIdParam,
   getVehiclesQuery,
@@ -42,6 +44,15 @@ router.put(
   validator(vehicleUniqueIdParam, "params"),
   validator(updateVehicle),
   updateVehicleController,
+);
+
+// Driver chooses or changes company fleet for an existing vehicle (pending approval)
+router.put(
+  VEHICLE_ENDPOINTS.UPDATE_VEHICLE_COMPANY,
+  verifyTokenOfAxios,
+  validator(vehicleUniqueIdParam, "params"),
+  validator(assignVehicleCompany),
+  assignVehicleCompanyController,
 );
 
 router.delete(

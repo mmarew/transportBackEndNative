@@ -122,6 +122,7 @@ const assertCompanyOwnsVehicle = async (
        FROM CompanyVehicle
       WHERE companyUniqueId = ?
         AND vehicleUniqueId = ?
+        AND approvalStatus = 'approved'
         AND fleetAvailabilityStatus = 'active'
         AND companyVehicleDeletedAt IS NULL
       LIMIT 1`,
@@ -181,6 +182,7 @@ const assertNoOtherActiveFleetAssociation = async (
        FROM VehicleDriver vd
        JOIN CompanyVehicle cv
          ON cv.vehicleUniqueId = vd.vehicleUniqueId
+        AND cv.approvalStatus = 'approved'
         AND cv.fleetAvailabilityStatus = 'active'
         AND cv.companyVehicleDeletedAt IS NULL
       WHERE vd.driverUserUniqueId = ?

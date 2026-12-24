@@ -414,7 +414,8 @@ const getActiveOwnership = async (vehicleUniqueId) => {
 const getActiveFleetCompany = async (vehicleUniqueId) => {
   const [rows] = await db().query(
     `SELECT companyUniqueId FROM CompanyVehicle
-      WHERE vehicleUniqueId = ? AND fleetAvailabilityStatus = 'active'
+      WHERE vehicleUniqueId = ? AND approvalStatus = 'approved'
+        AND fleetAvailabilityStatus = 'active'
         AND companyVehicleDeletedAt IS NULL
       ORDER BY assignmentStartDate DESC, companyVehicleId DESC
       LIMIT 1`,

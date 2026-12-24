@@ -192,6 +192,7 @@ const submitBid = async (data) => {
      JOIN Vehicle v ON v.vehicleUniqueId = cv.vehicleUniqueId
      WHERE cv.companyUniqueId = ?
        AND v.vehicleTypeUniqueId = ?
+       AND cv.approvalStatus = 'approved'
        AND cv.fleetAvailabilityStatus = 'active'
        AND cv.companyVehicleDeletedAt IS NULL`,
     [companyUniqueId, finalVehicleTypeUniqueId],
@@ -308,6 +309,7 @@ const submitBid = async (data) => {
               u.fullName AS submittedByName,
               (SELECT COUNT(*) FROM CompanyVehicle cv
                WHERE cv.companyUniqueId = cbr.companyUniqueId
+                 AND cv.approvalStatus = 'approved'
                  AND cv.fleetAvailabilityStatus = 'active'
                  AND cv.companyVehicleDeletedAt IS NULL
               ) AS companyFleetSize

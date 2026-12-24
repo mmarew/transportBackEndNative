@@ -526,6 +526,7 @@ async function getActiveCompanyVehicleByPlate(companyUniqueId, licensePlate) {
       WHERE v.licensePlate = ?
         AND v.vehicleDeletedAt IS NULL
         AND cv.companyUniqueId = ?
+        AND cv.approvalStatus = 'approved'
         AND cv.fleetAvailabilityStatus = 'active'
         AND cv.companyVehicleDeletedAt IS NULL
         AND (cv.assignmentEndDate IS NULL OR cv.assignmentEndDate >= NOW())

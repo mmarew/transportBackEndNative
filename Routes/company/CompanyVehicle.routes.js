@@ -41,6 +41,17 @@ router.patch(
 );
 
 /**
+ * @route   PATCH /api/company/fleet/:companyVehicleUniqueId/approval
+ * @desc    Approve or reject a driver-submitted company vehicle link (Owner/Manager only).
+ */
+router.patch(
+  EP.ROUTER.APPROVE_OR_REJECT_VEHICLE,
+  validator(schema.companyVehicleParams, "params"),
+  validator(schema.approveCompanyVehicle),
+  controller.updateCompanyVehicleApproval,
+);
+
+/**
  * @route   DELETE /api/company/fleet/:companyVehicleUniqueId
  */
 router.delete(

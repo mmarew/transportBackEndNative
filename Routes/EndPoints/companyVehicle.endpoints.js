@@ -4,6 +4,7 @@ const COMPANY_VEHICLE_ENDPOINTS = {
   GET_COMPANY_VEHICLES: "/api/company/fleet",
   MOVE_VEHICLE: "/api/company/fleet",
   UPDATE_VEHICLE: "/api/company/fleet/:companyVehicleUniqueId",
+  APPROVE_OR_REJECT_VEHICLE: "/api/company/fleet/:companyVehicleUniqueId/approval",
   REMOVE_VEHICLE: "/api/company/fleet/:companyVehicleUniqueId",
 
   // Relative paths — used by Express router (already mounted at /api/company/fleet)
@@ -12,6 +13,7 @@ const COMPANY_VEHICLE_ENDPOINTS = {
     GET_COMPANY_VEHICLES: "/",
     MOVE_VEHICLE: "/",
     UPDATE_VEHICLE: "/:companyVehicleUniqueId",
+    APPROVE_OR_REJECT_VEHICLE: "/:companyVehicleUniqueId/approval",
     REMOVE_VEHICLE: "/:companyVehicleUniqueId",
   },
 

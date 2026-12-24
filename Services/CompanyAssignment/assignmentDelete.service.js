@@ -109,6 +109,7 @@ exports.autoAssignBatch = async (data) => {
      JOIN Vehicle v ON cv.vehicleUniqueId = v.vehicleUniqueId
      JOIN VehicleDriver vd ON cv.vehicleUniqueId = vd.vehicleUniqueId
      WHERE cv.companyUniqueId = ?
+       AND cv.approvalStatus = 'approved'
        AND cv.fleetAvailabilityStatus = 'active' AND cv.companyVehicleDeletedAt IS NULL
        AND vd.driverLinkStatus = 'active'
        -- Layer 1: no active trip elsewhere

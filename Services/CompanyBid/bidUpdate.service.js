@@ -442,6 +442,7 @@ const updateBidStatus = async (
             u.fullName AS submittedByName,
             (SELECT COUNT(*) FROM CompanyVehicle cv
              WHERE cv.companyUniqueId = cbr.companyUniqueId
+               AND cv.approvalStatus = 'approved'
                AND cv.fleetAvailabilityStatus = 'active'
                AND cv.companyVehicleDeletedAt IS NULL
             ) AS companyFleetSize

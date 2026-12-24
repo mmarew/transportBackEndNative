@@ -151,6 +151,7 @@ exports.autoAssignBatch = async (data) => {
      JOIN UserRoleStatusCurrent ursc ON ursc.userRoleId = ur.userRoleId AND ursc.statusId = ${USER_STATUS.ACTIVE}
      WHERE cv.companyUniqueId = ?
        AND v.vehicleTypeUniqueId = ?
+       AND cv.approvalStatus = 'approved'
        AND cv.fleetAvailabilityStatus = 'active' AND cv.companyVehicleDeletedAt IS NULL
        AND vd.driverLinkStatus = 'active'
        -- Layer 1: no active trip elsewhere

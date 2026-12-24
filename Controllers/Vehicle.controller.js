@@ -102,7 +102,9 @@ const createVehicleController = async (req, res, next) => {
           {
             vehicleOnly: noDriverAssigned,
             companyUniqueId,
-            isDriverOwnerOfVehicle: req.body?.isDriverOwnerOfVehicle,
+            isDriverOwnerOfVehicle: isDriver
+              ? true
+              : req.body?.isDriverOwnerOfVehicle,
           },
         );
 
@@ -111,8 +113,8 @@ const createVehicleController = async (req, res, next) => {
         /**
          * AUTOMATED FLEET ASSIGNMENT:
          * If a companyUniqueId is provided in the request body, link this vehicle
-         * to the company fleet in the same transaction. For a company admin's
-         * unassigned vehicle this is what makes it a company vehicle.
+         * to the company fleet in the same transaction. Driver-initiated
+         * selections enter as `pending` until a company Owner/Manager approves.
          */
         if (companyUniqueId) {
           await assignVehicle({
@@ -120,6 +122,7 @@ const createVehicleController = async (req, res, next) => {
             vehicleUniqueId,
             assignmentStartDate: currentDate(),
             createdByUserUniqueId: user?.userUniqueId,
+            pendingApproval: isDriver,
           });
         }
 
@@ -138,6 +141,71 @@ const updateVehicleController = async (req, res, next) => {
     const { vehicleUniqueId } = req.params;
     const response = await executeInTransaction(async () => {
       return await updateVehicle(vehicleUniqueId, req.body, req.user);
+    });
+    ServerResponder(res, response);
+  } catch (error) {
+    next(error);
+  }
+};
+
+const assignVehicleCompanyController = async (req, res, next) => {
+  try {
+    const { vehicleUniqueId } = req.params;
+    const { companyUniqueId } = req.body;
+    const user = req?.user;
+    const roleId = user?.roleId;
+    const isPlatformAdmin =
+      roleId === usersRoles.adminRoleId ||
+      roleId === usersRoles.supperAdminRoleId;
+    const isDriver = roleId === usersRoles.driverRoleId;
+
+    if (!isPlatformAdmin && !isDriver) {
+      return next(
+        new AppError(
+          "Only drivers or platform admins can select a company for a vehicle",
+          AppError.FORBIDDEN,
+        ),
+      );
+    }
+
+    const { getData } = require("../CRUD/Read/ReadData");
+    const vehicleRows = await getData({
+      tableName: "Vehicle",
+      conditions: { vehicleUniqueId, vehicleDeletedAt: null },
+    });
+    if (!vehicleRows?.length) {
+      return next(new AppError("Vehicle not found", AppError.NOT_FOUND));
+    }
+
+    if (isDriver) {
+      const driverLinks = await getData({
+        tableName: "VehicleDriver",
+        conditions: {
+          vehicleUniqueId,
+          driverUserUniqueId: user?.userUniqueId,
+          driverLinkStatus: "active",
+          vehicleDriverDeletedAt: null,
+          assignmentEndDate: null,
+        },
+      });
+      if (!driverLinks?.length) {
+        return next(
+          new AppError(
+            "You can only select a company for your own active vehicle",
+            AppError.FORBIDDEN,
+          ),
+        );
+      }
+    }
+
+    const response = await executeInTransaction(async () => {
+      return await assignVehicle({
+        companyUniqueId,
+        vehicleUniqueId,
+        assignmentStartDate: currentDate(),
+        createdByUserUniqueId: user?.userUniqueId,
+        pendingApproval: isDriver,
+      });
     });
     ServerResponder(res, response);
   } catch (error) {
@@ -197,6 +265,7 @@ const getVehiclesController = async (req, res, next) => {
 module.exports = {
   createVehicleController,
   updateVehicleController,
+  assignVehicleCompanyController,
   deleteVehicleController,
   getVehiclesController,
 };

@@ -30,6 +30,10 @@ exports.vehicleUniqueIdParam = Joi.object({
   vehicleUniqueId: uuidSchema.required(),
 });
 
+exports.assignVehicleCompany = Joi.object({
+  companyUniqueId: uuidSchema.required(),
+}).unknown(false);
+
 exports.driverUserUniqueIdParam = Joi.object({
   driverUserUniqueId: Joi.alternatives()
     .try(
