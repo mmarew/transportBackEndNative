@@ -103,7 +103,7 @@ exports.addMember = async (data) => {
    * Retrieves a list of company members with roles and user profile details.
    * Performs JOINs with CompanyRoles and Users tables.
    *
-   * @param {Object} [filters={}] - Query filters (userUniqueId, companyUniqueId, roleID, etc.)
+   * @param {Object} [filters={}] - Query filters (userUniqueId, companyUniqueId, companyRoleUniqueId, companyRoleName, membershipStatus, etc.)
    * @param {Object} [user={}] - Authenticated user object for data segregation
    * @returns {Promise<Object>} Paginated list of members with fullName, role name, etc.
    */
@@ -134,9 +134,15 @@ exports.getMembers = async (filters = {}, user = {}) => {
     clauses.push("cm.userUniqueId = ?");
     params.push(filters.userUniqueId);
   }
-  if (filters.membershipRole) {
+  // `membershipRole` is kept as a legacy alias for `companyRoleUniqueId`.
+  const roleUniqueId = filters.companyRoleUniqueId || filters.membershipRole;
+  if (roleUniqueId) {
     clauses.push("cm.companyRoleUniqueId = ?");
-    params.push(filters.membershipRole);
+    params.push(roleUniqueId);
+  }
+  if (filters.companyRoleName) {
+    clauses.push("LOWER(cr.companyRoleName) = LOWER(?)");
+    params.push(filters.companyRoleName);
   }
   if (filters.membershipStatus !== undefined) {
     clauses.push("cm.membershipStatus = ?");
@@ -162,7 +168,9 @@ exports.getMembers = async (filters = {}, user = {}) => {
      LEFT JOIN Statuses st ON st.statusId = ursc.statusId
      ${where} 
      ORDER BY cm.membershipCreatedAt DESC`,
-    `SELECT COUNT(*) AS total FROM CompanyMembership cm ${where}`,
+    `SELECT COUNT(*) AS total FROM CompanyMembership cm
+     JOIN CompanyRoles cr ON cm.companyRoleUniqueId = cr.companyRoleUniqueId
+     ${where}`,
     params,
     page,
     limit,

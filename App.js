@@ -237,7 +237,9 @@ const onStartUp = async () => {
       const {
         startEimsSweepService,
       } = require("./Services/Receipts/eimsSweep.service");
-      global.eimsSweepControl = startEimsSweepService({ runImmediately: false });
+      global.eimsSweepControl = startEimsSweepService({
+        runImmediately: false,
+      });
     } catch (eimsSweepError) {
       logger.error("EIMS receipt sweep failed to start", {
         message: eimsSweepError.message,

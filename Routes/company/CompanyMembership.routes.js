@@ -23,6 +23,7 @@ router.post(
 /**
  * @route   GET /api/company/memberships
  * @query   membershipStatus=active|inactive
+ * @query   companyRoleUniqueId | companyRoleName (e.g. "driver") to filter by role
  */
 router.get(
   EP.ROUTER.GET_ALL_COMPANY_MEMBERSHIPS,
