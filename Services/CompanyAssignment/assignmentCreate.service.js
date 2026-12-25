@@ -123,6 +123,38 @@ exports.createAssignment = async (data) => {
     );
 
     if (!freeSlot) {
+      // A slot can remain in cancelledByDriver if cancellation happened before
+      // the reassignment-freeing fix. Reopen it so reassignment is possible.
+      const [[cancelledSlot]] = await db().query(
+        `SELECT sr.shipperRequestUniqueId
+           FROM ShipperRequest sr
+          WHERE sr.shipperRequestBatchUniqueId = ?
+            AND sr.shipperRequestDeletedAt IS NULL
+            AND sr.journeyStatusId = ?
+            AND NOT EXISTS (
+              SELECT 1 FROM CompanyBidVehicleAssignment a
+              WHERE a.shipperRequestUniqueId = sr.shipperRequestUniqueId
+                AND a.assignmentDeletedAt IS NULL
+                AND a.assignmentStatus NOT IN (
+                  'rejected_by_driver','cancelled_by_company',
+                  'cancelled_by_shipper','cancelled_by_driver'
+                )
+            )
+          LIMIT 1`,
+        [bid.shipperRequestBatchUniqueId, journeyStatusMap.cancelledByDriver],
+      );
+      if (cancelledSlot?.shipperRequestUniqueId) {
+        await db().query(
+          `UPDATE ShipperRequest
+              SET journeyStatusId = ?
+            WHERE shipperRequestUniqueId = ? AND shipperRequestDeletedAt IS NULL`,
+          [journeyStatusMap.acceptedByShipper, cancelledSlot.shipperRequestUniqueId],
+        );
+        freeSlot = cancelledSlot;
+      }
+    }
+
+    if (!freeSlot) {
       throw new AppError(
         `All ${bid.numberOfVehiclesOffered} vehicle slots for this batch have already been assigned.`,
         AppError.BAD_REQUEST,

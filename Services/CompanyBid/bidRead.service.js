@@ -199,7 +199,7 @@ const getGroupedBids = async (scope = {}, filters = {}) => {
             b.shippingDate AS batchShippingDate, b.deliveryDate AS batchDeliveryDate,
             b.journeyStatusId, b.requestMode, b.queueOrganizationUniqueId, b.batchCreatedAt,
             js.journeyStatusName, b.vehicleTypeUniqueId, vt.vehicleTypeName,
-            u.fullName AS shipperName
+            u.fullName AS shipperName, u.phoneNumber AS shipperPhone
      FROM ShipperRequestBatch b
      LEFT JOIN JourneyStatus js ON b.journeyStatusId = js.journeyStatusId
      LEFT JOIN VehicleTypes vt ON b.vehicleTypeUniqueId = vt.vehicleTypeUniqueId

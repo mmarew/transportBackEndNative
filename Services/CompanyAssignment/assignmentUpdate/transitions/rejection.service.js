@@ -2,7 +2,11 @@
 
 const { currentDate } = require("../../../../Utils/CurrentDate");
 const { db } = require("../../../CompanyHelper.service");
-const { journeyStatusMap, usersRoles } = require("../../../../Utils/ListOfSeedData");
+const {
+  journeyStatusMap,
+  usersRoles,
+  CANCELED_JOURNEY_CONTEXTS,
+} = require("../../../../Utils/ListOfSeedData");
 const { sendFCMNotificationToUser } = require("../../../Firebase.service");
 const logger = require("../../../../Utils/logger");
 const messageTypes = require("../../../../Utils/MessageTypes");
@@ -15,6 +19,7 @@ const { getCompanyUniqueId, getShipperContact } = require("../helpers");
 const {
   maybeInactivateVehicleOnRepeatedPreconfirmRejection,
 } = require("../../assignmentHelper/fleet.service");
+const { createCanceledJourney } = require("../../../CanceledJourneys");
 
 const handleDriverRejectionOrCancellation = async ({
   assignment,
@@ -62,11 +67,24 @@ const handleDriverRejectionOrCancellation = async ({
     // Keep the decision honest: it must carry the SAME rejection as the request,
     // otherwise the fence (which reads the decision) and the driver app (which
     // reads the request) disagree about whether the driver is engaged.
+    let shipperRequestIdForCancel = null;
+    let driverRequestIdForCancel = null;
+    let journeyDecisionIdForCancel = null;
     if (assignment.journeyDecisionUniqueId) {
       await db().query(
         "UPDATE JourneyDecisions SET journeyStatusId = ?, journeyDecisionUpdatedAt = ? WHERE journeyDecisionUniqueId = ?",
         [driverOutcomeStatusId, currentDate(), assignment.journeyDecisionUniqueId],
       );
+      const [jdRows] = await db().query(
+        `SELECT journeyDecisionId, shipperRequestId, driverRequestId
+           FROM JourneyDecisions
+          WHERE journeyDecisionUniqueId = ?
+          LIMIT 1`,
+        [assignment.journeyDecisionUniqueId],
+      );
+      journeyDecisionIdForCancel = jdRows?.[0]?.journeyDecisionId || null;
+      shipperRequestIdForCancel = jdRows?.[0]?.shipperRequestId || null;
+      driverRequestIdForCancel = jdRows?.[0]?.driverRequestId || null;
       // Terminal only an ACTIVE journey (1-8). A journey that already completed
       // or was cancelled keeps its outcome — a rejection never rewrites it.
       await db().query(
@@ -76,6 +94,59 @@ const handleDriverRejectionOrCancellation = async ({
             AND journeyStatusId IN (1, 2, 3, 4, 5, 6, 7, 8)`,
         [driverOutcomeStatusId, assignment.journeyDecisionUniqueId],
       );
+    }
+
+    // Free the company slot for reassignment. The driver's cancellation/rejection
+    // is preserved on the assignment row and in CanceledJourneys; the slot itself
+    // must return to acceptedByShipper so another driver can take it.
+    if (assignment.shipperRequestUniqueId) {
+      await db().query(
+        `UPDATE ShipperRequest
+            SET journeyStatusId = ?
+          WHERE shipperRequestUniqueId = ?
+            AND shipperRequestDeletedAt IS NULL
+            AND journeyStatusId NOT IN (?, ?, ?)`,
+        [
+          journeyStatusMap.acceptedByShipper,
+          assignment.shipperRequestUniqueId,
+          journeyStatusMap.journeyCompleted,
+          journeyStatusMap.cancelledByShipper,
+          journeyStatusMap.cancelledByAdmin,
+        ],
+      );
+    }
+
+    // Register cancellation evidence for this driver action.
+    try {
+      const contextId =
+        journeyDecisionIdForCancel ||
+        driverRequestIdForCancel ||
+        shipperRequestIdForCancel ||
+        null;
+      const contextType = journeyDecisionIdForCancel
+        ? CANCELED_JOURNEY_CONTEXTS.JOURNEY_DECISIONS
+        : driverRequestIdForCancel
+          ? CANCELED_JOURNEY_CONTEXTS.DRIVER_REQUEST
+          : shipperRequestIdForCancel
+            ? CANCELED_JOURNEY_CONTEXTS.SHIPPER_REQUEST
+            : null;
+      if (contextId && contextType) {
+        await createCanceledJourney({
+          contextId,
+          contextType,
+          canceledBy: assignment.driverUserUniqueId || updatedBy,
+          roleId: usersRoles.driverRoleId,
+          driverUserUniqueId: assignment.driverUserUniqueId,
+          shipperUserUniqueId: null,
+          cancellationReasonsTypeId: null,
+        });
+      }
+    } catch (cancelLogError) {
+      logger.warn("Failed to register company assignment driver cancellation evidence", {
+        error: cancelLogError?.message,
+        assignmentUniqueId,
+        driverUserUniqueId: assignment.driverUserUniqueId,
+      });
     }
 
     // Notify the dispatcher for any cancellation so they can reassign

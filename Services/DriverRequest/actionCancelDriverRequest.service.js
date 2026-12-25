@@ -270,13 +270,36 @@ const cancelDriverRequest = async (data) => {
           });
         }
 
-        // 4. ShipperRequest is deliberately NOT touched. A driver rejecting or
-        //    cancelling is not the shipper's decision: `ShipperRequest
-        //    .journeyStatusId` is owned by the shipper/admin, so it must never be
-        //    rewritten by a driver outcome. Only the rows that carry the driver's
-        //    engagement (DriverRequest, JourneyDecisions, Journey) take the
-        //    rejection. The post-commit re-dispatch below merely OFFERS the order
-        //    again; it does not treat the rejection as a shipper-side change.
+        // 4. Free company-freight slots for reassignment.
+        // Driver rejection/cancellation must not block another driver from taking
+        // the same company slot. Evidence is stored in CanceledJourneys and the
+        // assignment row keeps driver-specific history; the slot itself returns to
+        // acceptedByShipper so auto-assign/manual assign can pick it up.
+        if (
+          shipperRequestUniqueId &&
+          (finalStatus === journeyStatusMap.cancelledByDriver ||
+            finalStatus === journeyStatusMap.rejectedByDriver)
+        ) {
+          const [companyAssignmentRows] = await connection.query(
+            `SELECT cba.assignmentUniqueId
+               FROM CompanyBidVehicleAssignment cba
+               JOIN DriverRequest drq ON drq.driverRequestUniqueId = cba.driverRequestUniqueId
+              WHERE drq.driverRequestId = ?
+                AND cba.shipperRequestUniqueId = ?
+                AND cba.assignmentDeletedAt IS NULL
+              LIMIT 1`,
+            [driverRequestId, shipperRequestUniqueId],
+          );
+          const hasCompanyAssignment = companyAssignmentRows.length > 0;
+          if (isCompanyTarget || hasCompanyAssignment) {
+            await updateData({
+              tableName: "ShipperRequest",
+              conditions: { shipperRequestUniqueId },
+              updateValues: { journeyStatusId: journeyStatusMap.acceptedByShipper },
+              connection,
+            });
+          }
+        }
 
         // 5. Update Journey table (if the journey had already started) with the
         //    SAME status the request and the decision got — never a fourth value.

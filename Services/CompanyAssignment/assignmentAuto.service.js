@@ -99,7 +99,7 @@ exports.autoAssignBatch = async (data) => {
   // be an unassigned slot."
   // -----------------------------------------------------
 
-  const [unassignedSlots] = await db().query(
+  let [unassignedSlots] = await db().query(
     `SELECT sr.shipperRequestUniqueId, sr.originLatitude, sr.originLongitude, sr.originPlace
      FROM ShipperRequest sr
      WHERE sr.shipperRequestBatchUniqueId = ? 
@@ -118,6 +118,41 @@ exports.autoAssignBatch = async (data) => {
       companyBidRequestUniqueId,
     ],
   );
+
+  // Backward-compatibility: slots left as cancelledByDriver before the
+  // reassignment-freeing fix should be reopenable for another driver.
+  if (unassignedSlots.length === 0) {
+    const [cancelledSlots] = await db().query(
+      `SELECT sr.shipperRequestUniqueId, sr.originLatitude, sr.originLongitude, sr.originPlace
+         FROM ShipperRequest sr
+        WHERE sr.shipperRequestBatchUniqueId = ?
+          AND sr.shipperRequestDeletedAt IS NULL
+          AND sr.journeyStatusId = ?
+          AND NOT EXISTS (
+            SELECT 1 FROM CompanyBidVehicleAssignment cba
+            WHERE cba.shipperRequestUniqueId = sr.shipperRequestUniqueId
+              AND cba.companyBidRequestUniqueId = ?
+              AND cba.assignmentDeletedAt IS NULL
+              AND cba.assignmentStatus NOT IN ('rejected_by_driver','cancelled_by_company','cancelled_by_shipper','cancelled_by_driver')
+          )`,
+      [
+        shipperRequestBatchUniqueId,
+        journeyStatusMap.cancelledByDriver,
+        companyBidRequestUniqueId,
+      ],
+    );
+    if (cancelledSlots.length > 0) {
+      const ids = cancelledSlots.map((s) => s.shipperRequestUniqueId);
+      await db().query(
+        `UPDATE ShipperRequest
+            SET journeyStatusId = ?
+          WHERE shipperRequestUniqueId IN (${ids.map(() => "?").join(",")})
+            AND shipperRequestDeletedAt IS NULL`,
+        [journeyStatusMap.acceptedByShipper, ...ids],
+      );
+      unassignedSlots = cancelledSlots;
+    }
+  }
 
   if (unassignedSlots.length === 0) {
     return {
