@@ -5,6 +5,14 @@ const { pool } = require("../../Middleware/Database.config");
 const { transactionStorage } = require("../../Utils/TransactionContext");
 const { insertData } = require("../../CRUD/Create/CreateData");
 const { currentDate } = require("../../Utils/CurrentDate");
+const { roundMoney } = require("./companyFinance.math");
+const {
+  applyCompanyBalancePosting,
+  getCurrentCompanyBalance,
+  getCompanyBalanceHistory: getPostingHistory,
+  rebuildCompanyBalancePostings,
+  toEatDate,
+} = require("./companyBalancePosting.service");
 const AppError = require("../../Utils/AppError");
 const logger = require("../../Utils/logger");
 const {
@@ -182,6 +190,15 @@ const createExpense = async (body, user) => {
     createdAt: currentDate(),
   };
   await insertData({ tableName: "CompanyExpense", colAndVal: record });
+  // Actual cash out → deduct from the dedicated daily job balance.
+  await applyCompanyBalancePosting({
+    companyUniqueId,
+    sourceType: "EXPENSE",
+    sourceUniqueId: record.companyExpenseUniqueId,
+    amount: -roundMoney(record.amount),
+    eventDate: record.expenseDate,
+    description: `Expense: ${expenseType.expenseTypeKey}`,
+  });
   return {
     message: "Company expense recorded",
     data: { ...record, expenseTypeKey: expenseType.expenseTypeKey },
@@ -232,8 +249,6 @@ const listExpenses = async (filters, user) => {
     pagination: { page, limit, total: Number(countRows?.[0]?.total || 0) },
   };
 };
-
-const roundMoney = (value) => Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
 
 const createManualIncome = async (body, user) => {
   const companyUniqueId = await resolveCompanyUniqueIdForUser(user, body.companyUniqueId, {
@@ -297,9 +312,177 @@ const createManualIncome = async (body, user) => {
     }
     throw error;
   }
+  // Manual income defaults to SETTLED (money actually received). Only settled
+  // income affects the daily job balance; ACCRUED rows wait for payment.
+  if (record.settlementStatus === "SETTLED") {
+    await applyCompanyBalancePosting({
+      companyUniqueId,
+      sourceType: "INCOME",
+      sourceUniqueId: record.companyIncomeUniqueId,
+      amount: roundMoney(record.companyIncomeAmount),
+      eventDate: record.settledAt || record.incomeDate,
+      description: `Income: ${incomeType.incomeTypeKey}`,
+    });
+  }
   return {
     message: "Company income recorded",
     data: { ...record, incomeTypeKey: incomeType.incomeTypeKey },
+  };
+};
+
+const getExpenseRow = async (companyExpenseUniqueId) => {
+  const [rows] = await db().query(
+    `SELECT * FROM CompanyExpense WHERE companyExpenseUniqueId = ? AND deletedAt IS NULL LIMIT 1`,
+    [companyExpenseUniqueId],
+  );
+  return rows?.[0] || null;
+};
+
+const getExpenseBalancePosting = async (companyExpenseUniqueId) => {
+  const [rows] = await db().query(
+    `SELECT * FROM CompanyBalancePosting
+      WHERE sourceType = 'EXPENSE' AND sourceUniqueId = ? LIMIT 1`,
+    [companyExpenseUniqueId],
+  );
+  return rows?.[0] || null;
+};
+
+const nextExpenseAdjustmentSeq = async (companyExpenseUniqueId) => {
+  const [rows] = await db().query(
+    `SELECT COUNT(*) AS total FROM CompanyBalancePosting
+      WHERE (sourceType = 'EXPENSE' OR sourceType = 'REVERSAL')
+        AND (sourceUniqueId LIKE ? OR sourceUniqueId = ?)`,
+    [`${companyExpenseUniqueId}:adjust:%`, `${companyExpenseUniqueId}:reversal`],
+  );
+  return Number(rows?.[0]?.total || 0) + 1;
+};
+
+const updateExpense = async (companyExpenseUniqueId, body, user) => {
+  const row = await getExpenseRow(companyExpenseUniqueId);
+  if (!row) throw new AppError("Company expense not found", AppError.NOT_FOUND);
+  await assertCompanyAccessForUser(user, row.companyUniqueId, {
+    requireManager: true,
+  });
+
+  const typeInput =
+    body.companyExpenseTypeUniqueId || body.expenseTypeKey || body.expenseType;
+  const expenseType = typeInput ? await resolveExpenseType(typeInput) : null;
+  const newTypeId = expenseType
+    ? expenseType.companyExpenseTypeUniqueId
+    : row.companyExpenseTypeUniqueId;
+  const newAmount =
+    body.amount !== undefined ? roundMoney(body.amount) : roundMoney(row.amount);
+  const newCurrency = body.currency ? body.currency.toUpperCase() : row.currency;
+  const newExpenseDate = body.expenseDate
+    ? new Date(body.expenseDate)
+    : new Date(row.expenseDate);
+
+  await db().query(
+    `UPDATE CompanyExpense
+        SET companyExpenseTypeUniqueId = ?,
+            amount = ?,
+            currency = ?,
+            expenseDate = ?,
+            vehicleUniqueId = ?,
+            driverUserUniqueId = ?,
+            journeyUniqueId = ?,
+            reference = ?,
+            note = ?,
+            updatedAt = ?
+      WHERE companyExpenseUniqueId = ? AND deletedAt IS NULL`,
+    [
+      newTypeId,
+      newAmount,
+      newCurrency,
+      newExpenseDate,
+      body.vehicleUniqueId !== undefined
+        ? body.vehicleUniqueId || null
+        : row.vehicleUniqueId,
+      body.driverUserUniqueId !== undefined
+        ? body.driverUserUniqueId || null
+        : row.driverUserUniqueId,
+      body.journeyUniqueId !== undefined
+        ? body.journeyUniqueId || null
+        : row.journeyUniqueId,
+      body.reference !== undefined ? body.reference || null : row.reference,
+      body.note !== undefined ? body.note || null : row.note,
+      currentDate(),
+      companyExpenseUniqueId,
+    ],
+  );
+
+  // Correction posting: reverse the old expense posting, then post the new
+  // amount on the new date. The ledger stays append-only for audit.
+  const original = await getExpenseBalancePosting(companyExpenseUniqueId);
+  if (original) {
+    const originalAmount = roundMoney(-Number(original.amount));
+    const originalDate = toEatDate(original.balanceDate || original.sourceDate);
+    const amountChanged = originalAmount !== newAmount;
+    const dateChanged = originalDate !== toEatDate(newExpenseDate);
+    if (amountChanged || dateChanged) {
+      const seq = await nextExpenseAdjustmentSeq(companyExpenseUniqueId);
+      const label = expenseType ? expenseType.expenseTypeKey : "expense";
+      await applyCompanyBalancePosting({
+        companyUniqueId: row.companyUniqueId,
+        sourceType: "REVERSAL",
+        sourceUniqueId: `${companyExpenseUniqueId}:adjust:${seq}:reversal`,
+        amount: originalAmount,
+        eventDate: original.balanceDate || original.sourceDate,
+        description: `Expense adjustment reversal: ${label}`,
+      });
+      await applyCompanyBalancePosting({
+        companyUniqueId: row.companyUniqueId,
+        sourceType: "EXPENSE",
+        sourceUniqueId: `${companyExpenseUniqueId}:adjust:${seq}:new`,
+        amount: -newAmount,
+        eventDate: newExpenseDate,
+        description: `Expense adjustment: ${label}`,
+      });
+    }
+  }
+
+  const [updatedRows] = await db().query(
+    `SELECT e.*, t.expenseTypeKey, t.expenseTypeName
+       FROM CompanyExpense e
+       JOIN CompanyExpenseType t ON t.companyExpenseTypeUniqueId = e.companyExpenseTypeUniqueId
+      WHERE e.companyExpenseUniqueId = ? LIMIT 1`,
+    [companyExpenseUniqueId],
+  );
+  return {
+    message: "Company expense updated",
+    data: updatedRows?.[0] || null,
+  };
+};
+
+const deleteExpense = async (companyExpenseUniqueId, user) => {
+  const row = await getExpenseRow(companyExpenseUniqueId);
+  if (!row) throw new AppError("Company expense not found", AppError.NOT_FOUND);
+  await assertCompanyAccessForUser(user, row.companyUniqueId, {
+    requireManager: true,
+  });
+
+  const original = await getExpenseBalancePosting(companyExpenseUniqueId);
+  const now = currentDate();
+  await db().query(
+    `UPDATE CompanyExpense
+        SET deletedAt = ?, deletedBy = ?, updatedAt = ?
+      WHERE companyExpenseUniqueId = ? AND deletedAt IS NULL`,
+    [now, user?.userUniqueId || null, now, companyExpenseUniqueId],
+  );
+  // Reverse the expense cash movement in the daily job balance.
+  if (original) {
+    await applyCompanyBalancePosting({
+      companyUniqueId: row.companyUniqueId,
+      sourceType: "REVERSAL",
+      sourceUniqueId: `${companyExpenseUniqueId}:reversal`,
+      amount: -roundMoney(Number(original.amount)),
+      eventDate: now,
+      description: "Expense deleted",
+    });
+  }
+  return {
+    message: "Company expense deleted",
+    data: { companyExpenseUniqueId },
   };
 };
 
@@ -566,6 +749,24 @@ async function recordJourneyCompanyIncome(journeyUniqueId, { actorUserUniqueId }
   return { message: "Company income recorded", data: record };
 }
 
+/**
+ * Current net job balance from the dedicated CompanyBalancePosting ledger.
+ * Latest posting row carries the running closingBalance — one-row lookup,
+ * never scans historical transactions.
+ */
+const getCompanyLedgerBalance = async (filters, user) => {
+  const companyUniqueId = await resolveCompanyUniqueIdForUser(user, filters.companyUniqueId);
+  return {
+    message: "success",
+    data: await getCurrentCompanyBalance(companyUniqueId),
+  };
+};
+
+const getCompanyBalanceHistory = async (filters, user) => {
+  const companyUniqueId = await resolveCompanyUniqueIdForUser(user, filters.companyUniqueId);
+  return getPostingHistory(companyUniqueId, filters);
+};
+
 const getCompanyIncomeRow = async (companyIncomeUniqueId) => {
   const [rows] = await db().query(
     `SELECT * FROM CompanyIncome WHERE companyIncomeUniqueId = ? AND deletedAt IS NULL LIMIT 1`,
@@ -623,11 +824,127 @@ const settleCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
     const current = await getCompanyIncomeRow(companyIncomeUniqueId);
     return { message: "Company income already settled", data: current };
   }
+  // Actual payment collected → add to the dedicated daily job balance.
+  await applyCompanyBalancePosting({
+    companyUniqueId: row.companyUniqueId,
+    sourceType: "INCOME",
+    sourceUniqueId: row.companyIncomeUniqueId,
+    amount: roundMoney(row.companyIncomeAmount),
+    eventDate: settledAt,
+    description: "Company income settled on payment",
+  });
   const updated = await getCompanyIncomeRow(companyIncomeUniqueId);
   return { message: "Company income settled", data: updated };
 };
 
 /** Mark an accrued/settled income row as REVERSED (e.g. journey voided). */
+/** Edit an unsettled MANUAL income row (no balance posting exists yet). */
+const updateManualIncome = async (companyIncomeUniqueId, body, user) => {
+  const row = await getCompanyIncomeRow(companyIncomeUniqueId);
+  if (!row) throw new AppError("Company income not found", AppError.NOT_FOUND);
+  await assertCompanyAccessForUser(user, row.companyUniqueId, {
+    requireManager: true,
+  });
+  if (row.sourceType !== "MANUAL") {
+    throw new AppError(
+      "Only manual company income can be edited",
+      AppError.BAD_REQUEST,
+    );
+  }
+  if (row.settlementStatus !== "ACCRUED") {
+    throw new AppError(
+      "Only ACCRUED company income can be edited; settle or reverse it instead",
+      AppError.BAD_REQUEST,
+    );
+  }
+
+  const typeInput =
+    body.companyIncomeTypeUniqueId || body.incomeTypeKey || body.incomeType;
+  const incomeType = typeInput ? await resolveIncomeType(typeInput) : null;
+
+  const oldGross = roundMoney(row.grossAmount);
+  const oldCompanyAmount = roundMoney(row.companyIncomeAmount);
+  const newGross =
+    body.grossAmount !== undefined ? roundMoney(body.grossAmount) : oldGross;
+  let newCompanyAmount;
+  if (body.companyIncomeAmount !== undefined) {
+    newCompanyAmount = roundMoney(body.companyIncomeAmount);
+  } else if (body.grossAmount !== undefined && oldCompanyAmount === oldGross) {
+    newCompanyAmount = newGross;
+  } else {
+    newCompanyAmount = oldCompanyAmount;
+  }
+
+  await db().query(
+    `UPDATE CompanyIncome
+        SET companyIncomeTypeUniqueId = ?,
+            grossAmount = ?,
+            companyIncomeAmount = ?,
+            supporterPayoutAmount = ?,
+            commissionRatePercent = ?,
+            vehicleRelation = ?,
+            jobSource = ?,
+            currency = ?,
+            incomeDate = ?,
+            vehicleUniqueId = ?,
+            driverUserUniqueId = ?,
+            journeyUniqueId = ?,
+            reference = ?,
+            note = ?,
+            updatedAt = ?
+      WHERE companyIncomeUniqueId = ? AND sourceType = 'MANUAL'
+        AND settlementStatus = 'ACCRUED'`,
+    [
+      incomeType
+        ? incomeType.companyIncomeTypeUniqueId
+        : row.companyIncomeTypeUniqueId,
+      newGross,
+      newCompanyAmount,
+      body.supporterPayoutAmount !== undefined
+        ? body.supporterPayoutAmount === null
+          ? null
+          : roundMoney(body.supporterPayoutAmount)
+        : row.supporterPayoutAmount,
+      body.commissionRatePercent !== undefined
+        ? body.commissionRatePercent === null
+          ? null
+          : Number(body.commissionRatePercent)
+        : row.commissionRatePercent,
+      body.vehicleRelation !== undefined
+        ? body.vehicleRelation
+        : row.vehicleRelation,
+      body.jobSource !== undefined ? body.jobSource : row.jobSource,
+      body.currency ? body.currency.toUpperCase() : row.currency,
+      body.incomeDate ? new Date(body.incomeDate) : new Date(row.incomeDate),
+      body.vehicleUniqueId !== undefined
+        ? body.vehicleUniqueId || null
+        : row.vehicleUniqueId,
+      body.driverUserUniqueId !== undefined
+        ? body.driverUserUniqueId || null
+        : row.driverUserUniqueId,
+      body.journeyUniqueId !== undefined
+        ? body.journeyUniqueId || null
+        : row.journeyUniqueId,
+      body.reference !== undefined ? body.reference || null : row.reference,
+      body.note !== undefined ? body.note || null : row.note,
+      currentDate(),
+      companyIncomeUniqueId,
+    ],
+  );
+
+  const [updatedRows] = await db().query(
+    `SELECT i.*, t.incomeTypeKey, t.incomeTypeName
+       FROM CompanyIncome i
+       JOIN CompanyIncomeType t ON t.companyIncomeTypeUniqueId = i.companyIncomeTypeUniqueId
+      WHERE i.companyIncomeUniqueId = ? LIMIT 1`,
+    [companyIncomeUniqueId],
+  );
+  return {
+    message: "Company income updated",
+    data: updatedRows?.[0] || null,
+  };
+};
+
 const reverseCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
   const row = await getCompanyIncomeRow(companyIncomeUniqueId);
   if (!row) throw new AppError("Company income not found", AppError.NOT_FOUND);
@@ -652,6 +969,17 @@ const reverseCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
       WHERE companyIncomeUniqueId = ? AND settlementStatus <> 'REVERSED'`,
     [currentDate(), note, note, companyIncomeUniqueId],
   );
+  // Reverse a previously settled cash income in the daily balance.
+  if (row.settlementStatus === "SETTLED") {
+    await applyCompanyBalancePosting({
+      companyUniqueId: row.companyUniqueId,
+      sourceType: "REVERSAL",
+      sourceUniqueId: `${row.companyIncomeUniqueId}:reversal`,
+      amount: -roundMoney(row.companyIncomeAmount),
+      eventDate: currentDate(),
+      description: `Reversal: ${reason}`.slice(0, 255),
+    });
+  }
   const updated = await getCompanyIncomeRow(companyIncomeUniqueId);
   return { message: "Company income reversed", data: updated };
 };
@@ -664,8 +992,14 @@ module.exports = {
   listIncomeTypes,
   createExpense,
   listExpenses,
+  updateExpense,
+  deleteExpense,
   createManualIncome,
+  updateManualIncome,
   listIncomes,
+  getCompanyLedgerBalance,
+  getCompanyBalanceHistory,
+  rebuildCompanyBalancePostings,
   settleCompanyIncome,
   reverseCompanyIncome,
   recordJourneyCompanyIncome,

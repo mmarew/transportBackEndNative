@@ -6,6 +6,7 @@ const { sqlQuery, driverQueueHistoryDdl } = require("../../Database/Database");
 const companyStatusDdl = require("../../Database/schema/20_company_status");
 const otpIssuanceThrottleDdl = require("../../Database/schema/23_otp_issuance_throttle");
 const companyFinanceDdl = require("../../Database/schema/25_company_finance");
+const companyBalancePostingDdl = require("../../Database/schema/26_company_balance_posting");
 const { historyTablesDdl } = require("../../Database/HistoryTables");
 const { pool, config: dbConfig } = require("../../Middleware/Database.config");
 const {
@@ -1777,6 +1778,10 @@ const runSchemaMigrations = async () => {
     await ensureCompanyStatusTables(adminConnection);
     await ensureJobReciteEimsColumns(adminConnection);
     await ensureCompanyFinanceTables(adminConnection);
+    await adminConnection.query(companyBalancePostingDdl);
+    // Drop the redundant daily snapshot table from the earlier iteration if it
+    // was already created on an existing deployment.
+    await adminConnection.query(`DROP TABLE IF EXISTS CompanyDailyBalance`);
     const [[statusActor]] = await adminConnection.query(
       `SELECT userUniqueId FROM Users ORDER BY userId LIMIT 1`,
     );

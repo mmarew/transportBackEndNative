@@ -38,4 +38,5 @@ module.exports = [
   require("./23_otp_issuance_throttle"),
   require("./24_receipts"),
   require("./25_company_finance"),
+  require("./26_company_balance_posting"),
 ];

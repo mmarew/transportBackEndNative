@@ -23,6 +23,17 @@ router.get(
   validator(schema.listExpensesQuery, "query"),
   controller.listExpenses,
 );
+router.patch(
+  EP.ROUTER.UPDATE_EXPENSE,
+  validator(schema.expenseParams, "params"),
+  validator(schema.updateExpense),
+  controller.updateExpense,
+);
+router.delete(
+  EP.ROUTER.DELETE_EXPENSE,
+  validator(schema.expenseParams, "params"),
+  controller.deleteExpense,
+);
 
 router.post(
   EP.ROUTER.CREATE_INCOME,
@@ -33,6 +44,36 @@ router.get(
   EP.ROUTER.LIST_INCOMES,
   validator(schema.listIncomesQuery, "query"),
   controller.listIncomes,
+);
+router.patch(
+  EP.ROUTER.UPDATE_INCOME,
+  validator(schema.incomeParams, "params"),
+  validator(schema.updateManualIncome),
+  controller.updateManualIncome,
+);
+
+router.get(
+  EP.ROUTER.GET_BALANCE,
+  validator(schema.getBalanceQuery, "query"),
+  controller.getBalance,
+);
+
+router.get(
+  EP.ROUTER.GET_BALANCE_HISTORY,
+  validator(schema.getBalanceHistoryQuery, "query"),
+  controller.getBalanceHistory,
+);
+// Backwards-compatible alias for the earlier /balance/daily path.
+router.get(
+  EP.ROUTER.GET_BALANCE_HISTORY_LEGACY,
+  validator(schema.getBalanceHistoryQuery, "query"),
+  controller.getBalanceHistory,
+);
+
+router.post(
+  EP.ROUTER.REBUILD_BALANCE,
+  validator(schema.rebuildBalance),
+  controller.rebuildBalance,
 );
 
 router.post(

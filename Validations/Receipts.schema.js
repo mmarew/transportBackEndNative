@@ -121,6 +121,8 @@ exports.listReceiptsQuery = Joi.object({
   jobSource: Joi.string().valid("PLATFORM_JOURNEY", "OFF_PLATFORM").optional(),
   companyUniqueId: uuidSchema.optional(),
   journeyUniqueId: uuidSchema.optional(),
+  fromDate: Joi.date().iso().optional(),
+  toDate: Joi.date().iso().optional(),
   sortBy: Joi.string().valid("createdAt", "jobCompletedAt", "issuedAt").optional(),
   sortOrder: Joi.string().valid("ASC", "DESC", "asc", "desc").optional(),
 }).unknown(false);

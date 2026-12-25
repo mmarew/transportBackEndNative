@@ -1077,7 +1077,13 @@ async function listReceipts(filters, user) {
         WHERE userUniqueId = ? AND membershipStatus = 'active' AND membershipDeletedAt IS NULL`,
       [user?.userUniqueId],
     );
-    const companyIds = memberships.map((m) => m.companyUniqueId).filter(Boolean);
+    let companyIds = memberships.map((m) => m.companyUniqueId).filter(Boolean);
+    if (filters.companyUniqueId) {
+      if (!companyIds.includes(filters.companyUniqueId)) {
+        throw new AppError("Access denied for this company", AppError.FORBIDDEN);
+      }
+      companyIds = [filters.companyUniqueId];
+    }
     if (!companyIds.length) {
       return { message: "success", data: [], pagination: { page, limit, total: 0 } };
     }
@@ -1100,6 +1106,22 @@ async function listReceipts(filters, user) {
     where.push("jobUniqueId = ? AND jobType = 'TRANSPORT_JOURNEY'");
     params.push(filters.journeyUniqueId);
   }
+  if (filters.fromDate) {
+    where.push("jobCompletedAt >= ?");
+    params.push(new Date(filters.fromDate));
+  }
+  if (filters.toDate) {
+    where.push("jobCompletedAt <= ?");
+    params.push(new Date(filters.toDate));
+  }
+
+  const sortColumns = {
+    createdAt: "createdAt",
+    jobCompletedAt: "jobCompletedAt",
+    issuedAt: "issuedAt",
+  };
+  const sortColumn = sortColumns[filters.sortBy] || "createdAt";
+  const sortOrder = String(filters.sortOrder || "DESC").toUpperCase() === "ASC" ? "ASC" : "DESC";
 
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const [countRows] = await db().query(
@@ -1107,7 +1129,7 @@ async function listReceipts(filters, user) {
     params,
   );
   const [rows] = await db().query(
-    `SELECT * FROM JobRecite ${whereSql} ORDER BY createdAt DESC LIMIT ? OFFSET ?`,
+    `SELECT * FROM JobRecite ${whereSql} ORDER BY ${sortColumn} ${sortOrder}, jobReciteUniqueId DESC LIMIT ? OFFSET ?`,
     [...params, limit, offset],
   );
   return {

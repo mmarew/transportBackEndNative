@@ -66,6 +66,9 @@ Token requirements:
 | 2.6 | `GET` | `/api/company-finance/incomes` | Lists incomes (system-derived + manual) with filters + pagination | Active member, platform admin |
 | 2.7 | `POST` | `/api/company-finance/incomes/:companyIncomeUniqueId/settle` | Marks an accrued income as `SETTLED` and links a `JourneyPayments.paymentUniqueId` (no duplicate income row) | Company owner/manager, platform admin |
 | 2.8 | `POST` | `/api/company-finance/incomes/:companyIncomeUniqueId/reverse` | Marks an income as `REVERSED` (e.g. voided journey/payment) with required reason | Company owner/manager, platform admin |
+| 2.9 | `GET` | `/api/company-finance/balance` | Current net job balance from the dedicated `CompanyBalancePosting` ledger (one-row lookup) | Active member, platform admin |
+| 2.10 | `GET` | `/api/company-finance/balance/postings` | Paginated balance postings / history (alias: `/balance/daily`) | Active member, platform admin |
+| 2.11 | `POST` | `/api/company-finance/balance/rebuild` | Backfills postings from historical settled incomes and expenses | Platform admin |
 
 System-derived journey settlement income is **not** an HTTP endpoint: `recordJourneyCompanyIncome(journeyUniqueId)` is called automatically after `completeJourney` commits (`Services/DriverRequest/journeyManagement/complete.service.js`). Use `GET /incomes?sourceType=JOURNEY_SETTLEMENT` to view it.
 
@@ -454,6 +457,50 @@ Errors: `400` when row is `REVERSED` / invalid UUID, `404` not found, `403` acce
 
 **Response `200`**: `{ "message": "Company income reversed", "data": { ...incomeRow, "settlementStatus": "REVERSED" } }`
 
+---
+
+### 3.9 Company job balance (dedicated `CompanyBalancePosting` table)
+
+`GET /api/company-finance/balance`
+`GET /api/company-finance/balance/postings` (alias: `/balance/daily`)
+`POST /api/company-finance/balance/rebuild`
+
+**Function:** Job income/expense balance lives in its **own dedicated table** `CompanyBalancePosting` — one row per actual cash movement (`INCOME`, `EXPENSE`, `REVERSAL`) with `openingBalance`, `amount`, and `closingBalance`. `UNIQUE(sourceType, sourceUniqueId)` makes every posting idempotent. The latest row gives the current net balance in **one lookup** — no summing 10 years of transactions and no redundant daily snapshot table.
+
+**This is separate from the wallet** (`UserBalance.netBalance`, `GET /api/finance/company/:companyUniqueId/userBalance`), which is only for app usage deposits/subscriptions/service charges.
+
+**Posting rules (actual payment only):**
+- `ACCRUED` income created on journey completion does **not** change the balance.
+- When payment is actually collected — `settleCompanyIncome` or `JourneyPayments` with `paymentStatus = completed` — the income is posted (`+companyIncomeAmount`) on the payment date.
+- Creating a `CompanyExpense` posts (`-amount`) on the expense date.
+- `SETTLED` manual income posts immediately; `ACCRUED` manual income posts on settlement.
+- `reverseCompanyIncome` on a settled row posts a `REVERSAL` (`-companyIncomeAmount`).
+
+**Query params (GET):** `companyUniqueId` (optional for single-membership company users; required for platform admins), `fromDate`, `toDate`, `page`, `limit`, `sourceType` (`INCOME`/`EXPENSE`/`REVERSAL`) for `/balance/postings`.
+
+**Rebuild body (POST, platform admin only):** `{ "companyUniqueId": "<uuid>" }` — idempotently replays historical settled incomes and expenses into `CompanyBalancePosting` (run once after deployment).
+
+**Response `200` (`GET /balance`)**
+```json
+{
+  "message": "success",
+  "data": {
+    "companyUniqueId": "....",
+    "sourceType": "INCOME",
+    "sourceUniqueId": "....",
+    "balanceDate": "2026-12-25",
+    "amount": 1000,
+    "openingBalance": 0,
+    "closingBalance": 1000,
+    "balance": 1000,
+    "description": "Company income settled on payment",
+    "createdAt": "2026-12-25 13:42:00",
+    "currency": "ETB"
+  }
+}
+```
+After a `200` expense posting of `-200`, the next `GET /balance` returns `balance: 800` (`openingBalance: 1000`, `amount: -200`, `closingBalance: 800`). `GET /balance/postings` returns posting rows with `pagination`.
+
 ## 4. Automatic journey settlement (no HTTP route)
 
 After `completeJourney` commits, `recordJourneyCompanyIncome(journeyUniqueId)` runs best-effort (errors are logged and never fail completion):
@@ -469,7 +516,7 @@ After `completeJourney` commits, `recordJourneyCompanyIncome(journeyUniqueId)` r
 | Active company fleet, not company-owned, no company assignment | `SUPPORTER` | `SUPPORTER_DIRECT` | `1.5%` | `98.5%` | `SUPPORTER_COMMISSION_DIRECT` |
 | No company fleet/ownership relation | — | — | no row | — | — |
 
-Gross amount = `JourneyDecisions.shippingCostByDriver ?? ShipperRequest.shippingCost ?? Journey.fare`. Idempotency key = `journey:<journeyUniqueId>:company:<companyUniqueId>:income`. Later fleet/ownership changes do not alter existing rows.
+Gross amount = `JourneyDecisions.shippingCostByDriver ?? ShipperRequest.shippingCost ?? Journey.fare`. Idempotency key = `journey:<journeyUniqueId>:company:<companyUniqueId>:income`. Later fleet/ownership changes do not alter existing rows. The row starts `ACCRUED` and is **not** posted to `CompanyBalancePosting` until actual payment/settlement moves it to `SETTLED`.
 
 ---
 

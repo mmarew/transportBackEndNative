@@ -32,6 +32,24 @@ exports.listExpensesQuery = listQuery.keys({
   companyExpenseTypeUniqueId: typeRef.optional(),
 });
 
+exports.expenseParams = Joi.object({
+  companyExpenseUniqueId: uuidSchema.required(),
+});
+
+exports.updateExpense = Joi.object({
+  companyExpenseTypeUniqueId: typeRef.optional(),
+  expenseTypeKey: typeRef.optional(),
+  expenseType: typeRef.optional(),
+  amount: Joi.number().positive().precision(2).optional(),
+  currency: Joi.string().trim().length(3).uppercase().optional(),
+  expenseDate: Joi.date().iso().optional(),
+  vehicleUniqueId: uuidSchema.allow(null).optional(),
+  driverUserUniqueId: uuidSchema.allow(null).optional(),
+  journeyUniqueId: uuidSchema.allow(null).optional(),
+  reference: Joi.string().trim().max(120).allow("", null).optional(),
+  note: Joi.string().trim().max(2000).allow("", null).optional(),
+}).min(1);
+
 exports.createIncome = Joi.object({
   companyUniqueId: uuidSchema.optional(),
   companyIncomeTypeUniqueId: typeRef.optional(),
@@ -61,6 +79,27 @@ exports.createIncome = Joi.object({
   note: Joi.string().trim().max(2000).allow("", null).optional(),
 }).or("companyIncomeTypeUniqueId", "incomeTypeKey", "incomeType");
 
+exports.updateManualIncome = Joi.object({
+  companyIncomeTypeUniqueId: typeRef.optional(),
+  incomeTypeKey: typeRef.optional(),
+  incomeType: typeRef.optional(),
+  grossAmount: Joi.number().positive().precision(2).optional(),
+  companyIncomeAmount: Joi.number().min(0).precision(2).optional(),
+  supporterPayoutAmount: Joi.number().min(0).precision(2).allow(null).optional(),
+  commissionRatePercent: Joi.number().min(0).max(100).precision(2).allow(null).optional(),
+  vehicleRelation: Joi.string().valid("OWN", "SUPPORTER", "UNKNOWN").optional(),
+  jobSource: Joi.string()
+    .valid("COMPANY_ASSIGNED", "SUPPORTER_DIRECT", "MANUAL", "UNKNOWN")
+    .optional(),
+  currency: Joi.string().trim().length(3).uppercase().optional(),
+  incomeDate: Joi.date().iso().optional(),
+  vehicleUniqueId: uuidSchema.allow(null).optional(),
+  driverUserUniqueId: uuidSchema.allow(null).optional(),
+  journeyUniqueId: uuidSchema.allow(null).optional(),
+  reference: Joi.string().trim().max(120).allow("", null).optional(),
+  note: Joi.string().trim().max(2000).allow("", null).optional(),
+}).min(1);
+
 exports.listIncomesQuery = listQuery.keys({
   companyIncomeTypeUniqueId: typeRef.optional(),
   sourceType: Joi.string().valid("JOURNEY_SETTLEMENT", "MANUAL").optional(),
@@ -68,6 +107,14 @@ exports.listIncomesQuery = listQuery.keys({
     .valid("ACCRUED", "SETTLED", "REVERSED")
     .optional(),
   paymentUniqueId: uuidSchema.optional(),
+});
+
+exports.getBalanceQuery = listQuery;
+exports.getBalanceHistoryQuery = listQuery.keys({
+  sourceType: Joi.string().valid("INCOME", "EXPENSE", "REVERSAL").optional(),
+});
+exports.rebuildBalance = Joi.object({
+  companyUniqueId: uuidSchema.required(),
 });
 
 exports.incomeParams = Joi.object({

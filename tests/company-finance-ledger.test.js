@@ -269,3 +269,261 @@ describe("settle/reverse service guards", () => {
     expect(result.data.settlementStatus).toBe("REVERSED");
   });
 });
+
+describe("expense/income CRUD additions", () => {
+  const {
+    updateExpense,
+    deleteExpense,
+    updateManualIncome,
+  } = require("../Services/CompanyFinance/companyFinance.service");
+  const expenseRoutesSource = require("fs").readFileSync(
+    require("path").join(__dirname, "..", "Routes", "CompanyFinanceLedger.routes.js"),
+    "utf8",
+  );
+
+  beforeEach(() => {
+    pool.query.mockReset();
+  });
+
+  test("new endpoints are registered and use strict schemas", () => {
+    expect(COMPANY_FINANCE_LEDGER_ENDPOINTS.ROUTER.UPDATE_EXPENSE).toBe(
+      "/expenses/:companyExpenseUniqueId",
+    );
+    expect(COMPANY_FINANCE_LEDGER_ENDPOINTS.ROUTER.DELETE_EXPENSE).toBe(
+      "/expenses/:companyExpenseUniqueId",
+    );
+    expect(COMPANY_FINANCE_LEDGER_ENDPOINTS.ROUTER.UPDATE_INCOME).toBe(
+      "/incomes/:companyIncomeUniqueId",
+    );
+    expect(expenseRoutesSource).toContain("EP.ROUTER.UPDATE_EXPENSE");
+    expect(expenseRoutesSource).toContain("EP.ROUTER.DELETE_EXPENSE");
+    expect(expenseRoutesSource).toContain("EP.ROUTER.UPDATE_INCOME");
+
+    expect(validation.expenseParams.validate({}).error).toBeDefined();
+    expect(
+      validation.expenseParams.validate({
+        companyExpenseUniqueId: "11111111-1111-4111-8111-111111111111",
+      }).error,
+    ).toBeUndefined();
+    expect(validation.updateExpense.validate({}).error).toBeDefined();
+    expect(
+      validation.updateExpense.validate({ amount: 50, extra: true }).error,
+    ).toBeDefined();
+    expect(validation.updateExpense.validate({ amount: 50 }).error).toBeUndefined();
+    expect(validation.updateManualIncome.validate({}).error).toBeDefined();
+    expect(
+      validation.updateManualIncome.validate({ grossAmount: 200 }).error,
+    ).toBeUndefined();
+    expect(
+      validation.updateManualIncome.validate({ settlementStatus: "SETTLED" }).error,
+    ).toBeDefined();
+  });
+
+  test("deleteExpense soft-deletes and reverses the balance posting", async () => {
+    const row = {
+      companyExpenseUniqueId: "exp-1",
+      companyUniqueId: "co-1",
+      amount: "100.00",
+    };
+    pool.query
+      .mockResolvedValueOnce([[row]]) // getExpenseRow
+      .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.ownerUniqueId }]]) // access
+      .mockResolvedValueOnce([
+        [
+          {
+            amount: "-100.00",
+            balanceDate: "2026-12-01",
+            sourceDate: "2026-12-01",
+          },
+        ],
+      ]) // original posting
+      .mockResolvedValueOnce([{ affectedRows: 1 }]) // soft delete update
+      .mockResolvedValueOnce([[]]) // FOR UPDATE lock
+      .mockResolvedValueOnce([[]]) // existing reversal lookup
+      .mockResolvedValueOnce([[{ closingBalance: "200.00" }]]) // latest closing
+      .mockResolvedValueOnce([{ affectedRows: 1 }]); // insert reversal
+
+    const result = await deleteExpense("exp-1", {
+      roleId: 7,
+      userUniqueId: "user-1",
+    });
+
+    expect(result.message).toBe("Company expense deleted");
+    const updateSql = pool.query.mock.calls[3][0];
+    expect(updateSql).toContain("UPDATE CompanyExpense");
+    expect(updateSql).toContain("deletedAt");
+    const insertSql = pool.query.mock.calls[7][0];
+    expect(insertSql).toContain("INSERT IGNORE INTO CompanyBalancePosting");
+    const insertParams = pool.query.mock.calls[7][1];
+    expect(insertParams[2]).toBe("REVERSAL"); // sourceType
+    expect(insertParams[3]).toBe("exp-1:reversal"); // sourceUniqueId
+    expect(insertParams[5]).toBe(100); // reversal amount
+  });
+
+  test("updateExpense posts a correction pair when amount changes", async () => {
+    const row = {
+      companyExpenseUniqueId: "exp-1",
+      companyUniqueId: "co-1",
+      companyExpenseTypeUniqueId: "type-1",
+      amount: "100.00",
+      currency: "ETB",
+      expenseDate: "2026-12-01 10:00:00",
+      vehicleUniqueId: null,
+      driverUserUniqueId: null,
+      journeyUniqueId: null,
+      reference: null,
+      note: null,
+    };
+    pool.query
+      .mockResolvedValueOnce([[row]]) // getExpenseRow
+      .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.managerUniqueId }]]) // access
+      .mockResolvedValueOnce([{ affectedRows: 1 }]) // UPDATE CompanyExpense
+      .mockResolvedValueOnce([
+        [
+          {
+            amount: "-100.00",
+            balanceDate: "2026-12-01",
+            sourceDate: "2026-12-01",
+          },
+        ],
+      ]) // original posting
+      .mockResolvedValueOnce([[{ total: 0 }]]) // adjustment sequence
+      .mockResolvedValueOnce([[]]) // FOR UPDATE reversal
+      .mockResolvedValueOnce([[]]) // existing reversal
+      .mockResolvedValueOnce([[{ closingBalance: "500.00" }]])
+      .mockResolvedValueOnce([{ affectedRows: 1 }]) // insert reversal
+      .mockResolvedValueOnce([[]]) // FOR UPDATE new expense
+      .mockResolvedValueOnce([[]]) // existing new
+      .mockResolvedValueOnce([[{ closingBalance: "400.00" }]])
+      .mockResolvedValueOnce([{ affectedRows: 1 }]) // insert new expense
+      .mockResolvedValueOnce([[{ ...row, amount: "150.00" }]]); // reload select
+
+    const result = await updateExpense(
+      "exp-1",
+      { amount: 150 },
+      { roleId: 7, userUniqueId: "user-1" },
+    );
+
+    expect(result.message).toBe("Company expense updated");
+    const reversalCall = pool.query.mock.calls.find(
+      (call) =>
+        String(call[0]).includes("INSERT IGNORE INTO CompanyBalancePosting") &&
+        call[1][2] === "REVERSAL",
+    );
+    const newCall = pool.query.mock.calls.find(
+      (call) =>
+        String(call[0]).includes("INSERT IGNORE INTO CompanyBalancePosting") &&
+        call[1][2] === "EXPENSE",
+    );
+    expect(reversalCall[1][3]).toBe("exp-1:adjust:1:reversal");
+    expect(reversalCall[1][5]).toBe(100);
+    expect(newCall[1][3]).toBe("exp-1:adjust:1:new");
+    expect(newCall[1][5]).toBe(-150);
+  });
+
+  test("updateExpense rejects a non-manager company member", async () => {
+    const row = {
+      companyExpenseUniqueId: "exp-1",
+      companyUniqueId: "co-1",
+      amount: "100.00",
+    };
+    pool.query
+      .mockResolvedValueOnce([[row]])
+      .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.dispatcherUniqueId }]]);
+
+    await expect(
+      updateExpense("exp-1", { amount: 150 }, { roleId: 7, userUniqueId: "user-1" }),
+    ).rejects.toThrow("Access denied for this company");
+  });
+
+  test("updateManualIncome rejects journey and settled rows", async () => {
+    pool.query
+      .mockResolvedValueOnce([
+        [
+          {
+            companyIncomeUniqueId: "inc-1",
+            companyUniqueId: "co-1",
+            sourceType: "JOURNEY_SETTLEMENT",
+            settlementStatus: "ACCRUED",
+          },
+        ],
+      ])
+      .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.ownerUniqueId }]]);
+
+    await expect(
+      updateManualIncome("inc-1", { grossAmount: 50 }, { roleId: 7, userUniqueId: "u-1" }),
+    ).rejects.toThrow("Only manual company income can be edited");
+
+    pool.query
+      .mockResolvedValueOnce([
+        [
+          {
+            companyIncomeUniqueId: "inc-2",
+            companyUniqueId: "co-1",
+            sourceType: "MANUAL",
+            settlementStatus: "SETTLED",
+          },
+        ],
+      ])
+      .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.ownerUniqueId }]]);
+
+    await expect(
+      updateManualIncome("inc-2", { grossAmount: 50 }, { roleId: 7, userUniqueId: "u-1" }),
+    ).rejects.toThrow("Only ACCRUED company income can be edited");
+  });
+
+  test("updateManualIncome updates an ACCRUED manual row and follows gross amount", async () => {
+    const row = {
+      companyIncomeUniqueId: "inc-3",
+      companyUniqueId: "co-1",
+      companyIncomeTypeUniqueId: "type-1",
+      sourceType: "MANUAL",
+      settlementStatus: "ACCRUED",
+      grossAmount: "100.00",
+      companyIncomeAmount: "100.00",
+      supporterPayoutAmount: null,
+      commissionRatePercent: null,
+      vehicleRelation: "UNKNOWN",
+      jobSource: "MANUAL",
+      currency: "ETB",
+      incomeDate: "2026-12-01 10:00:00",
+      vehicleUniqueId: null,
+      driverUserUniqueId: null,
+      journeyUniqueId: null,
+      reference: null,
+      note: null,
+    };
+    pool.query
+      .mockResolvedValueOnce([[row]])
+      .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.ownerUniqueId }]])
+      .mockResolvedValueOnce([{ affectedRows: 1 }])
+      .mockResolvedValueOnce([[{ ...row, grossAmount: "250.00", companyIncomeAmount: "250.00" }]]);
+
+    const result = await updateManualIncome(
+      "inc-3",
+      { grossAmount: 250, reference: "INV-2" },
+      { roleId: 7, userUniqueId: "u-1" },
+    );
+
+    expect(result.message).toBe("Company income updated");
+    const updateSql = pool.query.mock.calls[2][0];
+    expect(updateSql).toContain("UPDATE CompanyIncome");
+    expect(updateSql).toContain("settlementStatus = 'ACCRUED'");
+    const params = pool.query.mock.calls[2][1];
+    expect(params[1]).toBe(250); // grossAmount
+    expect(params[2]).toBe(250); // companyIncomeAmount follows gross
+    expect(params[12]).toBe("INV-2"); // reference
+  });
+
+  test("receipt list query accepts fromDate/toDate and rejects unknown keys", () => {
+    const receiptSchema = require("../Validations/Receipts.schema");
+    const ok = receiptSchema.listReceiptsQuery.validate({
+      fromDate: "2026-12-01",
+      toDate: "2026-12-31T23:59:59Z",
+      receiptStatus: "issued",
+    });
+    expect(ok.error).toBeUndefined();
+    const bad = receiptSchema.listReceiptsQuery.validate({ createdFrom: "2026-12-01" });
+    expect(bad.error).toBeDefined();
+  });
+});

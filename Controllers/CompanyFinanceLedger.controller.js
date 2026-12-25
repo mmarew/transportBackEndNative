@@ -50,9 +50,78 @@ exports.createIncome = async (req, res, next) => {
   }
 };
 
+exports.updateExpense = async (req, res, next) => {
+  try {
+    const result = await executeInTransaction(() =>
+      companyFinance.updateExpense(
+        req.params.companyExpenseUniqueId,
+        req.body,
+        req.user,
+      ),
+    );
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.deleteExpense = async (req, res, next) => {
+  try {
+    const result = await executeInTransaction(() =>
+      companyFinance.deleteExpense(req.params.companyExpenseUniqueId, req.user),
+    );
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.updateManualIncome = async (req, res, next) => {
+  try {
+    const result = await executeInTransaction(() =>
+      companyFinance.updateManualIncome(
+        req.params.companyIncomeUniqueId,
+        req.body,
+        req.user,
+      ),
+    );
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.listIncomes = async (req, res, next) => {
   try {
     ServerResponder(res, await companyFinance.listIncomes(req.query, req.user));
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.getBalance = async (req, res, next) => {
+  try {
+    ServerResponder(res, await companyFinance.getCompanyLedgerBalance(req.query, req.user));
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.getBalanceHistory = async (req, res, next) => {
+  try {
+    ServerResponder(res, await companyFinance.getCompanyBalanceHistory(req.query, req.user));
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.rebuildBalance = async (req, res, next) => {
+  try {
+    companyFinance.assertSystemAdmin(req.user);
+    const balance = await executeInTransaction(() =>
+      companyFinance.rebuildCompanyBalancePostings(req.body.companyUniqueId),
+    );
+    ServerResponder(res, { message: "Company balance postings rebuilt", data: balance });
   } catch (error) {
     next(error);
   }

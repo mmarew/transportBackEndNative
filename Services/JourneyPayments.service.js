@@ -6,6 +6,66 @@ const { currentDate } = require("../Utils/CurrentDate");
 const AppError = require("../Utils/AppError");
 const { PAGINATION } = require("../Utils/Constants");
 
+/**
+ * When a journey payment is actually completed, settle any accrued company
+ * income for that journey decision so it is posted to the dedicated daily
+ * job balance. If a completed payment is later marked failed/pending, reverse
+ * the settled income (and its balance posting).
+ */
+const syncCompanyIncomeForPayment = async ({
+  paymentUniqueId,
+  journeyDecisionUniqueId,
+  paymentStatusUniqueId,
+  paymentTime,
+}) => {
+  const executor = transactionStorage.getStore() || pool;
+  const [statusRows] = await executor.query(
+    `SELECT paymentStatus FROM PaymentStatus WHERE paymentStatusUniqueId = ? LIMIT 1`,
+    [paymentStatusUniqueId],
+  );
+  const status = String(statusRows?.[0]?.paymentStatus || "").toLowerCase();
+  const {
+    settleCompanyIncome,
+    reverseCompanyIncome,
+  } = require("./CompanyFinance/companyFinance.service");
+  const { usersRoles } = require("../Utils/ListOfSeedData");
+  const systemAdmin = { userUniqueId: "system", roleId: usersRoles.adminRoleId };
+
+  if (status === "completed") {
+    const [accrued] = await executor.query(
+      `SELECT companyIncomeUniqueId
+         FROM CompanyIncome
+        WHERE journeyDecisionUniqueId = ?
+          AND settlementStatus = 'ACCRUED'
+          AND deletedAt IS NULL`,
+      [journeyDecisionUniqueId],
+    );
+    for (const row of accrued) {
+      await settleCompanyIncome(
+        row.companyIncomeUniqueId,
+        { paymentUniqueId, settledAt: paymentTime || currentDate() },
+        systemAdmin,
+      );
+    }
+  } else if (status === "failed" || status === "pending") {
+    const [settled] = await executor.query(
+      `SELECT companyIncomeUniqueId
+         FROM CompanyIncome
+        WHERE paymentUniqueId = ?
+          AND settlementStatus = 'SETTLED'
+          AND deletedAt IS NULL`,
+      [paymentUniqueId],
+    );
+    for (const row of settled) {
+      await reverseCompanyIncome(
+        row.companyIncomeUniqueId,
+        { reason: `Journey payment marked ${status}` },
+        systemAdmin,
+      );
+    }
+  }
+};
+
 // Create a new journey payment
 exports.createJourneyPayment = async ({
   journeyDecisionUniqueId,
@@ -54,6 +114,12 @@ exports.createJourneyPayment = async ({
   ];
 
   await executor.query(sql, values);
+  await syncCompanyIncomeForPayment({
+    paymentUniqueId,
+    journeyDecisionUniqueId,
+    paymentStatusUniqueId,
+    paymentTime: now,
+  });
 
   return {
     paymentUniqueId,
@@ -280,6 +346,18 @@ exports.updateJourneyPayment = async (data) => {
   if (result.affectedRows === 0) {
     throw new AppError("Failed to update payment or payment not found", AppError.NOT_FOUND);
   }
+
+  const [paymentRows] = await executor.query(
+    `SELECT journeyDecisionUniqueId, paymentTime
+       FROM JourneyPayments WHERE paymentUniqueId = ? LIMIT 1`,
+    [paymentUniqueId],
+  );
+  await syncCompanyIncomeForPayment({
+    paymentUniqueId,
+    journeyDecisionUniqueId: paymentRows?.[0]?.journeyDecisionUniqueId,
+    paymentStatusUniqueId,
+    paymentTime: paymentRows?.[0]?.paymentTime,
+  });
 
   return {
     paymentUniqueId,
