@@ -171,10 +171,14 @@ const createDriverRequest = async (
     }
 
     const { currentLocation } = body;
+    // Presence check, not truthiness: 0 is a valid latitude/longitude and must
+    // not be treated as "missing" (off-platform jobs may not carry GPS).
+    const hasCoordinate = (value) =>
+      value !== null && value !== undefined && value !== "";
     if (
       !currentLocation ||
-      !currentLocation.latitude ||
-      !currentLocation.longitude
+      !hasCoordinate(currentLocation.latitude) ||
+      !hasCoordinate(currentLocation.longitude)
       //|| !currentLocation.description
     ) {
       throw new Error("Invalid current location data");

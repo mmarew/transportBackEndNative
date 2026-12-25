@@ -192,7 +192,15 @@ const runReceiptTests = async () => {
   assert(Number(receipt.netAmount) === 1000, "Net amount should be 1000");
   assert(Number(receipt.vatAmount) === 150, "VAT amount should be 150");
   assert(Number(receipt.totalAmount) === 1150, "Total amount should be 1150");
-  assert(receipt.receiptStatus === "pending_fiscal", "Receipt should be pending_fiscal");
+  assert(
+    receipt.receiptStatus === "issued",
+    "Without EIMS the receipt must be issued in the normal way",
+  );
+  assert(receipt.issuedAt, "Issued receipt must have issuedAt");
+  assert(
+    receipt.fiscalStatus === "not_required",
+    "Fiscal status must be not_required while EIMS is off",
+  );
   assert(String(receipt.receiptNumber || "").startsWith("JR-"), "Receipt number format is wrong");
   assert(
     receipt.serviceSnapshot?.originPlace === offPayload.originPlace &&
@@ -288,7 +296,12 @@ const runReceiptTests = async () => {
     typeof download.data === "string" && download.data.includes(receipt.receiptNumber),
     "Downloaded receipt HTML does not contain the receipt number",
   );
-  console.log("✅ Receipt detail + download work");
+  const events = await axios.get(
+    `${RECEIPTS_URL}/${receipt.jobReciteUniqueId}/events`,
+    authConfig(companyToken),
+  );
+  assert(Array.isArray(events.data?.data), "Receipt events must return a list");
+  console.log("✅ Receipt detail + download + fiscal events work");
 
   await expectStatus(
     "driver cannot read company receipt",

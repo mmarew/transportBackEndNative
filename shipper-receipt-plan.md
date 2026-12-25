@@ -213,6 +213,8 @@ CREATE TABLE IF NOT EXISTS JobRecite (
 
 ## Issuance Flow
 
+**Current mode (EIMS off):** `EIMS_ENABLED` is not set, so the company issues receipts in the normal way. Generate sets `receiptStatus='issued'`, `issuedAt=now`, `issuedByUserUniqueId` and `fiscalStatus='not_required'`. When EIMS is turned on, step 6 below runs and the receipt stays `pending_fiscal` until the provider accepts it.
+
 ### A. Completion side (records the trigger)
 1. `completeJourney` commits successfully.
 2. After commit, a best-effort hook resolves the receipt party company and inserts a `JobRecite` row with `receiptStatus='awaiting_company'`, `receiptSource='AUTO_COMPLETION'`, amount snapshot, and VAT from `PlatformTaxProfile`.

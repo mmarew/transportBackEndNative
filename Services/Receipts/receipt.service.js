@@ -14,8 +14,20 @@ const { createUser } = require("../User.service");
 const { createNewShipperRequest, createDriverRequest } = require("../../CRUD/Create/CreateData");
 const { createJourneyDecision } = require("../JourneyDecisions.service");
 const { createJourney } = require("../Journey");
+const eimsConfig = require("../../Config/eims.config");
 
 const db = () => transactionStorage.getStore() || pool;
+
+// EIMS (e-invoice) is not configured yet. While EIMS_ENABLED is off, the
+// company issues the receipt in the normal way: receiptStatus "issued",
+// fiscalStatus "not_required". When EIMS is on, the receipt waits as
+// "pending_fiscal" (fiscalStatus "not_configured") until the provider accepts it.
+const isFiscalEnabled = () => Boolean(eimsConfig.enabled);
+const issueStatusValue = () => (isFiscalEnabled() ? "pending_fiscal" : "issued");
+const fiscalStatusValue = () => (isFiscalEnabled() ? "not_configured" : "not_required");
+const issuedAtValue = (now) => (isFiscalEnabled() ? null : now);
+const issuedByValue = (user) =>
+  isFiscalEnabled() ? null : user?.userUniqueId || null;
 
 const TIN_DOCUMENT_TYPE_NAME = "Tax Registration (TIN) Certificate";
 
@@ -350,7 +362,10 @@ async function generatePlatformReceipt(data, user, conn) {
   const existing = await getReceiptByJob("TRANSPORT_JOURNEY", journey.journeyUniqueId);
   if (existing) {
     await assertCompanyAccessForUser(user, existing.companyUniqueId);
-    if (existing.receiptStatus !== "awaiting_company") {
+    // Rows that are already issued or voided stay as they are. Any other
+    // status (`awaiting_company`, `pending_fiscal`, `fiscal_failed`, `draft`)
+    // can be issued now; this also repairs rows created before EIMS was off.
+    if (!["awaiting_company", "pending_fiscal", "fiscal_failed", "draft"].includes(existing.receiptStatus)) {
       return { message: "Receipt already exists", data: toReceiptResponse(existing) };
     }
   }
@@ -395,11 +410,11 @@ async function generatePlatformReceipt(data, user, conn) {
               generatedByUserUniqueId = ?,
               vatRate = ?, vatMode = ?, netAmount = ?, vatAmount = ?, totalAmount = ?, currency = ?,
               customerSnapshot = ?, serviceSnapshot = ?, issuerSnapshot = ?,
-              fiscalIdempotencyKey = ?, fiscalStatus = 'not_configured',
+              fiscalIdempotencyKey = ?, fiscalStatus = ?,
               jobCompletedAt = ?,
-              receiptStatus = 'pending_fiscal',
+              receiptStatus = ?, issuedAt = ?, issuedByUserUniqueId = ?,
               updatedAt = ?, updatedBy = ?
-        WHERE jobReciteUniqueId = ? AND receiptStatus = 'awaiting_company'`,
+        WHERE jobReciteUniqueId = ? AND receiptStatus NOT IN ('issued', 'voided')`,
       [
         existing.receiptNumber || formatReceiptNumber(company, existing.companyJobId),
         user?.userUniqueId || null,
@@ -413,7 +428,11 @@ async function generatePlatformReceipt(data, user, conn) {
         issue.serviceSnapshot,
         issue.issuerSnapshot,
         `job:${journey.journeyUniqueId}:JOB_COMPLETION`,
+        fiscalStatusValue(),
         jobCompletedAt,
+        issueStatusValue(),
+        issuedAtValue(now),
+        issuedByValue(user),
         now,
         user?.userUniqueId || null,
         existing.jobReciteUniqueId,
@@ -440,7 +459,7 @@ async function generatePlatformReceipt(data, user, conn) {
     externalJobReference: null,
     idempotencyKey: null,
     transactionType: "JOB_COMPLETION",
-    receiptStatus: "pending_fiscal",
+    receiptStatus: issueStatusValue(),
     receiptSource: "MANUAL_GENERATE",
     generatedByUserUniqueId: user?.userUniqueId || null,
     vatRate: issue.vatRate,
@@ -462,15 +481,15 @@ async function generatePlatformReceipt(data, user, conn) {
     fiscalReceiptNumber: null,
     fiscalVerificationCode: null,
     fiscalQrData: null,
-    fiscalStatus: "not_configured",
+    fiscalStatus: fiscalStatusValue(),
     fiscalSubmittedAt: null,
     fiscalAcknowledgedAt: null,
     fiscalLastErrorCode: null,
     fiscalLastErrorMessage: null,
     fiscalRetryCount: 0,
     jobCompletedAt,
-    issuedAt: null,
-    issuedByUserUniqueId: null,
+    issuedAt: issuedAtValue(now),
+    issuedByUserUniqueId: issuedByValue(user),
     createdAt: now,
     createdBy: user?.userUniqueId || null,
   };
@@ -819,7 +838,7 @@ async function generateOffPlatformReceipt(data, user, conn) {
     externalJobReference: data.externalJobReference || null,
     idempotencyKey,
     transactionType: "JOB_COMPLETION",
-    receiptStatus: "pending_fiscal",
+    receiptStatus: issueStatusValue(),
     receiptSource: "MANUAL_OFF_PLATFORM",
     generatedByUserUniqueId: user?.userUniqueId || null,
     vatRate: Number(tax.vatRate ?? 0),
@@ -864,15 +883,15 @@ async function generateOffPlatformReceipt(data, user, conn) {
     fiscalReceiptNumber: null,
     fiscalVerificationCode: null,
     fiscalQrData: null,
-    fiscalStatus: "not_configured",
+    fiscalStatus: fiscalStatusValue(),
     fiscalSubmittedAt: null,
     fiscalAcknowledgedAt: null,
     fiscalLastErrorCode: null,
     fiscalLastErrorMessage: null,
     fiscalRetryCount: 0,
     jobCompletedAt,
-    issuedAt: null,
-    issuedByUserUniqueId: null,
+    issuedAt: issuedAtValue(now),
+    issuedByUserUniqueId: issuedByValue(user),
     createdAt: now,
     createdBy: user?.userUniqueId || null,
   };
@@ -1167,6 +1186,7 @@ async function voidReceipt(jobReciteUniqueId, reason, user) {
 
 module.exports = {
   assertSystemAdmin,
+  assertCompanyAccessForUser,
   generateReceipt,
   listReceipts,
   getReceipt,
