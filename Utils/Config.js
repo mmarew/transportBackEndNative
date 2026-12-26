@@ -94,6 +94,10 @@ const Config = {
       (process.env.NODE_ENV === "production" ? 20 : 10),
     SLOW_QUERY_THRESHOLD: Number(process.env.SLOW_QUERY_THRESHOLD) || 100,
     ENABLE_QUERY_LOGGING: process.env.ENABLE_QUERY_LOGGING !== "false",
+    SSL: process.env.DB_SSL === "true",
+    SSL_REJECT_UNAUTHORIZED: process.env.DB_SSL_REJECT_UNAUTHORIZED !== "false",
+    ALLOW_PUBLIC_KEY_RETRIEVAL:
+      process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL !== "false",
   },
 
   // Serverless Environment Detection

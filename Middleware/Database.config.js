@@ -75,6 +75,13 @@ const config = {
 if (DB_SOCKET_PATH && DB_SOCKET_PATH.length > 0) {
   config.socketPath = DB_SOCKET_PATH;
 }
+if (Config.DB.SSL) {
+  config.ssl = { rejectUnauthorized: Config.DB.SSL_REJECT_UNAUTHORIZED };
+} else if (Config.DB.ALLOW_PUBLIC_KEY_RETRIEVAL) {
+  // mysql2 >=3.22 defaults allowPublicKeyRetrieval to false, which breaks
+  // non-TLS Docker MySQL 8 caching_sha2_password connections unless enabled.
+  config.allowPublicKeyRetrieval = true;
+}
 // Create a connection pool
 let pool;
 
