@@ -240,14 +240,18 @@ async function submitReceiptToEims(jobReciteUniqueId, { actorUserUniqueId, user 
 
   const taxProfile = await getPlatformTaxProfile();
   const previousIrn = await getPreviousIrn();
-  const documentNumber = String(row.companyJobId || row.jobReciteId);
+  // Use the number typed from the company's manual receipt book.
+  const documentNumber = String(
+    row.receiptNumber || row.companyJobId || row.jobReciteId,
+  );
+  const invoiceCounter = Number(row.companyJobId || 0) || 1;
   const payload = buildRegisterInvoicePayload({
     receipt: toResponse(row),
     company: row.customerSnapshot,
     taxProfile,
     counters: {
       documentNumber,
-      invoiceCounter: Number(documentNumber),
+      invoiceCounter,
       previousIrn,
     },
   });
@@ -260,7 +264,7 @@ async function submitReceiptToEims(jobReciteUniqueId, { actorUserUniqueId, user 
     fiscalStatus: "submitting",
     eimsDocumentType: "INV",
     eimsDocumentNumber: documentNumber,
-    eimsInvoiceCounter: String(documentNumber),
+    eimsInvoiceCounter: String(invoiceCounter),
     eimsPreviousIrn: previousIrn,
     eimsLastAttemptAt: currentDate(),
     fiscalLastErrorCode: null,

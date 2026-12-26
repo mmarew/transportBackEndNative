@@ -95,6 +95,15 @@ exports.generateReceipt = Joi.object({
     otherwise: Joi.forbidden(),
   }),
   commissionRatePercent: Joi.number().min(0).max(100).precision(2).optional(),
+  receiptNumber: Joi.when("jobSource", {
+    is: "PLATFORM_JOURNEY",
+    then: Joi.string().trim().min(1).max(60).required().messages({
+      "any.required": "Receipt number is required",
+      "string.empty": "Receipt number is required",
+      "string.max": "Receipt number must be 60 characters or less",
+    }),
+    otherwise: Joi.string().trim().max(60).allow("", null).optional(),
+  }),
   customerTin: Joi.when("jobSource", {
     is: "PLATFORM_JOURNEY",
     then: Joi.string()

@@ -63,8 +63,20 @@ describe("journey pending receipt flag", () => {
     const base = {
       jobSource: "PLATFORM_JOURNEY",
       journeyUniqueId: "11111111-1111-4111-8111-111111111111",
+      receiptNumber: "M-001",
     };
     expect(validation.generateReceipt.validate(base).error).toBeDefined();
+    expect(
+      validation.generateReceipt.validate({ ...base, customerTin: "1234567890" })
+        .error,
+    ).toBeUndefined();
+    expect(
+      validation.generateReceipt.validate({
+        ...base,
+        receiptNumber: "",
+        customerTin: "1234567890",
+      }).error,
+    ).toBeDefined();
     expect(
       validation.generateReceipt.validate({ ...base, customerTin: "1234567890" })
         .error,
@@ -96,6 +108,8 @@ describe("journey pending receipt flag", () => {
     const source = readSource("Services/Receipts/receipt.service.js");
     expect(source).toContain('manual === "shipper_dont_have_tin"');
     expect(source).toContain("data.commissionRatePercent");
+    expect(source).toContain("data.receiptNumber");
+    expect(source).toContain("assertReceiptNumberAvailable");
     const financeSource = readSource(
       "Services/CompanyFinance/companyFinance.service.js",
     );

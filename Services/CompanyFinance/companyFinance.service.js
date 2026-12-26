@@ -287,11 +287,16 @@ const listExpenses = async (filters, user) => {
     `SELECT e.*, t.expenseTypeKey, t.expenseTypeName,
             COALESCE(NULLIF(u.fullName, ''), u.phoneNumber) AS driverName,
             u.phoneNumber AS driverPhone,
-            v.licensePlate AS vehiclePlate
+            v.licensePlate AS vehiclePlate,
+            sr.shipperRequestId, srb.batchId
        FROM CompanyExpense e
        JOIN CompanyExpenseType t ON t.companyExpenseTypeUniqueId = e.companyExpenseTypeUniqueId
        LEFT JOIN Users u ON u.userUniqueId = e.driverUserUniqueId
        LEFT JOIN Vehicle v ON v.vehicleUniqueId = e.vehicleUniqueId
+       LEFT JOIN Journey j ON j.journeyUniqueId = e.journeyUniqueId
+       LEFT JOIN JourneyDecisions jd ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
+       LEFT JOIN ShipperRequest sr ON sr.shipperRequestId = jd.shipperRequestId
+       LEFT JOIN ShipperRequestBatch srb ON srb.batchUniqueId = sr.shipperRequestBatchUniqueId
        ${where}
        ORDER BY e.expenseDate DESC, e.companyExpenseId DESC
        LIMIT ? OFFSET ?`,
@@ -587,6 +592,7 @@ const listIncomes = async (filters, user) => {
             u.phoneNumber AS driverPhone,
             v.licensePlate AS vehiclePlate,
             vt.vehicleTypeName AS vehicleTypeName,
+            sr.shipperRequestId, srb.batchId,
             (SELECT COALESCE(SUM(ce.amount), 0)
                FROM CompanyExpense ce
               WHERE ce.companyUniqueId = i.companyUniqueId
@@ -608,6 +614,10 @@ const listIncomes = async (filters, user) => {
        LEFT JOIN Users u ON u.userUniqueId = i.driverUserUniqueId
        LEFT JOIN Vehicle v ON v.vehicleUniqueId = i.vehicleUniqueId
        LEFT JOIN VehicleTypes vt ON vt.vehicleTypeUniqueId = v.vehicleTypeUniqueId
+       LEFT JOIN Journey j ON j.journeyUniqueId = i.journeyUniqueId
+       LEFT JOIN JourneyDecisions jd ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
+       LEFT JOIN ShipperRequest sr ON sr.shipperRequestId = jd.shipperRequestId
+       LEFT JOIN ShipperRequestBatch srb ON srb.batchUniqueId = sr.shipperRequestBatchUniqueId
        ${where}
        ORDER BY i.incomeDate DESC, i.companyIncomeId DESC
        LIMIT ? OFFSET ?`,

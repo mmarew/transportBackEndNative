@@ -230,6 +230,20 @@ function formatReceiptNumber(company, companyJobId) {
   return `JR-${companyTag || "X"}-${companyJobId}`;
 }
 
+async function assertReceiptNumberAvailable(conn, receiptNumber, ignoreJobReciteUniqueId) {
+  const [rows] = await conn.query(
+    `SELECT jobReciteUniqueId FROM JobRecite WHERE receiptNumber = ? LIMIT 1`,
+    [receiptNumber],
+  );
+  const owner = rows?.[0]?.jobReciteUniqueId;
+  if (owner && owner !== ignoreJobReciteUniqueId) {
+    throw new AppError(
+      "This receipt number is already used by another receipt",
+      AppError.CONFLICT,
+    );
+  }
+}
+
 async function nextCompanyJobId(companyUniqueId, conn) {
   // Serialize per company without a sequence table.
   await conn.query(
@@ -435,6 +449,15 @@ async function generatePlatformReceipt(data, user, conn) {
   const company = await getCompany(companyUniqueId);
   if (!company) throw new AppError("Company not found", AppError.NOT_FOUND);
 
+  // The company keeps the number from its manual receipt book, so the number
+  // comes from the user instead of being generated.
+  const receiptNumber = String(data.receiptNumber || "").trim();
+  await assertReceiptNumberAvailable(
+    conn,
+    receiptNumber,
+    existing?.jobReciteUniqueId,
+  );
+
   const amount = journey.shippingCostByDriver ?? journey.shippingCost;
   if (amount === null || amount === undefined || Number(amount) <= 0) {
     throw new AppError("Journey amount is missing or invalid", AppError.BAD_REQUEST);
@@ -471,7 +494,7 @@ async function generatePlatformReceipt(data, user, conn) {
               updatedAt = ?, updatedBy = ?
         WHERE jobReciteUniqueId = ? AND receiptStatus <> 'issued'`,
       [
-        existing.receiptNumber || formatReceiptNumber(company, existing.companyJobId),
+        receiptNumber,
         user?.userUniqueId || null,
         issue.vatRate,
         issue.vatMode,
@@ -512,7 +535,7 @@ async function generatePlatformReceipt(data, user, conn) {
 
   const row = {
     jobReciteUniqueId: receiptUniqueId,
-    receiptNumber: formatReceiptNumber(company, companyJobId),
+    receiptNumber,
     companyUniqueId,
     companyJobId,
     jobType: "TRANSPORT_JOURNEY",
