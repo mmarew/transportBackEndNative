@@ -94,6 +94,7 @@ exports.generateReceipt = Joi.object({
     then: Joi.string().trim().max(128).allow("", null).optional(),
     otherwise: Joi.forbidden(),
   }),
+  commissionRatePercent: Joi.number().min(0).max(100).precision(2).optional(),
   customerTin: Joi.when("jobSource", {
     is: "PLATFORM_JOURNEY",
     then: Joi.string()

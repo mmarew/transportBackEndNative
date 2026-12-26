@@ -30,6 +30,9 @@ exports.createExpense = Joi.object({
 
 exports.listExpensesQuery = listQuery.keys({
   companyExpenseTypeUniqueId: typeRef.optional(),
+  journeyUniqueId: uuidSchema.optional(),
+  driverUserUniqueId: uuidSchema.optional(),
+  vehicleUniqueId: uuidSchema.optional(),
 });
 
 exports.expenseParams = Joi.object({

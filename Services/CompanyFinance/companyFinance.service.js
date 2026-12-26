@@ -183,6 +183,32 @@ const createExpense = async (body, user) => {
   const expenseType = await resolveExpenseType(
     body.companyExpenseTypeUniqueId || body.expenseTypeKey || body.expenseType,
   );
+  // A journey expense must point to a journey that has income for this
+  // company. Driver and vehicle are filled from that income row.
+  let journeyIncome = null;
+  if (body.journeyUniqueId) {
+    const [incomeRows] = await db().query(
+      `SELECT driverUserUniqueId, vehicleUniqueId, settlementStatus
+         FROM CompanyIncome
+        WHERE companyUniqueId = ? AND journeyUniqueId = ? AND deletedAt IS NULL
+        ORDER BY companyIncomeId DESC
+        LIMIT 1`,
+      [companyUniqueId, body.journeyUniqueId],
+    );
+    journeyIncome = incomeRows?.[0] || null;
+    if (!journeyIncome) {
+      throw new AppError(
+        "Journey income not found for this company",
+        AppError.BAD_REQUEST,
+      );
+    }
+    if (journeyIncome.settlementStatus === "REVERSED") {
+      throw new AppError(
+        "Cannot add expense to a reversed journey income",
+        AppError.BAD_REQUEST,
+      );
+    }
+  }
   const record = {
     companyExpenseUniqueId: uuidv4(),
     companyUniqueId,
@@ -190,8 +216,10 @@ const createExpense = async (body, user) => {
     amount: Number(body.amount),
     currency: (body.currency || "ETB").toUpperCase(),
     expenseDate: body.expenseDate ? new Date(body.expenseDate) : new Date(),
-    vehicleUniqueId: body.vehicleUniqueId || null,
-    driverUserUniqueId: body.driverUserUniqueId || null,
+    vehicleUniqueId:
+      body.vehicleUniqueId || journeyIncome?.vehicleUniqueId || null,
+    driverUserUniqueId:
+      body.driverUserUniqueId || journeyIncome?.driverUserUniqueId || null,
     journeyUniqueId: body.journeyUniqueId || null,
     reference: body.reference || null,
     note: body.note || null,
@@ -224,6 +252,18 @@ const listExpenses = async (filters, user) => {
     );
     params.push(filters.companyExpenseTypeUniqueId, filters.companyExpenseTypeUniqueId);
   }
+  if (filters.journeyUniqueId) {
+    conditions.push("e.journeyUniqueId = ?");
+    params.push(filters.journeyUniqueId);
+  }
+  if (filters.driverUserUniqueId) {
+    conditions.push("e.driverUserUniqueId = ?");
+    params.push(filters.driverUserUniqueId);
+  }
+  if (filters.vehicleUniqueId) {
+    conditions.push("e.vehicleUniqueId = ?");
+    params.push(filters.vehicleUniqueId);
+  }
   if (filters.fromDate) {
     conditions.push("e.expenseDate >= ?");
     params.push(new Date(filters.fromDate));
@@ -244,9 +284,14 @@ const listExpenses = async (filters, user) => {
     params,
   );
   const [rows] = await db().query(
-    `SELECT e.*, t.expenseTypeKey, t.expenseTypeName
+    `SELECT e.*, t.expenseTypeKey, t.expenseTypeName,
+            COALESCE(NULLIF(u.fullName, ''), u.phoneNumber) AS driverName,
+            u.phoneNumber AS driverPhone,
+            v.licensePlate AS vehiclePlate
        FROM CompanyExpense e
        JOIN CompanyExpenseType t ON t.companyExpenseTypeUniqueId = e.companyExpenseTypeUniqueId
+       LEFT JOIN Users u ON u.userUniqueId = e.driverUserUniqueId
+       LEFT JOIN Vehicle v ON v.vehicleUniqueId = e.vehicleUniqueId
        ${where}
        ORDER BY e.expenseDate DESC, e.companyExpenseId DESC
        LIMIT ? OFFSET ?`,
@@ -537,9 +582,32 @@ const listIncomes = async (filters, user) => {
     params,
   );
   const [rows] = await db().query(
-    `SELECT i.*, t.incomeTypeKey, t.incomeTypeName
+    `SELECT i.*, t.incomeTypeKey, t.incomeTypeName,
+            COALESCE(NULLIF(u.fullName, ''), u.phoneNumber) AS driverName,
+            u.phoneNumber AS driverPhone,
+            v.licensePlate AS vehiclePlate,
+            vt.vehicleTypeName AS vehicleTypeName,
+            (SELECT COALESCE(SUM(ce.amount), 0)
+               FROM CompanyExpense ce
+              WHERE ce.companyUniqueId = i.companyUniqueId
+                AND ce.journeyUniqueId = i.journeyUniqueId
+                AND ce.deletedAt IS NULL) AS expenseTotal,
+            (SELECT COUNT(*)
+               FROM CompanyExpense ce
+              WHERE ce.companyUniqueId = i.companyUniqueId
+                AND ce.journeyUniqueId = i.journeyUniqueId
+                AND ce.deletedAt IS NULL) AS expenseCount,
+            (i.companyIncomeAmount -
+              (SELECT COALESCE(SUM(ce.amount), 0)
+                 FROM CompanyExpense ce
+                WHERE ce.companyUniqueId = i.companyUniqueId
+                  AND ce.journeyUniqueId = i.journeyUniqueId
+                  AND ce.deletedAt IS NULL)) AS netAmount
        FROM CompanyIncome i
        JOIN CompanyIncomeType t ON t.companyIncomeTypeUniqueId = i.companyIncomeTypeUniqueId
+       LEFT JOIN Users u ON u.userUniqueId = i.driverUserUniqueId
+       LEFT JOIN Vehicle v ON v.vehicleUniqueId = i.vehicleUniqueId
+       LEFT JOIN VehicleTypes vt ON vt.vehicleTypeUniqueId = v.vehicleTypeUniqueId
        ${where}
        ORDER BY i.incomeDate DESC, i.companyIncomeId DESC
        LIMIT ? OFFSET ?`,
@@ -656,6 +724,7 @@ const computeCompanyIncome = async ({
   fleetCompanyUniqueId,
   assignmentCompanyUniqueId,
   at,
+  commissionRatePercent,
 }) => {
   const isOwn =
     ownership &&
@@ -680,14 +749,30 @@ const computeCompanyIncome = async ({
     return null; // not this company's fleet income
   }
 
-  // The rate comes only from the company's own agreement with the vehicle
-  // owner. There is no default: with no rule, the company share is 0% and the
-  // supporter gets the full gross amount.
-  const configuredRate = await resolveCommissionRatePercent({
-    companyUniqueId,
-    jobSource,
-    at,
-  });
+  // A rate chosen at receipt issue time overrides the configured rule.
+  const override =
+    commissionRatePercent === undefined || commissionRatePercent === null
+      ? null
+      : Number(commissionRatePercent);
+  if (
+    override !== null &&
+    (!Number.isFinite(override) || override < 0 || override > 100)
+  ) {
+    throw new AppError(
+      "Commission rate must be between 0 and 100",
+      AppError.BAD_REQUEST,
+    );
+  }
+  // With no override and no rule, the company share is 0% and the supporter
+  // gets the full gross amount. There is no default rate.
+  const configuredRate =
+    override !== null
+      ? override
+      : await resolveCommissionRatePercent({
+          companyUniqueId,
+          jobSource,
+          at,
+        });
   const rate = configuredRate ?? 0;
   const companyIncomeAmount = roundMoney((grossAmount * rate) / 100);
   return {
@@ -707,7 +792,10 @@ const computeCompanyIncome = async ({
  * the company commission rate (the receipt issue time); incomeDate stays the
  * journey completion date.
  */
-async function recordJourneyCompanyIncome(journeyUniqueId, { actorUserUniqueId, at } = {}) {
+async function recordJourneyCompanyIncome(
+  journeyUniqueId,
+  { actorUserUniqueId, at, commissionRatePercent } = {},
+) {
   if (!journeyUniqueId) return { message: "No journeyUniqueId", data: null };
   await ensureCompanyFinanceLookups().catch(() => null);
 
@@ -743,6 +831,7 @@ async function recordJourneyCompanyIncome(journeyUniqueId, { actorUserUniqueId, 
     fleetCompanyUniqueId,
     assignmentCompanyUniqueId: ctx.assignedCompanyUniqueId,
     at: at || ctx.journeyCompletedAt || new Date(),
+    commissionRatePercent,
   });
   if (!computed) {
     return { message: "Journey is not company fleet income", data: null };

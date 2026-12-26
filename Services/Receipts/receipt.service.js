@@ -382,13 +382,19 @@ async function markJourneyReceiptIssued(conn, journeyUniqueId, issued) {
   );
 }
 
-async function recordJourneyIncomeOnIssue(journeyUniqueId, user, issuedAt) {
+async function recordJourneyIncomeOnIssue(
+  journeyUniqueId,
+  user,
+  issuedAt,
+  commissionRatePercent,
+) {
   const {
     recordJourneyCompanyIncome,
   } = require("../CompanyFinance/companyFinance.service");
   return recordJourneyCompanyIncome(journeyUniqueId, {
     actorUserUniqueId: user?.userUniqueId || null,
     at: issuedAt || currentDate(),
+    commissionRatePercent,
   });
 }
 
@@ -492,7 +498,12 @@ async function generatePlatformReceipt(data, user, conn) {
       return { message: "Receipt already exists", data: toReceiptResponse(finalRow) };
     }
     await markJourneyReceiptIssued(conn, journey.journeyUniqueId, true);
-    await recordJourneyIncomeOnIssue(journey.journeyUniqueId, user, now);
+    await recordJourneyIncomeOnIssue(
+      journey.journeyUniqueId,
+      user,
+      now,
+      data.commissionRatePercent,
+    );
     return { message: "Receipt generated", data: toReceiptResponse(finalRow) };
   }
 
@@ -566,7 +577,12 @@ async function generatePlatformReceipt(data, user, conn) {
 
   const saved = await getReceiptByUniqueId(receiptUniqueId);
   await markJourneyReceiptIssued(conn, journey.journeyUniqueId, true);
-  await recordJourneyIncomeOnIssue(journey.journeyUniqueId, user, now);
+  await recordJourneyIncomeOnIssue(
+    journey.journeyUniqueId,
+    user,
+    now,
+    data.commissionRatePercent,
+  );
   return { message: "Receipt generated", data: toReceiptResponse(saved) };
 }
 

@@ -79,8 +79,27 @@ describe("journey pending receipt flag", () => {
       validation.generateReceipt.validate({ ...base, customerTin: "12345" })
         .error,
     ).toBeDefined();
+    expect(
+      validation.generateReceipt.validate({
+        ...base,
+        customerTin: "shipper_dont_have_tin",
+        commissionRatePercent: 12.5,
+      }).error,
+    ).toBeUndefined();
+    expect(
+      validation.generateReceipt.validate({
+        ...base,
+        customerTin: "1234567890",
+        commissionRatePercent: 120,
+      }).error,
+    ).toBeDefined();
     const source = readSource("Services/Receipts/receipt.service.js");
     expect(source).toContain('manual === "shipper_dont_have_tin"');
+    expect(source).toContain("data.commissionRatePercent");
+    const financeSource = readSource(
+      "Services/CompanyFinance/companyFinance.service.js",
+    );
+    expect(financeSource).toContain("commissionRatePercent === undefined");
   });
 
   test("receipt number is unique when a company has no registration number", () => {
