@@ -375,8 +375,25 @@ exports.getAssignmentCounts = async (filters = {}) => {
     rejectedUnseen: 0,
   };
 
+  const CATEGORY_PRIORITY = { unassigned: 1, assigned: 2, completed: 3 };
+  const slotCategoryByKey = new Map();
+  const seenRejectedIds = new Set();
+
+  const resolveSlotKey = (r, idx) => {
+    const srUid = String(r?.shipperRequest?.shipperRequestUniqueId ?? "").trim();
+    if (srUid) return `sr:${srUid}`;
+    const srId = Number(r?.shipperRequest?.shipperRequestId);
+    if (Number.isFinite(srId) && srId > 0) return `sr-id:${srId}`;
+    const asgUid = String(r?.assignmentUniqueId ?? "").trim();
+    if (asgUid && !asgUid.startsWith("unassigned-") && !asgUid.startsWith("conflict-")) {
+      return `asg:${asgUid}`;
+    }
+    return `row:${idx}`;
+  };
+
   let page = 1;
   const limit = 100;
+  let rowIndex = 0;
   while (true) {
     const result = await exports.getAssignments({
       ...filters,
@@ -387,20 +404,38 @@ exports.getAssignmentCounts = async (filters = {}) => {
     });
     const rows = Array.isArray(result?.data) ? result.data : [];
     for (const r of rows) {
+      rowIndex += 1;
       const cat = r?.tabCategory;
-      if (cat && Object.prototype.hasOwnProperty.call(counts, cat)) {
-        counts[cat] += 1;
-      }
       if (cat === "rejected") {
+        const rejKey = String(r?.assignmentUniqueId ?? "").trim() || `rej:${rowIndex}`;
+        if (seenRejectedIds.has(rejKey)) continue;
+        seenRejectedIds.add(rejKey);
+        counts.rejected += 1;
         const seen = r?.isDriverExitSeenByCompany;
         if (seen !== "seen by company" && seen !== "no need to see it") {
           counts.rejectedUnseen += 1;
+        }
+        continue;
+      }
+
+      if (cat && Object.prototype.hasOwnProperty.call(CATEGORY_PRIORITY, cat)) {
+        const slotKey = resolveSlotKey(r, rowIndex);
+        const existingCat = slotCategoryByKey.get(slotKey);
+        if (
+          !existingCat ||
+          CATEGORY_PRIORITY[cat] > CATEGORY_PRIORITY[existingCat]
+        ) {
+          slotCategoryByKey.set(slotKey, cat);
         }
       }
     }
     const total = Number(result?.pagination?.totalItems ?? rows.length);
     if (rows.length < limit || page * limit >= total) break;
     page += 1;
+  }
+
+  for (const cat of slotCategoryByKey.values()) {
+    counts[cat] += 1;
   }
 
   return counts;

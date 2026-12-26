@@ -478,6 +478,10 @@ const getBidCounts = async (companyUniqueId) => {
                       OR cbr.isCancellationSeenByCompany = 'not seen by company yet')
                 THEN 1 ELSE 0 END) AS cancelledUnseen
      FROM CompanyBidRequest cbr
+     INNER JOIN ShipperRequestBatch b
+       ON b.batchUniqueId = cbr.shipperRequestBatchUniqueId
+      AND b.batchDeletedAt IS NULL
+      AND b.requestMode = 'company_target'
      WHERE cbr.companyUniqueId = ?
        AND cbr.companyBidRequestDeletedAt IS NULL`,
     [companyUniqueId],

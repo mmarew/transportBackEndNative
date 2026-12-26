@@ -36,6 +36,13 @@ describe("company bid tab counts", () => {
     expect(String(query.mock.calls[1][0])).toContain(
       "cancelled_by_company",
     );
+    expect(String(query.mock.calls[1][0])).toContain(
+      "INNER JOIN ShipperRequestBatch b",
+    );
+    expect(String(query.mock.calls[1][0])).toContain("b.batchDeletedAt IS NULL");
+    expect(String(query.mock.calls[1][0])).toContain(
+      "b.requestMode = 'company_target'",
+    );
   });
 
   it("returns zeros when the company has no rows", async () => {
