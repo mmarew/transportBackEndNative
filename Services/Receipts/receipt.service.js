@@ -256,7 +256,16 @@ function toMysqlDateTime(value) {
 }
 
 function buildCustomerSnapshot(company, tinFromDocs, manualTin) {
-  const tin = tinFromDocs || manualTin || null;
+  const manual = manualTin ? String(manualTin).trim() : null;
+  // The shipper TIN entered for the receipt wins over the company document TIN.
+  const tin = manual || tinFromDocs || null;
+  const tinSource = manual
+    ? manual === "shipper_dont_have_tin"
+      ? "SHIPPER_NO_TIN"
+      : "MANUAL_INPUT"
+    : tinFromDocs
+      ? "COMPANY_DOCUMENT"
+      : null;
   return {
     companyUniqueId: company.companyUniqueId,
     companyName: company.companyName,
@@ -265,7 +274,7 @@ function buildCustomerSnapshot(company, tinFromDocs, manualTin) {
     companyEmail: company.companyEmail,
     companyAddress: company.companyAddress,
     tin,
-    tinSource: tinFromDocs ? "COMPANY_DOCUMENT" : manualTin ? "MANUAL_INPUT" : null,
+    tinSource,
   };
 }
 

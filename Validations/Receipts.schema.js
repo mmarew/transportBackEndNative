@@ -94,7 +94,18 @@ exports.generateReceipt = Joi.object({
     then: Joi.string().trim().max(128).allow("", null).optional(),
     otherwise: Joi.forbidden(),
   }),
-  customerTin: Joi.string().trim().max(50).allow("", null).optional(),
+  customerTin: Joi.when("jobSource", {
+    is: "PLATFORM_JOURNEY",
+    then: Joi.string()
+      .trim()
+      .pattern(/^(shipper_dont_have_tin|\d{10})$/)
+      .required()
+      .messages({
+        "string.pattern.base":
+          "customerTin must be a 10-digit TIN or shipper_dont_have_tin",
+      }),
+    otherwise: Joi.string().trim().max(50).allow("", null).optional(),
+  }),
 }).unknown(false);
 
 exports.receiptParams = Joi.object({

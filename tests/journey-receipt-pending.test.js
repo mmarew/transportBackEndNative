@@ -59,6 +59,30 @@ describe("journey pending receipt flag", () => {
     expect(source).toContain('"voided"');
   });
 
+  test("platform receipt issue requires shipper TIN or shipper_dont_have_tin", () => {
+    const base = {
+      jobSource: "PLATFORM_JOURNEY",
+      journeyUniqueId: "11111111-1111-4111-8111-111111111111",
+    };
+    expect(validation.generateReceipt.validate(base).error).toBeDefined();
+    expect(
+      validation.generateReceipt.validate({ ...base, customerTin: "1234567890" })
+        .error,
+    ).toBeUndefined();
+    expect(
+      validation.generateReceipt.validate({
+        ...base,
+        customerTin: "shipper_dont_have_tin",
+      }).error,
+    ).toBeUndefined();
+    expect(
+      validation.generateReceipt.validate({ ...base, customerTin: "12345" })
+        .error,
+    ).toBeDefined();
+    const source = readSource("Services/Receipts/receipt.service.js");
+    expect(source).toContain('manual === "shipper_dont_have_tin"');
+  });
+
   test("receipt number is unique when a company has no registration number", () => {
     const source = readSource("Services/Receipts/receipt.service.js");
     expect(source).toContain('return `JR-${reg}-${companyJobId}`');
