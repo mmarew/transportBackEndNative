@@ -39,4 +39,5 @@ module.exports = [
   require("./24_receipts"),
   require("./25_company_finance"),
   require("./26_company_balance_posting"),
+  require("./27_company_commission_rates"),
 ];

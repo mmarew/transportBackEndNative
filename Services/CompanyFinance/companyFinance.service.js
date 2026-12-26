@@ -117,6 +117,15 @@ const ensureCompanyFinanceLookups = async (executor = db()) => {
     "incomeTypeName",
     "description",
   );
+  // Keep seeded descriptions in sync (commission types no longer carry fixed
+  // percentages in their text).
+  for (const row of companyIncomeTypeList) {
+    await executor.query(
+      `UPDATE CompanyIncomeType SET description = ?
+        WHERE incomeTypeKey = ? AND (description IS NULL OR description <> ?)`,
+      [row.description || null, row.incomeTypeKey, row.description || null],
+    );
+  }
 };
 
 const listExpenseTypes = async () => {
@@ -607,15 +616,58 @@ const getActiveFleetCompany = async (vehicleUniqueId) => {
   return rows?.[0]?.companyUniqueId || null;
 };
 
-const computeCompanyIncome = ({ grossAmount, companyUniqueId, ownership, fleetCompanyUniqueId, assignmentCompanyUniqueId }) => {
+/**
+ * Company share (%) for a supporter job at a point in time. Looks at the
+ * company's companyIncomeCommission rules and returns the latest rule whose
+ * effective window covers `at`. Returns null when no rule matches.
+ */
+const resolveCommissionRatePercent = async ({ companyUniqueId, jobSource, at }) => {
+  if (!companyUniqueId || !jobSource) return null;
+  const atDate = at || currentDate();
+  try {
+    const [rows] = await db().query(
+      `SELECT commissionRatePercent
+         FROM companyIncomeCommission
+        WHERE companyUniqueId = ? AND jobSource = ?
+          AND isActive = 1 AND deletedAt IS NULL
+          AND effectiveFrom <= ?
+          AND (effectiveTo IS NULL OR effectiveTo > ?)
+        ORDER BY effectiveFrom DESC, companyIncomeCommissionId DESC
+        LIMIT 1`,
+      [companyUniqueId, jobSource, atDate, atDate],
+    );
+    if (!rows?.length) return null;
+    const rate = Number(rows[0].commissionRatePercent);
+    return Number.isFinite(rate) ? rate : null;
+  } catch (error) {
+    logger.warn("Commission rate lookup failed; company share is 0%", {
+      companyUniqueId,
+      jobSource,
+      error: error?.message,
+    });
+    return null;
+  }
+};
+
+const computeCompanyIncome = async ({
+  grossAmount,
+  companyUniqueId,
+  ownership,
+  fleetCompanyUniqueId,
+  assignmentCompanyUniqueId,
+  at,
+}) => {
   const isOwn =
     ownership &&
     Number(ownership.roleId) === Number(usersRoles.companyRoleId) &&
     ownership.ownerUniqueId === companyUniqueId;
+  const companyAssigned = assignmentCompanyUniqueId === companyUniqueId;
+  const jobSource = companyAssigned ? "COMPANY_ASSIGNED" : "SUPPORTER_DIRECT";
   if (isOwn) {
+    // Company-owned vehicles always stay fixed at 100%.
     return {
       vehicleRelation: "OWN",
-      jobSource: assignmentCompanyUniqueId === companyUniqueId ? "COMPANY_ASSIGNED" : "SUPPORTER_DIRECT",
+      jobSource,
       commissionRatePercent: 100,
       companyIncomeAmount: roundMoney(grossAmount),
       supporterPayoutAmount: roundMoney(0),
@@ -628,12 +680,19 @@ const computeCompanyIncome = ({ grossAmount, companyUniqueId, ownership, fleetCo
     return null; // not this company's fleet income
   }
 
-  const companyAssigned = assignmentCompanyUniqueId === companyUniqueId;
-  const rate = companyAssigned ? 3 : 1.5;
+  // The rate comes only from the company's own agreement with the vehicle
+  // owner. There is no default: with no rule, the company share is 0% and the
+  // supporter gets the full gross amount.
+  const configuredRate = await resolveCommissionRatePercent({
+    companyUniqueId,
+    jobSource,
+    at,
+  });
+  const rate = configuredRate ?? 0;
   const companyIncomeAmount = roundMoney((grossAmount * rate) / 100);
   return {
     vehicleRelation: "SUPPORTER",
-    jobSource: companyAssigned ? "COMPANY_ASSIGNED" : "SUPPORTER_DIRECT",
+    jobSource,
     commissionRatePercent: rate,
     companyIncomeAmount,
     supporterPayoutAmount: roundMoney(grossAmount - companyIncomeAmount),
@@ -643,7 +702,12 @@ const computeCompanyIncome = ({ grossAmount, companyUniqueId, ownership, fleetCo
   };
 };
 
-async function recordJourneyCompanyIncome(journeyUniqueId, { actorUserUniqueId } = {}) {
+/**
+ * Record company income for a completed journey. `at` is the time used to pick
+ * the company commission rate (the receipt issue time); incomeDate stays the
+ * journey completion date.
+ */
+async function recordJourneyCompanyIncome(journeyUniqueId, { actorUserUniqueId, at } = {}) {
   if (!journeyUniqueId) return { message: "No journeyUniqueId", data: null };
   await ensureCompanyFinanceLookups().catch(() => null);
 
@@ -672,12 +736,13 @@ async function recordJourneyCompanyIncome(journeyUniqueId, { actorUserUniqueId }
     return { message: "No gross amount for journey", data: null };
   }
 
-  const computed = computeCompanyIncome({
+  const computed = await computeCompanyIncome({
     grossAmount,
     companyUniqueId,
     ownership,
     fleetCompanyUniqueId,
     assignmentCompanyUniqueId: ctx.assignedCompanyUniqueId,
+    at: at || ctx.journeyCompletedAt || new Date(),
   });
   if (!computed) {
     return { message: "Journey is not company fleet income", data: null };
@@ -690,6 +755,45 @@ async function recordJourneyCompanyIncome(journeyUniqueId, { actorUserUniqueId }
     [idempotencyKey],
   );
   if (existing?.length) {
+    // A reversed row (voided receipt, then re-issued) accrues again with the
+    // rate at the new issue time. Any other status stays as it is.
+    if (existing[0].settlementStatus === "REVERSED") {
+      await db().query(
+        `UPDATE CompanyIncome
+            SET settlementStatus = 'ACCRUED',
+                companyIncomeTypeUniqueId = ?,
+                grossAmount = ?, companyIncomeAmount = ?,
+                supporterPayoutAmount = ?, commissionRatePercent = ?,
+                vehicleRelation = ?, jobSource = ?,
+                incomeDate = ?, note = ?, updatedAt = ?,
+                paymentUniqueId = NULL, settledAt = NULL, settlementReference = NULL
+          WHERE companyIncomeUniqueId = ?`,
+        [
+          incomeType.companyIncomeTypeUniqueId,
+          grossAmount,
+          computed.companyIncomeAmount,
+          computed.supporterPayoutAmount,
+          computed.commissionRatePercent,
+          computed.vehicleRelation,
+          computed.jobSource,
+          ctx.journeyCompletedAt || new Date(),
+          `Re-accrued on receipt re-issue (${computed.vehicleRelation}, ${computed.jobSource})`,
+          currentDate(),
+          existing[0].companyIncomeUniqueId,
+        ],
+      );
+      const [refreshed] = await db().query(
+        `SELECT * FROM CompanyIncome WHERE companyIncomeUniqueId = ? LIMIT 1`,
+        [existing[0].companyIncomeUniqueId],
+      );
+      logger.info("Company journey income re-accrued after receipt re-issue", {
+        journeyUniqueId,
+        companyUniqueId,
+        commissionRatePercent: computed.commissionRatePercent,
+        companyIncomeAmount: computed.companyIncomeAmount,
+      });
+      return { message: "Company income recorded", data: refreshed?.[0] || existing[0] };
+    }
     return { message: "Company income already recorded", data: existing[0] };
   }
 
@@ -984,6 +1088,163 @@ const reverseCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
   return { message: "Company income reversed", data: updated };
 };
 
+const COMMISSION_JOB_SOURCES = ["COMPANY_ASSIGNED", "SUPPORTER_DIRECT"];
+
+const listCommissionRates = async (filters = {}, user) => {
+  const companyUniqueId = await resolveCompanyUniqueIdForUser(
+    user,
+    filters.companyUniqueId,
+    { requireManager: true },
+  );
+  const params = [companyUniqueId];
+  let sql = `SELECT companyIncomeCommissionUniqueId, companyUniqueId, jobSource,
+                    commissionRatePercent, effectiveFrom, effectiveTo, isActive,
+                    note, createdBy, createdAt, updatedAt
+               FROM companyIncomeCommission
+              WHERE companyUniqueId = ? AND deletedAt IS NULL`;
+  if (filters.jobSource) {
+    sql += " AND jobSource = ?";
+    params.push(filters.jobSource);
+  }
+  sql += " ORDER BY jobSource ASC, effectiveFrom DESC, companyIncomeCommissionId DESC";
+  const [rows] = await db().query(sql, params);
+  return { message: "success", data: rows };
+};
+
+/**
+ * Insert a new commission rate version for the company. The new rate applies
+ * right away (effectiveFrom defaults to now); open earlier rules for the same
+ * jobSource are closed with effectiveTo = new effectiveFrom so history stays.
+ */
+const createCommissionRate = async (body, user) => {
+  const companyUniqueId = await resolveCompanyUniqueIdForUser(
+    user,
+    body.companyUniqueId,
+    { requireManager: true },
+  );
+  const jobSource = body.jobSource;
+  if (!COMMISSION_JOB_SOURCES.includes(jobSource)) {
+    throw new AppError(
+      "jobSource must be COMPANY_ASSIGNED or SUPPORTER_DIRECT",
+      AppError.BAD_REQUEST,
+    );
+  }
+  const now = currentDate();
+  const effectiveFrom = body.effectiveFrom ? new Date(body.effectiveFrom) : now;
+
+  // Reject a rule that would overlap an already scheduled later rule.
+  const [later] = await db().query(
+    `SELECT companyIncomeCommissionUniqueId FROM companyIncomeCommission
+      WHERE companyUniqueId = ? AND jobSource = ? AND deletedAt IS NULL
+        AND effectiveFrom >= ?
+        AND (effectiveTo IS NULL OR effectiveTo > ?)
+      LIMIT 1`,
+    [companyUniqueId, jobSource, effectiveFrom, effectiveFrom],
+  );
+  if (later?.length) {
+    throw new AppError(
+      "A rule with the same or a later effective date already exists for this job source",
+      AppError.BAD_REQUEST,
+    );
+  }
+
+  await db().query(
+    `UPDATE companyIncomeCommission
+        SET effectiveTo = ?, updatedAt = ?
+      WHERE companyUniqueId = ? AND jobSource = ? AND deletedAt IS NULL
+        AND effectiveTo IS NULL AND isActive = 1 AND effectiveFrom < ?`,
+    [effectiveFrom, now, companyUniqueId, jobSource, effectiveFrom],
+  );
+
+  const record = {
+    companyIncomeCommissionUniqueId: uuidv4(),
+    companyUniqueId,
+    jobSource,
+    commissionRatePercent: roundMoney(body.commissionRatePercent),
+    effectiveFrom,
+    effectiveTo: null,
+    isActive: 1,
+    note: body.note || null,
+    createdBy: user?.userUniqueId || null,
+    createdAt: now,
+  };
+  await insertData({ tableName: "companyIncomeCommission", colAndVal: record });
+  return { message: "Commission rate created", data: record };
+};
+
+/**
+ * Edit a rate immediately, or deactivate it (sets isActive = 0 and closes
+ * effectiveTo = now). Reactivating clears effectiveTo and closes any other
+ * open rule for the same jobSource.
+ */
+const updateCommissionRate = async (companyIncomeCommissionUniqueId, body = {}, user) => {
+  const [rows] = await db().query(
+    `SELECT * FROM companyIncomeCommission
+      WHERE companyIncomeCommissionUniqueId = ? AND deletedAt IS NULL LIMIT 1`,
+    [companyIncomeCommissionUniqueId],
+  );
+  const row = rows?.[0];
+  if (!row) throw new AppError("Commission rate not found", AppError.NOT_FOUND);
+  await assertCompanyAccessForUser(user, row.companyUniqueId, {
+    requireManager: true,
+  });
+
+  const now = currentDate();
+  let isActive = Number(row.isActive);
+  let effectiveTo = row.effectiveTo;
+  let closeOtherOpenRules = false;
+  if (body.isActive !== undefined) {
+    isActive = body.isActive ? 1 : 0;
+    if (body.isActive) {
+      effectiveTo = null;
+      closeOtherOpenRules = true;
+    } else {
+      effectiveTo = effectiveTo || now;
+    }
+  }
+
+  if (closeOtherOpenRules) {
+    await db().query(
+      `UPDATE companyIncomeCommission
+          SET effectiveTo = ?, updatedAt = ?
+        WHERE companyUniqueId = ? AND jobSource = ? AND deletedAt IS NULL
+          AND effectiveTo IS NULL AND isActive = 1
+          AND companyIncomeCommissionUniqueId <> ?`,
+      [now, now, row.companyUniqueId, row.jobSource, companyIncomeCommissionUniqueId],
+    );
+  }
+
+  const rate =
+    body.commissionRatePercent !== undefined
+      ? roundMoney(body.commissionRatePercent)
+      : row.commissionRatePercent;
+  await db().query(
+    `UPDATE companyIncomeCommission
+        SET commissionRatePercent = ?, isActive = ?, effectiveTo = ?, note = ?, updatedAt = ?
+      WHERE companyIncomeCommissionUniqueId = ? AND deletedAt IS NULL`,
+    [
+      rate,
+      isActive,
+      effectiveTo || null,
+      body.note !== undefined ? body.note || null : row.note,
+      now,
+      companyIncomeCommissionUniqueId,
+    ],
+  );
+  const [updatedRows] = await db().query(
+    `SELECT companyIncomeCommissionUniqueId, companyUniqueId, jobSource,
+            commissionRatePercent, effectiveFrom, effectiveTo, isActive,
+            note, createdBy, createdAt, updatedAt
+       FROM companyIncomeCommission
+      WHERE companyIncomeCommissionUniqueId = ? LIMIT 1`,
+    [companyIncomeCommissionUniqueId],
+  );
+  return {
+    message: "Commission rate updated",
+    data: updatedRows?.[0] || null,
+  };
+};
+
 module.exports = {
   assertCompanyAccessForUser,
   resolveCompanyUniqueIdForUser,
@@ -1004,4 +1265,8 @@ module.exports = {
   reverseCompanyIncome,
   recordJourneyCompanyIncome,
   computeCompanyIncome,
+  resolveCommissionRatePercent,
+  listCommissionRates,
+  createCommissionRate,
+  updateCommissionRate,
 };

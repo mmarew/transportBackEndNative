@@ -6,7 +6,7 @@ Controller: `Controllers/CompanyFinanceLedger.controller.js`
 Validation: `Validations/CompanyFinanceLedger.schema.js`
 Service: `Services/CompanyFinance/companyFinance.service.js`
 
-This is the **internal company income & expense ledger**. It is separate from the shipper-facing `JobRecite` and the MoR EIMS payload — the 100% / 3% / 1.5% company–supporter split is **never** included in a receipt or sent to EIMS. For fiscal receipt endpoints, see [EIMS_API_DOCS.md](./EIMS_API_DOCS.md). For the business rules and seeding, see [COMPANY_FINANCE_LEDGER.md](./COMPANY_FINANCE_LEDGER.md).
+This is the **internal company income & expense ledger**. It is separate from the shipper-facing `JobRecite` and the MoR EIMS payload — the company–supporter split is **never** included in a receipt or sent to EIMS. For fiscal receipt endpoints, see [EIMS_API_DOCS.md](./EIMS_API_DOCS.md). For the business rules and seeding, see [COMPANY_FINANCE_LEDGER.md](./COMPANY_FINANCE_LEDGER.md).
 
 ---
 
@@ -69,6 +69,9 @@ Token requirements:
 | 2.9 | `GET` | `/api/company-finance/balance` | Current net job balance from the dedicated `CompanyBalancePosting` ledger (one-row lookup) | Active member, platform admin |
 | 2.10 | `GET` | `/api/company-finance/balance/postings` | Paginated balance postings / history (alias: `/balance/daily`) | Active member, platform admin |
 | 2.11 | `POST` | `/api/company-finance/balance/rebuild` | Backfills postings from historical settled incomes and expenses | Platform admin |
+| 2.12 | `GET` | `/api/company-finance/commissions` | Lists the company's supporter commission rate rules (current and past) | Company owner/manager, platform admin |
+| 2.13 | `POST` | `/api/company-finance/commissions` | Adds a new rate rule for `COMPANY_ASSIGNED` or `SUPPORTER_DIRECT`; closes the prior open rule | Company owner/manager, platform admin |
+| 2.14 | `PATCH` | `/api/company-finance/commissions/:companyIncomeCommissionUniqueId` | Edits a rate immediately, or deactivates it (sets `effectiveTo`) | Company owner/manager, platform admin |
 
 System-derived journey settlement income is **not** an HTTP endpoint: `recordJourneyCompanyIncome(journeyUniqueId)` is called automatically after `completeJourney` commits (`Services/DriverRequest/journeyManagement/complete.service.js`). Use `GET /incomes?sourceType=JOURNEY_SETTLEMENT` to view it.
 
@@ -138,9 +141,9 @@ System-derived journey settlement income is **not** an HTTP endpoint: `recordJou
 **Income type keys:**
 | Key | Meaning / rate |
 | --- | --- |
-| `TRANSPORT_OWN_VEHICLE` | Company-owned vehicle → 100% company |
-| `SUPPORTER_COMMISSION_COMPANY_ASSIGNED` | Supporter vehicle, company gave job → 3% company / 97% supporter |
-| `SUPPORTER_COMMISSION_DIRECT` | Supporter vehicle, supporter direct job → 1.5% company / 98.5% supporter |
+| `TRANSPORT_OWN_VEHICLE` | Company-owned vehicle → 100% company (fixed) |
+| `SUPPORTER_COMMISSION_COMPANY_ASSIGNED` | Supporter vehicle, company gave job → company share from the company's `COMPANY_ASSIGNED` rate rule |
+| `SUPPORTER_COMMISSION_DIRECT` | Supporter vehicle, supporter direct job → company share from the company's `SUPPORTER_DIRECT` rate rule |
 | `DJIBOUTY_ENTRANCE_FEE` | Djibouti entrance facilitation fee |
 | `NEW_SUPPORTER_ENTRANCE_FEE` | New supporter entrance fee |
 | `SUPPORTER_AGREEMENT_FEE` | Supporter agreement/management fee |
@@ -288,7 +291,7 @@ curl "http://localhost:3000/api/company-finance/expenses?companyExpenseTypeUniqu
 | `grossAmount` | number | **Yes** | `> 0`, max 2 decimals | Gross amount received |
 | `companyIncomeAmount` | number | No | `≥ 0`, max 2 decimals | Company's share; defaults to `grossAmount` |
 | `supporterPayoutAmount` | number \| null | No | `≥ 0`, max 2 decimals | Supporter's share (if split) |
-| `commissionRatePercent` | number \| null | No | `0..100`, max 2 decimals | Snapshotted rate (0 / 1.5 / 3 / 100) |
+| `commissionRatePercent` | number \| null | No | `0..100`, max 2 decimals | Snapshotted rate (100 for OWN; the company's configured supporter rate otherwise) |
 | `vehicleRelation` | string | No | `OWN`, `SUPPORTER`, `UNKNOWN` | Ownership relation snapshot; default `UNKNOWN` |
 | `jobSource` | string | No | `COMPANY_ASSIGNED`, `SUPPORTER_DIRECT`, `MANUAL`, `UNKNOWN` | Job-source snapshot; default `MANUAL` |
 | `currency` | string | No | 3 chars, uppercased; default `ETB` | Currency code |
@@ -501,22 +504,95 @@ Errors: `400` when row is `REVERSED` / invalid UUID, `404` not found, `403` acce
 ```
 After a `200` expense posting of `-200`, the next `GET /balance` returns `balance: 800` (`openingBalance: 1000`, `amount: -200`, `closingBalance: 800`). `GET /balance/postings` returns posting rows with `pagination`.
 
+### 3.10 Company supporter commission rates
+
+`GET /api/company-finance/commissions`
+`POST /api/company-finance/commissions`
+`PATCH /api/company-finance/commissions/:companyIncomeCommissionUniqueId`
+
+**Function:** Manages the company's rate rules in `companyIncomeCommission` (`Database/schema/27_company_commission_rates.js`). A rule says what percent of the gross amount the company keeps when a **supporter** vehicle completes a job. `OWN` vehicles are always 100% and are not configurable. Rate edits apply immediately to new journey completions; history is preserved because older rules are closed with `effectiveTo`. No seed rows exist; each company inserts its own values.
+
+**Access:** company owner/manager (active membership), or platform admin. Other company roles get `403`.
+
+**Headers:** `Authorization: Bearer <token>`
+
+#### `GET /commissions`
+
+**Query params:** `companyUniqueId` (UUID, optional for single-company users), `jobSource` (`COMPANY_ASSIGNED` | `SUPPORTER_DIRECT`, optional).
+
+**Response `200`**
+```json
+{
+  "message": "success",
+  "data": [
+    {
+      "companyIncomeCommissionUniqueId": "...",
+      "companyUniqueId": "434c7830-c87d-491d-b796-c055698d912b",
+      "jobSource": "COMPANY_ASSIGNED",
+      "commissionRatePercent": "5.00",
+      "effectiveFrom": "2026-12-26 10:00:00",
+      "effectiveTo": null,
+      "isActive": 1,
+      "note": "Agreement 2027",
+      "createdBy": "...",
+      "createdAt": "2026-12-26 10:00:00",
+      "updatedAt": null
+    }
+  ]
+}
+```
+
+#### `POST /commissions`
+
+**Body (JSON):**
+
+| Field | Type | Required | Validation | Description |
+| --- | --- | --- | --- | --- |
+| `jobSource` | string | **Yes** | `COMPANY_ASSIGNED` or `SUPPORTER_DIRECT` | Which supporter job type the rate applies to |
+| `commissionRatePercent` | number | **Yes** | `0..100`, max 2 decimals | Company's share of the gross amount |
+| `effectiveFrom` | string | No | ISO-8601 date | When the rate starts; defaults to now |
+| `companyUniqueId` | UUID | No* | Valid UUID | Required for platform admins / multi-company users |
+| `note` | string | No | max 500 | Free-text note |
+
+**Behavior:** rejects `400` when a rule with the same or a later `effectiveFrom` already exists for the same `jobSource`; closes the previous open rule (`effectiveTo = new effectiveFrom`); inserts the new rule.
+
+**Response `200`**: `{ "message": "Commission rate created", "data": { ...rule } }`.
+
+#### `PATCH /commissions/:companyIncomeCommissionUniqueId`
+
+**Body (JSON, at least one field):**
+
+| Field | Type | Required | Validation | Description |
+| --- | --- | --- | --- | --- |
+| `commissionRatePercent` | number | No | `0..100`, max 2 decimals | New rate (applied immediately) |
+| `isActive` | boolean | No | `true` / `false` | `false` sets `isActive = 0` and closes the rule (`effectiveTo = now`); `true` reopens it and closes other open rules for the same `jobSource` |
+| `note` | string | No | max 500 | Free-text note |
+
+**Response `200`**: `{ "message": "Commission rate updated", "data": { ...rule } }`.
+Errors: `400` invalid body, `403` not owner/manager, `404` rule not found.
+
+---
+
 ## 4. Automatic journey settlement (no HTTP route)
 
-After `completeJourney` commits, `recordJourneyCompanyIncome(journeyUniqueId)` runs best-effort (errors are logged and never fail completion):
+Company income is recorded **when the company issues the receipt**, not at journey completion:
 
-1. Resolves the vehicle from `CompanyBidVehicleAssignment.vehicleUniqueId` or the driver's active `VehicleDriver` link.
-2. Determines company context: assigned bid company or active `CompanyVehicle.fleetAvailabilityStatus='active'`.
-3. Snapshots the split:
+1. `completeJourney` creates **no** `JobRecite` row and **no** `CompanyIncome` row. The journey is saved with `Journey.journeyReceiptIssued = 0`. The company sees it in the Receipts tab under "Completed jobs without receipt".
+2. When the company issues the receipt (`POST /api/transportCompany/receipts/generate` for a platform journey, inside the same DB transaction), `recordJourneyCompanyIncome(journeyUniqueId, { at: issuedAt })` runs. It resolves the vehicle from `CompanyBidVehicleAssignment.vehicleUniqueId` or the driver's active `VehicleDriver` link, and the company context: assigned bid company or active `CompanyVehicle.fleetAvailabilityStatus='active'`.
+3. It snapshots the split. Idempotency key `journey:<journeyId>:company:<companyId>:income` prevents a duplicate row; a journey that already has an income row keeps it.
+4. When a platform receipt is voided, the accrued company income row for that journey is reversed (`reverseCompanyIncome`, best-effort).
 
 | Ownership / fleet condition | `vehicleRelation` | `jobSource` | Company rate | Supporter rate | `incomeTypeKey` |
+
 | --- | --- | --- | --- | --- | --- |
-| Active `VehicleOwnership.roleId=8` (company) with `ownerUniqueId = companyUniqueId` | `OWN` | assigned or direct | `100%` | `0%` | `TRANSPORT_OWN_VEHICLE` |
-| Active company fleet, not company-owned, company assignment exists | `SUPPORTER` | `COMPANY_ASSIGNED` | `3%` | `97%` | `SUPPORTER_COMMISSION_COMPANY_ASSIGNED` |
-| Active company fleet, not company-owned, no company assignment | `SUPPORTER` | `SUPPORTER_DIRECT` | `1.5%` | `98.5%` | `SUPPORTER_COMMISSION_DIRECT` |
+| Active `VehicleOwnership.roleId=8` (company) with `ownerUniqueId = companyUniqueId` | `OWN` | assigned or direct | `100%` (fixed) | `0%` | `TRANSPORT_OWN_VEHICLE` |
+| Active company fleet, not company-owned, company assignment exists | `SUPPORTER` | `COMPANY_ASSIGNED` | company rule `R%` | `100% - R%` | `SUPPORTER_COMMISSION_COMPANY_ASSIGNED` |
+| Active company fleet, not company-owned, no company assignment | `SUPPORTER` | `SUPPORTER_DIRECT` | company rule `R%` | `100% - R%` | `SUPPORTER_COMMISSION_DIRECT` |
 | No company fleet/ownership relation | — | — | no row | — | — |
 
-Gross amount = `JourneyDecisions.shippingCostByDriver ?? ShipperRequest.shippingCost ?? Journey.fare`. Idempotency key = `journey:<journeyUniqueId>:company:<companyUniqueId>:income`. Later fleet/ownership changes do not alter existing rows. The row starts `ACCRUED` and is **not** posted to `CompanyBalancePosting` until actual payment/settlement moves it to `SETTLED`.
+**Company rate resolution (SUPPORTER):** the service looks up `companyIncomeCommission` for the company and `jobSource` at the **receipt issue time** (`issuedAt`): active, not deleted, `effectiveFrom <= issuedAt`, and `effectiveTo IS NULL OR effectiveTo > issuedAt`; the latest matching rule wins. `companyIncomeAmount = round(gross × R / 100)` and `supporterPayoutAmount = round(gross − companyIncomeAmount)`. The resolved rate and amounts are snapshotted into the `CompanyIncome` row, so later rate edits never change history. Each company's Owner/Manager sets its own rates (see 3.10); **no rate rows are seeded and there is no default rate**. If a company has no matching rule, the company share is 0% and the supporter gets the full gross amount. `OWN` stays fixed at 100% and does not read the rate table.
+
+Gross amount = `JourneyDecisions.shippingCostByDriver ?? ShipperRequest.shippingCost ?? Journey.fare`. Idempotency key = `journey:<journeyUniqueId>:company:<companyUniqueId>:income`. Later fleet/ownership changes do not alter existing rows. The row starts `ACCRUED` and is **not** posted to `CompanyBalancePosting` until actual payment/settlement moves it to `SETTLED`. `incomeDate` stays the journey completion date.
 
 ---
 
@@ -548,7 +624,8 @@ Full body/query/response docs: **[EIMS_API_DOCS.md](./EIMS_API_DOCS.md)**; setup
 
 | Method | Path | Function | Access |
 | --- | --- | --- | --- |
-| `POST` | `/api/transportCompany/receipts/generate` | Commit `JobRecite` then submit EIMS invoice outside the transaction (best-effort). `jobSource`: `PLATFORM_JOURNEY` (`journeyUniqueId`) or `OFF_PLATFORM` (`companyUniqueId`, `jobCompletedAt`, `serviceDescription`, `amount`, `driverPhone`, …); optional `customerTin`, `idempotencyKey` (off-platform) | Company admin (role `7`, active membership) or system admin (`3`/`6`) |
+| `POST` | `/api/transportCompany/receipts/generate` | Commit `JobRecite` (sets `Journey.journeyReceiptIssued = 1`), then submit EIMS invoice outside the transaction (best-effort). `jobSource`: `PLATFORM_JOURNEY` (`journeyUniqueId`) or `OFF_PLATFORM` (`companyUniqueId`, `jobCompletedAt`, `serviceDescription`, `amount`, `driverPhone`, …); optional `customerTin`, `idempotencyKey` (off-platform) | Company admin (role `7`, active membership) or system admin (`3`/`6`) |
+| `GET` | `/api/transportCompany/receipts/pending-journeys` | Completed journeys with no receipt (`journeyReceiptIssued = 0`). Query: `companyUniqueId`, `page`, `limit` | Company-confined / system admin |
 | `GET` | `/api/transportCompany/receipts` | List receipts (`page`, `limit`, `receiptStatus`, `fiscalStatus`, `jobSource`, `fromDate`, `toDate`) | Company-confined / system admin |
 | `GET` | `/api/transportCompany/receipts/:jobReciteUniqueId` | Get one receipt with fiscal fields | Company-confined / system admin |
 | `GET` | `/api/transportCompany/receipts/:jobReciteUniqueId/download` | Download shipper-facing receipt (no 1.5/3/100 split) | Company-confined / system admin |

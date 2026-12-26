@@ -397,38 +397,10 @@ const completeJourney = async (body) => {
       queueOrganizationUniqueId: null, // served by queue-close lane above
     });
 
-    // Receipt trigger (best-effort): creates an `awaiting_company` receipt row.
-    // Must never block or fail journey completion.
-    try {
-      const { recordCompletionReceiptTrigger } = require("../../Receipts");
-      await recordCompletionReceiptTrigger(
-        journeyData?.journeyUniqueId || body.journeyUniqueId,
-      );
-    } catch (receiptError) {
-      logger.error("Failed to trigger receipt after journey completion", {
-        journeyUniqueId: body.journeyUniqueId,
-        error: receiptError.message,
-      });
-    }
-
-    // Company income settlement (best-effort): snapshots the ownership/fleet
-    // relation and 100% / 3% / 1.5% rate for OWN or SUPPORTER company fleet
-    // journeys. Never blocks journey completion. Internal ledger only — never
-    // exposed on the shipper-facing JobRecite or EIMS payload.
-    try {
-      const {
-        recordJourneyCompanyIncome,
-      } = require("../../CompanyFinance/companyFinance.service");
-      await recordJourneyCompanyIncome(
-        journeyData?.journeyUniqueId || body.journeyUniqueId,
-        { actorUserUniqueId: body.userUniqueId },
-      );
-    } catch (incomeError) {
-      logger.error("Failed to record company income after journey completion", {
-        journeyUniqueId: body.journeyUniqueId,
-        error: incomeError.message,
-      });
-    }
+    // No receipt data is created at journey completion. The journey keeps
+    // journeyReceiptIssued = 0 so the company sees it in the pending list and
+    // issues the receipt itself (POST /receipts/generate). Company income also
+    // accrues only when that receipt is issued, at the issue-time rate.
 
     return {
       message: "Journey completed successfully",

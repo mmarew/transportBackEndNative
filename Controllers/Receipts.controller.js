@@ -57,6 +57,18 @@ exports.listReceipts = async (req, res, next) => {
   }
 };
 
+exports.listPendingJourneyReceipts = async (req, res, next) => {
+  try {
+    const result = await receiptService.listPendingJourneyReceipts(
+      req.query,
+      req.user,
+    );
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.getReceipt = async (req, res, next) => {
   try {
     const result = await receiptService.getReceipt(

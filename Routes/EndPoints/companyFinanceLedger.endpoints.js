@@ -18,6 +18,9 @@ const COMPANY_FINANCE_LEDGER_ENDPOINTS = {
     REBUILD_BALANCE: "/balance/rebuild",
     SETTLE_INCOME: "/incomes/:companyIncomeUniqueId/settle",
     REVERSE_INCOME: "/incomes/:companyIncomeUniqueId/reverse",
+    LIST_COMMISSIONS: "/commissions",
+    CREATE_COMMISSION: "/commissions",
+    UPDATE_COMMISSION: "/commissions/:companyIncomeCommissionUniqueId",
   },
 };
 

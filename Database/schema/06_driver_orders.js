@@ -113,12 +113,19 @@ CREATE TABLE IF NOT EXISTS Journey (
     -- Proof of loading (JSON array of photo URLs, collected at stage 7)
     journeyProofOfLoading TEXT NULL,
 
+    -- Receipt queue flag: 0 = completed journey has no receipt (shown to the
+    -- company to issue), 1 = receipt issued. Updated in the same transaction
+    -- as receipt issue/void. Never set at journey completion.
+    journeyReceiptIssued TINYINT(1) NOT NULL DEFAULT 0,
+
     journeyCreatedBy  VARCHAR(36) NOT NULL,
     journeyUpdatedBy  VARCHAR(36) NULL,
     journeyDeletedBy  VARCHAR(36) NULL,
     journeyCreatedAt  DATETIME NOT NULL,
     journeyUpdatedAt  DATETIME NULL,
     journeyDeletedAt  DATETIME NULL,
+
+    INDEX idx_journey_receipt_pending (journeyReceiptIssued, journeyCompletedAt),
 
     FOREIGN KEY (journeyDecisionUniqueId) REFERENCES JourneyDecisions(journeyDecisionUniqueId),
     FOREIGN KEY (journeyStatusId)         REFERENCES JourneyStatus(journeyStatusId),

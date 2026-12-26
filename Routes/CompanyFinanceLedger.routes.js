@@ -90,4 +90,21 @@ router.post(
   controller.reverseIncome,
 );
 
+router.get(
+  EP.ROUTER.LIST_COMMISSIONS,
+  validator(schema.listCommissionsQuery, "query"),
+  controller.listCommissionRates,
+);
+router.post(
+  EP.ROUTER.CREATE_COMMISSION,
+  validator(schema.createCommissionRate),
+  controller.createCommissionRate,
+);
+router.patch(
+  EP.ROUTER.UPDATE_COMMISSION,
+  validator(schema.commissionParams, "params"),
+  validator(schema.updateCommissionRate),
+  controller.updateCommissionRate,
+);
+
 module.exports = router;

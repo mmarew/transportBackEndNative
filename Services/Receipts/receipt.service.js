@@ -139,7 +139,8 @@ async function resolveJourneyForReceipt(journeyUniqueId) {
         sr.shippableItemName, sr.shippableItemQtyInQuintal,
         srb.batchUniqueId, srb.targetCompanyUniqueId AS batchTargetCompanyUniqueId,
         srb.shippableItemName AS batchItemName, srb.shippableItemQtyInQuintal AS batchItemQty,
-        dr.userUniqueId AS driverUserUniqueId, u.fullName AS driverName,
+        dr.userUniqueId AS driverUserUniqueId,
+        COALESCE(NULLIF(u.fullName, ''), u.phoneNumber) AS driverName,
         driver_cm.companyUniqueId AS driverCompanyUniqueId,
         cbr.companyUniqueId AS assignmentCompanyUniqueId
       FROM Journey j
@@ -220,7 +221,13 @@ function formatReceiptNumber(company, companyJobId) {
   const reg = company?.companyRegistrationNumber
     ? String(company.companyRegistrationNumber).replace(/[^A-Za-z0-9-]/g, "")
     : null;
-  return reg ? `JR-${reg}-${companyJobId}` : `JR-${companyJobId}`;
+  if (reg) return `JR-${reg}-${companyJobId}`;
+  // receiptNumber is globally unique. A company without a registration
+  // number needs its own prefix, otherwise JR-1 collides with other companies.
+  const companyTag = company?.companyUniqueId
+    ? String(company.companyUniqueId).replace(/[^A-Za-z0-9]/g, "").slice(0, 8)
+    : null;
+  return `JR-${companyTag || "X"}-${companyJobId}`;
 }
 
 async function nextCompanyJobId(companyUniqueId, conn) {
@@ -349,6 +356,33 @@ async function buildPlatformIssueData({ journey, company, amount, tax, customerT
   };
 }
 
+/**
+ * Accrue company income when a platform journey receipt is issued. The
+ * commission rate is resolved at `issuedAt` (issue time), and the existing
+ * idempotency key keeps this safe if the journey already has an income row.
+ */
+/**
+ * Set the Journey pending-receipt flag in the caller's transaction. Called
+ * with 1 when a platform receipt is issued and 0 when it is voided.
+ */
+async function markJourneyReceiptIssued(conn, journeyUniqueId, issued) {
+  if (!journeyUniqueId) return;
+  await conn.query(
+    `UPDATE Journey SET journeyReceiptIssued = ? WHERE journeyUniqueId = ?`,
+    [issued ? 1 : 0, journeyUniqueId],
+  );
+}
+
+async function recordJourneyIncomeOnIssue(journeyUniqueId, user, issuedAt) {
+  const {
+    recordJourneyCompanyIncome,
+  } = require("../CompanyFinance/companyFinance.service");
+  return recordJourneyCompanyIncome(journeyUniqueId, {
+    actorUserUniqueId: user?.userUniqueId || null,
+    at: issuedAt || currentDate(),
+  });
+}
+
 async function generatePlatformReceipt(data, user, conn) {
   const journey = await resolveJourneyForReceipt(data.journeyUniqueId);
   if (!journey) throw new AppError("Journey not found", AppError.NOT_FOUND);
@@ -362,10 +396,15 @@ async function generatePlatformReceipt(data, user, conn) {
   const existing = await getReceiptByJob("TRANSPORT_JOURNEY", journey.journeyUniqueId);
   if (existing) {
     await assertCompanyAccessForUser(user, existing.companyUniqueId);
-    // Rows that are already issued or voided stay as they are. Any other
-    // status (`awaiting_company`, `pending_fiscal`, `fiscal_failed`, `draft`)
-    // can be issued now; this also repairs rows created before EIMS was off.
-    if (!["awaiting_company", "pending_fiscal", "fiscal_failed", "draft"].includes(existing.receiptStatus)) {
+    // An issued row stays as it is. Any other status (`awaiting_company`,
+    // `pending_fiscal`, `fiscal_failed`, `draft`) can be issued now. A voided
+    // row can be issued again because the void set the journey flag back to 0
+    // (no receipt).
+    if (
+      !["awaiting_company", "pending_fiscal", "fiscal_failed", "draft", "voided"].includes(
+        existing.receiptStatus,
+      )
+    ) {
       return { message: "Receipt already exists", data: toReceiptResponse(existing) };
     }
   }
@@ -413,8 +452,9 @@ async function generatePlatformReceipt(data, user, conn) {
               fiscalIdempotencyKey = ?, fiscalStatus = ?,
               jobCompletedAt = ?,
               receiptStatus = ?, issuedAt = ?, issuedByUserUniqueId = ?,
+              voidedAt = NULL, voidedByUserUniqueId = NULL, voidReason = NULL,
               updatedAt = ?, updatedBy = ?
-        WHERE jobReciteUniqueId = ? AND receiptStatus NOT IN ('issued', 'voided')`,
+        WHERE jobReciteUniqueId = ? AND receiptStatus <> 'issued'`,
       [
         existing.receiptNumber || formatReceiptNumber(company, existing.companyJobId),
         user?.userUniqueId || null,
@@ -442,6 +482,8 @@ async function generatePlatformReceipt(data, user, conn) {
     if (result?.affectedRows === 0) {
       return { message: "Receipt already exists", data: toReceiptResponse(finalRow) };
     }
+    await markJourneyReceiptIssued(conn, journey.journeyUniqueId, true);
+    await recordJourneyIncomeOnIssue(journey.journeyUniqueId, user, now);
     return { message: "Receipt generated", data: toReceiptResponse(finalRow) };
   }
 
@@ -514,6 +556,8 @@ async function generatePlatformReceipt(data, user, conn) {
   }
 
   const saved = await getReceiptByUniqueId(receiptUniqueId);
+  await markJourneyReceiptIssued(conn, journey.journeyUniqueId, true);
+  await recordJourneyIncomeOnIssue(journey.journeyUniqueId, user, now);
   return { message: "Receipt generated", data: toReceiptResponse(saved) };
 }
 
@@ -1148,13 +1192,183 @@ async function listReceipts(filters, user) {
     params,
   );
   const [rows] = await db().query(
-    `SELECT * FROM JobRecite ${whereSql} ORDER BY ${sortColumn} ${sortOrder}, jobReciteUniqueId DESC LIMIT ? OFFSET ?`,
+    `SELECT JobRecite.*,
+            (SELECT sr.shipperRequestId
+               FROM ShipperRequest sr
+              WHERE sr.shipperRequestUniqueId =
+                    JSON_UNQUOTE(JSON_EXTRACT(JobRecite.serviceSnapshot, '$.shipperRequestUniqueId'))
+              LIMIT 1) AS shipperRequestId,
+            (SELECT srb.batchId
+               FROM ShipperRequestBatch srb
+              WHERE srb.batchUniqueId =
+                    JSON_UNQUOTE(JSON_EXTRACT(JobRecite.serviceSnapshot, '$.batchUniqueId'))
+                 OR srb.batchUniqueId =
+                    JSON_UNQUOTE(JSON_EXTRACT(JobRecite.serviceSnapshot, '$.shipperRequestBatchUniqueId'))
+              LIMIT 1) AS batchId
+       FROM JobRecite ${whereSql}
+      ORDER BY ${sortColumn} ${sortOrder}, jobReciteUniqueId DESC
+      LIMIT ? OFFSET ?`,
     [...params, limit, offset],
   );
   return {
     message: "success",
     data: rows.map(toReceiptResponse),
     pagination: { page, limit, total: Number(countRows?.[0]?.total || 0) },
+  };
+}
+
+/**
+ * Completed platform journeys for one company that have no receipt yet
+ * (journeyReceiptIssued = 0). Uses the Journey pending-receipt index so issued
+ * journeys are never scanned.
+ */
+async function listPendingJourneyReceipts(filters, user) {
+  if (!isAdmin(user) && !isCompanyAdmin(user)) {
+    throw new AppError("Access denied", AppError.FORBIDDEN);
+  }
+  const companyUniqueId = await resolveCompanyUniqueIdForUser(
+    user,
+    filters.companyUniqueId,
+  );
+  const page = Math.max(1, Number(filters.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(filters.limit) || 20));
+  const offset = (page - 1) * limit;
+
+  const baseFrom = `
+      FROM Journey j
+      JOIN JourneyDecisions jd ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
+      JOIN DriverRequest dr ON dr.driverRequestId = jd.driverRequestId
+      JOIN ShipperRequest sr ON sr.shipperRequestId = jd.shipperRequestId
+      LEFT JOIN ShipperRequestBatch srb ON srb.batchUniqueId = sr.shipperRequestBatchUniqueId
+      LEFT JOIN Users u ON u.userUniqueId = dr.userUniqueId
+      LEFT JOIN (
+        SELECT cm.userUniqueId, cm.companyUniqueId
+          FROM CompanyMembership cm
+          JOIN (
+            SELECT userUniqueId, MIN(membershipId) AS firstId
+              FROM CompanyMembership
+             WHERE membershipStatus = 'active' AND membershipDeletedAt IS NULL
+             GROUP BY userUniqueId
+          ) first_m ON first_m.userUniqueId = cm.userUniqueId AND first_m.firstId = cm.membershipId
+      ) driver_cm ON driver_cm.userUniqueId = dr.userUniqueId
+      LEFT JOIN CompanyBidVehicleAssignment cbva
+        ON cbva.assignmentUniqueId = (
+          SELECT a.assignmentUniqueId
+            FROM CompanyBidVehicleAssignment a
+           WHERE a.journeyDecisionUniqueId = jd.journeyDecisionUniqueId
+             AND a.shipperRequestUniqueId = sr.shipperRequestUniqueId
+             AND a.driverUserUniqueId = dr.userUniqueId
+             AND a.assignmentDeletedAt IS NULL
+             AND a.assignmentStatus NOT IN
+               ('rejected_by_driver', 'cancelled_by_company',
+                'cancelled_by_shipper', 'cancelled_by_driver')
+           ORDER BY a.assignmentId DESC
+           LIMIT 1
+        )
+      LEFT JOIN CompanyBidRequest cbr
+        ON cbr.companyBidRequestUniqueId = cbva.companyBidRequestUniqueId
+      LEFT JOIN Vehicle av ON av.vehicleUniqueId = cbva.vehicleUniqueId
+      LEFT JOIN Vehicle dv
+        ON dv.vehicleUniqueId = (
+          SELECT vd.vehicleUniqueId
+            FROM VehicleDriver vd
+           WHERE vd.driverUserUniqueId = dr.userUniqueId
+             AND vd.driverLinkStatus = 'active'
+             AND vd.vehicleDriverDeletedAt IS NULL
+             AND (vd.assignmentEndDate IS NULL OR vd.assignmentEndDate >= NOW())
+           ORDER BY vd.assignmentStartDate DESC, vd.vehicleDriverId DESC
+           LIMIT 1
+        )
+      LEFT JOIN VehicleOwnership vo
+        ON vo.ownershipId = (
+          SELECT MAX(vo2.ownershipId)
+            FROM VehicleOwnership vo2
+           WHERE vo2.vehicleUniqueId = COALESCE(cbva.vehicleUniqueId, dv.vehicleUniqueId)
+             AND vo2.ownershipEndDate IS NULL
+             AND vo2.vehicleOwnershipDeletedAt IS NULL
+        )
+      LEFT JOIN Users ownerUser
+        ON ownerUser.userUniqueId = vo.ownerUniqueId AND vo.roleId IN (2, 4)
+      LEFT JOIN TransportCompany ownerCo
+        ON ownerCo.companyUniqueId = vo.ownerUniqueId AND vo.roleId = 8
+     WHERE j.journeyStatusId = ?
+       AND j.journeyReceiptIssued = 0
+       AND j.journeyDeletedAt IS NULL
+       AND (
+         sr.targetCompanyUniqueId = ?
+         OR srb.targetCompanyUniqueId = ?
+         OR cbr.companyUniqueId = ?
+         OR driver_cm.companyUniqueId = ?
+       )`;
+  const params = [
+    Number(journeyStatusMap.journeyCompleted),
+    companyUniqueId,
+    companyUniqueId,
+    companyUniqueId,
+    companyUniqueId,
+  ];
+
+  const [countRows] = await db().query(
+    `SELECT COUNT(*) AS total ${baseFrom}`,
+    params,
+  );
+  const [rows] = await db().query(
+    `SELECT
+        j.journeyUniqueId, j.journeyDecisionUniqueId, j.journeyCompletedAt,
+        jd.shippingCostByDriver, sr.shippingCost,
+        sr.shipperRequestId, sr.shipperRequestUniqueId,
+        sr.originPlace, sr.destinationPlace,
+        sr.shippableItemName, sr.shippableItemQtyInQuintal,
+        srb.batchId, srb.batchUniqueId, srb.shippableItemName AS batchItemName,
+        srb.shippableItemQtyInQuintal AS batchItemQty,
+        COALESCE(NULLIF(u.fullName, ''), u.phoneNumber) AS driverName,
+        u.phoneNumber AS driverPhone,
+        COALESCE(cbva.vehicleUniqueId, dv.vehicleUniqueId) AS vehicleUniqueId,
+        COALESCE(av.licensePlate, dv.licensePlate) AS vehiclePlate,
+        vo.roleId AS vehicleOwnerRoleId,
+        COALESCE(
+          NULLIF(ownerCo.companyName, ''),
+          NULLIF(ownerUser.fullName, ''),
+          ownerUser.phoneNumber
+        ) AS vehicleOwnerName
+       ${baseFrom}
+      ORDER BY j.journeyCompletedAt DESC, j.journeyId DESC
+      LIMIT ? OFFSET ?`,
+    [...params, limit, offset],
+  );
+  return {
+    message: "success",
+    data: (rows || []).map((row) => ({
+      journeyUniqueId: row.journeyUniqueId,
+      journeyDecisionUniqueId: row.journeyDecisionUniqueId,
+      journeyCompletedAt: row.journeyCompletedAt,
+      shipperRequestId: row.shipperRequestId ?? null,
+      batchId: row.batchId ?? null,
+      shipperRequestUniqueId: row.shipperRequestUniqueId,
+      batchUniqueId: row.batchUniqueId || null,
+      originPlace: row.originPlace || null,
+      destinationPlace: row.destinationPlace || null,
+      itemName: row.shippableItemName || row.batchItemName || null,
+      quantity: row.shippableItemQtyInQuintal ?? row.batchItemQty ?? null,
+      amount:
+        row.shippingCostByDriver ?? row.shippingCost ?? null,
+      driverName: row.driverName || null,
+      driverPhone: row.driverPhone || null,
+      vehicleUniqueId: row.vehicleUniqueId || null,
+      vehiclePlate: row.vehiclePlate || null,
+      vehicleOwnerType:
+        row.vehicleOwnerRoleId === null || row.vehicleOwnerRoleId === undefined
+          ? null
+          : Number(row.vehicleOwnerRoleId) === 8
+            ? "COMPANY"
+            : "SUPPORTER",
+      vehicleOwnerName: row.vehicleOwnerName || null,
+    })),
+    pagination: {
+      page,
+      limit,
+      total: Number(countRows?.[0]?.total || 0),
+    },
   };
 }
 
@@ -1180,6 +1394,45 @@ async function voidReceipt(jobReciteUniqueId, reason, user) {
       WHERE jobReciteUniqueId = ?`,
     [now, user?.userUniqueId || null, reason, now, user?.userUniqueId || null, jobReciteUniqueId],
   );
+
+  // A voided platform receipt returns the completed journey to the company's
+  // pending list (journeyReceiptIssued = 0). Journey status never changes.
+  if (row.jobType === "TRANSPORT_JOURNEY" && row.jobSource === "PLATFORM_JOURNEY" && row.jobUniqueId) {
+    await markJourneyReceiptIssued(db(), row.jobUniqueId, false);
+  }
+
+  // Voiding a platform receipt reverses the company income accrued at issue
+  // (best-effort: a failure is logged and never blocks the void).
+  if (row.jobType === "TRANSPORT_JOURNEY" && row.jobUniqueId) {
+    try {
+      const [incomeRows] = await db().query(
+        `SELECT companyIncomeUniqueId, settlementStatus
+           FROM CompanyIncome
+          WHERE journeyUniqueId = ? AND companyUniqueId = ? AND deletedAt IS NULL
+          ORDER BY companyIncomeId DESC LIMIT 1`,
+        [row.jobUniqueId, row.companyUniqueId],
+      );
+      const income = incomeRows?.[0];
+      if (income && income.settlementStatus !== "REVERSED") {
+        const {
+          reverseCompanyIncome,
+        } = require("../CompanyFinance/companyFinance.service");
+        await reverseCompanyIncome(
+          income.companyIncomeUniqueId,
+          {
+            reason: `Receipt ${row.receiptNumber || jobReciteUniqueId} voided: ${reason}`,
+          },
+          user,
+        );
+      }
+    } catch (incomeError) {
+      logger.error("Failed to reverse company income after receipt void", {
+        jobReciteUniqueId,
+        error: incomeError.message,
+      });
+    }
+  }
+
   const updated = await getReceiptByUniqueId(jobReciteUniqueId);
   return { message: "Receipt voided", data: toReceiptResponse(updated) };
 }
@@ -1189,6 +1442,7 @@ module.exports = {
   assertCompanyAccessForUser,
   generateReceipt,
   listReceipts,
+  listPendingJourneyReceipts,
   getReceipt,
   voidReceipt,
   recordCompletionReceiptTrigger,

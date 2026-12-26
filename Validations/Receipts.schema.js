@@ -127,6 +127,16 @@ exports.listReceiptsQuery = Joi.object({
   sortOrder: Joi.string().valid("ASC", "DESC", "asc", "desc").optional(),
 }).unknown(false);
 
+exports.listPendingJourneyReceiptsQuery = Joi.object({
+  page: Joi.number().integer().min(1).default(1),
+  limit: Joi.number()
+    .integer()
+    .min(1)
+    .max(PAGINATION.MAX_PAGE_SIZE)
+    .default(PAGINATION.DEFAULT_PAGE_SIZE),
+  companyUniqueId: uuidSchema.optional(),
+}).unknown(false);
+
 exports.voidReceipt = Joi.object({
   reason: Joi.string().trim().max(255).required(),
 }).unknown(false);

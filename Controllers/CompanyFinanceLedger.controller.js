@@ -142,6 +142,43 @@ exports.settleIncome = async (req, res, next) => {
   }
 };
 
+exports.listCommissionRates = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await companyFinance.listCommissionRates(req.query, req.user),
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.createCommissionRate = async (req, res, next) => {
+  try {
+    const result = await executeInTransaction(() =>
+      companyFinance.createCommissionRate(req.body, req.user),
+    );
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.updateCommissionRate = async (req, res, next) => {
+  try {
+    const result = await executeInTransaction(() =>
+      companyFinance.updateCommissionRate(
+        req.params.companyIncomeCommissionUniqueId,
+        req.body,
+        req.user,
+      ),
+    );
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.reverseIncome = async (req, res, next) => {
   try {
     const result = await executeInTransaction(() =>

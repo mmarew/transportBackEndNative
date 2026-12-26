@@ -12,11 +12,15 @@ const {
   companyRoles,
 } = require("../Utils/ListOfSeedData");
 const ddl = require("../Database/schema/25_company_finance");
+const commissionDdl = require("../Database/schema/27_company_commission_rates");
 const schemaIndex = require("../Database/schema/index");
 const {
   computeCompanyIncome,
   settleCompanyIncome,
   reverseCompanyIncome,
+  listCommissionRates,
+  createCommissionRate,
+  updateCommissionRate,
 } = require("../Services/CompanyFinance/companyFinance.service");
 const { pool } = require("../Middleware/Database.config");
 const validation = require("../Validations/CompanyFinanceLedger.schema");
@@ -95,15 +99,38 @@ describe("company finance schema", () => {
     expect(schemaIndex).toContain(ddl);
     expect(tableManageSource).toContain("ensureCompanyFinanceTables(adminConnection)");
     expect(tableManageSource).toContain("ensureCompanyIncomeSettlementColumns(connection)");
+    expect(tableManageSource).toContain("ensureCompanyIncomeCommissionTable(adminConnection)");
     expect(routesSource).toContain(COMPANY_FINANCE_LEDGER_ENDPOINTS.MOUNT);
+  });
+
+  test("companyIncomeCommission table stores versioned company rates", () => {
+    expect(schemaIndex).toContain(commissionDdl);
+    expect(commissionDdl).toContain("CREATE TABLE IF NOT EXISTS companyIncomeCommission");
+    expect(commissionDdl).toContain("companyIncomeCommissionUniqueId VARCHAR(36) NOT NULL");
+    expect(commissionDdl).toContain(
+      "jobSource ENUM('COMPANY_ASSIGNED','SUPPORTER_DIRECT') NOT NULL",
+    );
+    expect(commissionDdl).toContain("commissionRatePercent DECIMAL(5,2) NOT NULL");
+    expect(commissionDdl).toContain("effectiveFrom DATETIME NOT NULL");
+    expect(commissionDdl).toContain("effectiveTo DATETIME NULL");
+    expect(commissionDdl).toContain(
+      "INDEX idx_company_income_commission_lookup (companyUniqueId, jobSource, effectiveFrom)",
+    );
+    expect(commissionDdl).toContain(
+      "CONSTRAINT fk_company_income_commission_company FOREIGN KEY (companyUniqueId) REFERENCES TransportCompany(companyUniqueId)",
+    );
   });
 });
 
 describe("computeCompanyIncome — internal settlement only", () => {
   const companyId = "company-1";
 
-  test("company-owned vehicle yields 100% to the company", () => {
-    expect(
+  beforeEach(() => {
+    pool.query.mockReset();
+  });
+
+  test("company-owned vehicle stays fixed at 100% and skips the rate table", async () => {
+    await expect(
       computeCompanyIncome({
         grossAmount: 1000,
         companyUniqueId: companyId,
@@ -111,17 +138,19 @@ describe("computeCompanyIncome — internal settlement only", () => {
         fleetCompanyUniqueId: companyId,
         assignmentCompanyUniqueId: null,
       }),
-    ).toMatchObject({
+    ).resolves.toMatchObject({
       vehicleRelation: "OWN",
       commissionRatePercent: 100,
       companyIncomeAmount: 1000,
       supporterPayoutAmount: 0,
       incomeTypeKey: "TRANSPORT_OWN_VEHICLE",
     });
+    expect(pool.query).not.toHaveBeenCalled();
   });
 
-  test("supporter vehicle on company-assigned job yields 3% / 97%", () => {
-    expect(
+  test("no configured rule yields 0% company share and the full amount to the supporter", async () => {
+    pool.query.mockResolvedValueOnce([[]]); // no configured rate
+    await expect(
       computeCompanyIncome({
         grossAmount: 1000,
         companyUniqueId: companyId,
@@ -129,18 +158,19 @@ describe("computeCompanyIncome — internal settlement only", () => {
         fleetCompanyUniqueId: companyId,
         assignmentCompanyUniqueId: companyId,
       }),
-    ).toMatchObject({
+    ).resolves.toMatchObject({
       vehicleRelation: "SUPPORTER",
       jobSource: "COMPANY_ASSIGNED",
-      commissionRatePercent: 3,
-      companyIncomeAmount: 30,
-      supporterPayoutAmount: 970,
+      commissionRatePercent: 0,
+      companyIncomeAmount: 0,
+      supporterPayoutAmount: 1000,
       incomeTypeKey: "SUPPORTER_COMMISSION_COMPANY_ASSIGNED",
     });
   });
 
-  test("supporter direct job yields 1.5% / 98.5%", () => {
-    expect(
+  test("no configured rule on a supporter direct job also yields 0% company share", async () => {
+    pool.query.mockResolvedValueOnce([[]]);
+    await expect(
       computeCompanyIncome({
         grossAmount: 1000,
         companyUniqueId: companyId,
@@ -148,18 +178,69 @@ describe("computeCompanyIncome — internal settlement only", () => {
         fleetCompanyUniqueId: companyId,
         assignmentCompanyUniqueId: null,
       }),
-    ).toMatchObject({
+    ).resolves.toMatchObject({
       vehicleRelation: "SUPPORTER",
       jobSource: "SUPPORTER_DIRECT",
-      commissionRatePercent: 1.5,
-      companyIncomeAmount: 15,
-      supporterPayoutAmount: 985,
+      commissionRatePercent: 0,
+      companyIncomeAmount: 0,
+      supporterPayoutAmount: 1000,
       incomeTypeKey: "SUPPORTER_COMMISSION_DIRECT",
     });
   });
 
-  test("vehicle outside this company's fleet yields no company income", () => {
-    expect(
+  test("company rate override applies immediately to new journeys", async () => {
+    pool.query.mockResolvedValueOnce([[{ commissionRatePercent: "5.00" }]]);
+    await expect(
+      computeCompanyIncome({
+        grossAmount: 1000,
+        companyUniqueId: companyId,
+        ownership: { roleId: usersRoles.vehicleOwnerRoleId, ownerUniqueId: "driver-1" },
+        fleetCompanyUniqueId: companyId,
+        assignmentCompanyUniqueId: companyId,
+      }),
+    ).resolves.toMatchObject({
+      vehicleRelation: "SUPPORTER",
+      jobSource: "COMPANY_ASSIGNED",
+      commissionRatePercent: 5,
+      companyIncomeAmount: 50,
+      supporterPayoutAmount: 950,
+    });
+    const [sql, params] = pool.query.mock.calls[0];
+    expect(sql).toContain("FROM companyIncomeCommission");
+    expect(sql).toContain("isActive = 1");
+    expect(sql).toContain("effectiveFrom <= ?");
+    expect(sql).toContain("effectiveTo IS NULL OR effectiveTo > ?");
+    expect(params[0]).toBe(companyId);
+    expect(params[1]).toBe("COMPANY_ASSIGNED");
+  });
+
+  test("effective-date selection queries the rule window at journey completion time", async () => {
+    const journeyCompletedAt = new Date("2026-03-01T10:00:00.000Z");
+    pool.query.mockResolvedValueOnce([[{ commissionRatePercent: "2.00" }]]);
+    await expect(
+      computeCompanyIncome({
+        grossAmount: 1000,
+        companyUniqueId: companyId,
+        ownership: { roleId: usersRoles.driverRoleId, ownerUniqueId: "driver-1" },
+        fleetCompanyUniqueId: companyId,
+        assignmentCompanyUniqueId: null,
+        at: journeyCompletedAt,
+      }),
+    ).resolves.toMatchObject({
+      vehicleRelation: "SUPPORTER",
+      jobSource: "SUPPORTER_DIRECT",
+      commissionRatePercent: 2,
+      companyIncomeAmount: 20,
+      supporterPayoutAmount: 980,
+    });
+    const [sql, params] = pool.query.mock.calls[0];
+    expect(sql).toContain("ORDER BY effectiveFrom DESC");
+    expect(params[2]).toBe(journeyCompletedAt);
+    expect(params[3]).toBe(journeyCompletedAt);
+  });
+
+  test("vehicle outside this company's fleet yields no company income", async () => {
+    await expect(
       computeCompanyIncome({
         grossAmount: 1000,
         companyUniqueId: companyId,
@@ -167,7 +248,177 @@ describe("computeCompanyIncome — internal settlement only", () => {
         fleetCompanyUniqueId: null,
         assignmentCompanyUniqueId: null,
       }),
-    ).toBeNull();
+    ).resolves.toBeNull();
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+});
+
+describe("company commission rate rules", () => {
+  const manager = { roleId: 7, userUniqueId: "u-1" };
+
+  beforeEach(() => {
+    pool.query.mockReset();
+  });
+
+  test("listCommissionRates returns the company's rules for a manager", async () => {
+    pool.query
+      .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.ownerUniqueId }]])
+      .mockResolvedValueOnce([
+        [
+          {
+            companyIncomeCommissionUniqueId: "rule-1",
+            jobSource: "COMPANY_ASSIGNED",
+            commissionRatePercent: "5.00",
+          },
+        ],
+      ]);
+    const result = await listCommissionRates(
+      { companyUniqueId: "co-1" },
+      manager,
+    );
+    expect(result.message).toBe("success");
+    expect(result.data).toHaveLength(1);
+    const [sql, params] = pool.query.mock.calls[1];
+    expect(sql).toContain("FROM companyIncomeCommission");
+    expect(sql).toContain("deletedAt IS NULL");
+    expect(params).toEqual(["co-1"]);
+  });
+
+  test("non-manager company member is denied", async () => {
+    pool.query.mockResolvedValueOnce([
+      [{ companyRoleUniqueId: companyRoles.dispatcherUniqueId }],
+    ]);
+    await expect(
+      listCommissionRates({ companyUniqueId: "co-1" }, manager),
+    ).rejects.toThrow("Access denied for this company");
+    expect(pool.query).toHaveBeenCalledTimes(1);
+  });
+
+  test("non-manager cannot create a rate", async () => {
+    pool.query.mockResolvedValueOnce([
+      [{ companyRoleUniqueId: companyRoles.dispatcherUniqueId }],
+    ]);
+    await expect(
+      createCommissionRate(
+        { companyUniqueId: "co-1", jobSource: "COMPANY_ASSIGNED", commissionRatePercent: 5 },
+        manager,
+      ),
+    ).rejects.toThrow("Access denied for this company");
+  });
+
+  test("createCommissionRate closes the prior open rule and inserts the new version", async () => {
+    pool.query
+      .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.managerUniqueId }]])
+      .mockResolvedValueOnce([[]]) // no later rule
+      .mockResolvedValueOnce([{ affectedRows: 1 }]) // close prior rule
+      .mockResolvedValueOnce([{ affectedRows: 1 }]); // insert
+    const before = Date.now();
+    const result = await createCommissionRate(
+      {
+        companyUniqueId: "co-1",
+        jobSource: "COMPANY_ASSIGNED",
+        commissionRatePercent: 5,
+        note: "New agreement",
+      },
+      manager,
+    );
+    expect(result.message).toBe("Commission rate created");
+    expect(result.data).toMatchObject({
+      companyUniqueId: "co-1",
+      jobSource: "COMPANY_ASSIGNED",
+      commissionRatePercent: 5,
+      effectiveTo: null,
+      isActive: 1,
+      note: "New agreement",
+      createdBy: "u-1",
+    });
+    expect(result.data.effectiveFrom).toBeTruthy();
+    const closeSql = pool.query.mock.calls[2][0];
+    expect(closeSql).toContain("UPDATE companyIncomeCommission");
+    expect(closeSql).toContain("SET effectiveTo = ?");
+    expect(closeSql).toContain("effectiveTo IS NULL");
+    const insertSql = pool.query.mock.calls[3][0];
+    expect(insertSql).toContain("INSERT INTO companyIncomeCommission");
+  });
+
+  test("createCommissionRate rejects a rule that overlaps a later scheduled rule", async () => {
+    pool.query
+      .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.managerUniqueId }]])
+      .mockResolvedValueOnce([[{ companyIncomeCommissionUniqueId: "later-1" }]]);
+    await expect(
+      createCommissionRate(
+        { companyUniqueId: "co-1", jobSource: "SUPPORTER_DIRECT", commissionRatePercent: 2 },
+        manager,
+      ),
+    ).rejects.toThrow("later effective date already exists");
+  });
+
+  test("updateCommissionRate edits the rate immediately", async () => {
+    const row = {
+      companyIncomeCommissionUniqueId: "rule-1",
+      companyUniqueId: "co-1",
+      jobSource: "COMPANY_ASSIGNED",
+      commissionRatePercent: "3.00",
+      effectiveFrom: "2026-01-01 00:00:00",
+      effectiveTo: null,
+      isActive: 1,
+      note: null,
+    };
+    pool.query
+      .mockResolvedValueOnce([[row]])
+      .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.ownerUniqueId }]])
+      .mockResolvedValueOnce([{ affectedRows: 1 }])
+      .mockResolvedValueOnce([[{ ...row, commissionRatePercent: "7.50" }]]);
+    const result = await updateCommissionRate("rule-1", { commissionRatePercent: 7.5 }, manager);
+    expect(result.message).toBe("Commission rate updated");
+    expect(result.data.commissionRatePercent).toBe("7.50");
+    const updateSql = pool.query.mock.calls[2][0];
+    const params = pool.query.mock.calls[2][1];
+    expect(updateSql).toContain("UPDATE companyIncomeCommission");
+    expect(params[0]).toBe(7.5);
+    expect(params[1]).toBe(1);
+    expect(params[2]).toBeNull();
+  });
+
+  test("updateCommissionRate deactivates and closes effectiveTo", async () => {
+    const row = {
+      companyIncomeCommissionUniqueId: "rule-1",
+      companyUniqueId: "co-1",
+      jobSource: "SUPPORTER_DIRECT",
+      commissionRatePercent: "1.50",
+      effectiveFrom: "2026-01-01 00:00:00",
+      effectiveTo: null,
+      isActive: 1,
+      note: null,
+    };
+    pool.query
+      .mockResolvedValueOnce([[row]])
+      .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.ownerUniqueId }]])
+      .mockResolvedValueOnce([{ affectedRows: 1 }])
+      .mockResolvedValueOnce([[{ ...row, isActive: 0 }]]);
+    await updateCommissionRate("rule-1", { isActive: false }, manager);
+    const params = pool.query.mock.calls[2][1];
+    expect(params[1]).toBe(0);
+    expect(params[2]).toBeTruthy();
+  });
+
+  test("updateCommissionRate denies a non-manager", async () => {
+    pool.query
+      .mockResolvedValueOnce([
+        [
+          {
+            companyIncomeCommissionUniqueId: "rule-1",
+            companyUniqueId: "co-1",
+            jobSource: "COMPANY_ASSIGNED",
+            commissionRatePercent: "3.00",
+            isActive: 1,
+          },
+        ],
+      ])
+      .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.driverUniqueId }]]);
+    await expect(
+      updateCommissionRate("rule-1", { commissionRatePercent: 5 }, manager),
+    ).rejects.toThrow("Access denied for this company");
   });
 });
 

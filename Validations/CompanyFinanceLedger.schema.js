@@ -130,3 +130,28 @@ exports.settleIncome = Joi.object({
 exports.reverseIncome = Joi.object({
   reason: Joi.string().trim().min(2).max(500).required(),
 });
+
+const commissionJobSources = ["COMPANY_ASSIGNED", "SUPPORTER_DIRECT"];
+
+exports.listCommissionsQuery = Joi.object({
+  companyUniqueId: uuidSchema.optional(),
+  jobSource: Joi.string().valid(...commissionJobSources).optional(),
+});
+
+exports.createCommissionRate = Joi.object({
+  companyUniqueId: uuidSchema.optional(),
+  jobSource: Joi.string().valid(...commissionJobSources).required(),
+  commissionRatePercent: Joi.number().min(0).max(100).precision(2).required(),
+  effectiveFrom: Joi.date().iso().optional(),
+  note: Joi.string().trim().max(500).allow("", null).optional(),
+});
+
+exports.commissionParams = Joi.object({
+  companyIncomeCommissionUniqueId: uuidSchema.required(),
+});
+
+exports.updateCommissionRate = Joi.object({
+  commissionRatePercent: Joi.number().min(0).max(100).precision(2).optional(),
+  isActive: Joi.boolean().optional(),
+  note: Joi.string().trim().max(500).allow("", null).optional(),
+}).min(1);

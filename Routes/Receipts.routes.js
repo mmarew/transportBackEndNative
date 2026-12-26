@@ -41,6 +41,12 @@ router.get(
 );
 
 router.get(
+  EP.ROUTER.GET_PENDING_JOURNEY_RECEIPTS,
+  validator(schema.listPendingJourneyReceiptsQuery, "query"),
+  controller.listPendingJourneyReceipts,
+);
+
+router.get(
   EP.ROUTER.GET_RECEIPT_BY_ID,
   validator(schema.receiptParams, "params"),
   controller.getReceipt,

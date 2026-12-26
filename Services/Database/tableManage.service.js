@@ -7,6 +7,7 @@ const companyStatusDdl = require("../../Database/schema/20_company_status");
 const otpIssuanceThrottleDdl = require("../../Database/schema/23_otp_issuance_throttle");
 const companyFinanceDdl = require("../../Database/schema/25_company_finance");
 const companyBalancePostingDdl = require("../../Database/schema/26_company_balance_posting");
+const companyCommissionDdl = require("../../Database/schema/27_company_commission_rates");
 const { historyTablesDdl } = require("../../Database/HistoryTables");
 const { pool, config: dbConfig } = require("../../Middleware/Database.config");
 const {
@@ -1572,6 +1573,70 @@ const ensureCompanyStatusTables = async (connection) => {
  * HistoryTables.js.
  */
 /**
+ * Idempotent pending-receipt flag on Journey. Fresh databases get the column
+ * from Database/schema/06_driver_orders.js; existing deployments get it here.
+ * When the column is added, existing journeys that already have a non-voided
+ * platform receipt are marked issued so only pending jobs are listed.
+ */
+const ensureJourneyReceiptIssuedColumn = async (connection) => {
+  const dbName = dbConfig.database;
+
+  const [tableRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.tables
+     WHERE table_schema = ? AND table_name = 'Journey'`,
+    [dbName],
+  );
+  if (Number(tableRows[0].cnt) === 0) return;
+
+  const [colRows] = await connection.query(
+    `SELECT column_name AS columnName
+     FROM information_schema.columns
+     WHERE table_schema = ? AND table_name = 'Journey'
+       AND column_name = 'journeyReceiptIssued'`,
+    [dbName],
+  );
+  if (colRows.length === 0) {
+    await connection.query(
+      `ALTER TABLE Journey
+         ADD COLUMN journeyReceiptIssued TINYINT(1) NOT NULL DEFAULT 0`,
+    );
+    logger.info("Migration: added Journey.journeyReceiptIssued column");
+
+    const [receiptTableRows] = await connection.query(
+      `SELECT COUNT(*) AS cnt FROM information_schema.tables
+       WHERE table_schema = ? AND table_name = 'JobRecite'`,
+      [dbName],
+    );
+    if (Number(receiptTableRows[0].cnt) > 0) {
+      await connection.query(
+        `UPDATE Journey j
+           JOIN JobRecite jr
+             ON jr.jobType = 'TRANSPORT_JOURNEY'
+            AND jr.jobUniqueId = j.journeyUniqueId
+            AND jr.transactionType = 'JOB_COMPLETION'
+            AND jr.receiptStatus IN ('issued', 'pending_fiscal', 'draft', 'fiscal_failed')
+            SET j.journeyReceiptIssued = 1`,
+      );
+      logger.info("Migration: backfilled Journey.journeyReceiptIssued from JobRecite");
+    }
+  }
+
+  const [indexRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.statistics
+     WHERE table_schema = ? AND table_name = 'Journey'
+       AND index_name = 'idx_journey_receipt_pending'`,
+    [dbName],
+  );
+  if (Number(indexRows[0].cnt) === 0) {
+    await connection.query(
+      `ALTER TABLE Journey
+         ADD INDEX idx_journey_receipt_pending (journeyReceiptIssued, journeyCompletedAt)`,
+    );
+    logger.info("Migration: added Journey.idx_journey_receipt_pending index");
+  }
+};
+
+/**
  * Idempotent EIMS fiscal traceability migration for JobRecite plus the
  * JobReciteEvent audit table. Fresh databases get these from
  * Database/schema/24_receipts.js; existing deployments get the missing
@@ -1739,6 +1804,14 @@ const ensureCompanyIncomeSettlementColumns = async (connection) => {
   }
 };
 
+/**
+ * Idempotent company income commission rate table migration. Fresh databases
+ * get the same table from Database/schema/27_company_commission_rates.js.
+ */
+const ensureCompanyIncomeCommissionTable = async (connection) => {
+  await connection.query(companyCommissionDdl);
+};
+
 const runSchemaMigrations = async () => {
   const { database: dbName, ...configWithoutDb } = dbConfig;
   const adminConnection = await mysql.createConnection({
@@ -1777,7 +1850,9 @@ const runSchemaMigrations = async () => {
     await ensureSessionRefreshTokenColumn(adminConnection);
     await ensureCompanyStatusTables(adminConnection);
     await ensureJobReciteEimsColumns(adminConnection);
+    await ensureJourneyReceiptIssuedColumn(adminConnection);
     await ensureCompanyFinanceTables(adminConnection);
+    await ensureCompanyIncomeCommissionTable(adminConnection);
     await adminConnection.query(companyBalancePostingDdl);
     // Drop the redundant daily snapshot table from the earlier iteration if it
     // was already created on an existing deployment.

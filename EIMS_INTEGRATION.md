@@ -40,8 +40,8 @@ All credentials are env-only; **never store private keys, passphrases, client se
 
 ## Flow
 
-1. Journey completion creates an `awaiting_company` `JobRecite` row (`recordCompletionReceiptTrigger`, best-effort; never blocks completion).
-2. Company admin (or system admin) calls `POST /api/transportCompany/receipts/generate` -> DB transaction commits the receipt, then EIMS invoice registration is attempted **outside** the transaction.
+1. Journey completion creates **no** receipt row. The journey keeps `Journey.journeyReceiptIssued = 0` and appears in `GET /api/transportCompany/receipts/pending-journeys`.
+2. Company admin (or system admin) calls `POST /api/transportCompany/receipts/generate` from that pending list -> DB transaction commits the receipt and sets `Journey.journeyReceiptIssued = 1`, then EIMS invoice registration is attempted **outside** the transaction.
 3. Successful response stores IRN/RRN, signed QR, signed invoice, invoice signature, ack date and `receiptStatus='issued'`. Every attempt writes a `JobReciteEvent` audit row (sanitized).
 4. `GET/PUT /api/admin/tax-profile` sets VAT rate (0/15), inclusive/exclusive mode and seller details. `GET /api/admin/tax-profile/eims-status` reports config/certificate/auth readiness without secrets.
 5. Retry sweep (every 5 min, `EIMS_ENABLED=true`) retries `pending_fiscal`/`fiscal_failed` rows with backoff and max 8 attempts, chaining `ReferenceDetails.PreviousIrn` from the last issued EIMS invoice.

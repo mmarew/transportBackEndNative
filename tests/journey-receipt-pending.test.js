@@ -1,0 +1,156 @@
+"use strict";
+
+jest.mock("../Middleware/Database.config", () => ({
+  pool: { query: jest.fn() },
+  config: {},
+}));
+
+const fs = require("fs");
+const path = require("path");
+const { pool } = require("../Middleware/Database.config");
+const schemaIndex = require("../Database/schema/index");
+const journeyDdl = require("../Database/schema/06_driver_orders");
+const validation = require("../Validations/Receipts.schema");
+const { RECEIPTS_ENDPOINTS } = require("../Routes/EndPoints/receipts.endpoints");
+const receiptService = require("../Services/Receipts/receipt.service");
+
+const readSource = (relativePath) =>
+  fs.readFileSync(path.join(__dirname, "..", relativePath), "utf8");
+
+describe("journey pending receipt flag", () => {
+  test("Journey schema has journeyReceiptIssued and the pending index", () => {
+    expect(journeyDdl).toContain(
+      "journeyReceiptIssued TINYINT(1) NOT NULL DEFAULT 0",
+    );
+    expect(journeyDdl).toContain(
+      "INDEX idx_journey_receipt_pending (journeyReceiptIssued, journeyCompletedAt)",
+    );
+    expect(schemaIndex).toContain(journeyDdl);
+  });
+
+  test("migration adds the column, backfills from JobRecite, and runs on db:migrate", () => {
+    const source = readSource("Services/Database/tableManage.service.js");
+    expect(source).toContain("ensureJourneyReceiptIssuedColumn(adminConnection)");
+    expect(source).toContain(
+      "ADD COLUMN journeyReceiptIssued TINYINT(1) NOT NULL DEFAULT 0",
+    );
+    expect(source).toContain(
+      "ADD INDEX idx_journey_receipt_pending (journeyReceiptIssued, journeyCompletedAt)",
+    );
+    expect(source).toContain("SET j.journeyReceiptIssued = 1");
+  });
+
+  test("journey completion creates no receipt row and no receipt sweep runs", () => {
+    const completeSource = readSource(
+      "Services/DriverRequest/journeyManagement/complete.service.js",
+    );
+    expect(completeSource).not.toContain("recordCompletionReceiptTrigger");
+
+    const sweepSource = readSource("Services/Receipts/eimsSweep.service.js");
+    expect(sweepSource).not.toContain("recordCompletionReceiptTrigger");
+    expect(sweepSource).not.toContain("sweepMissingCompletionReceipts");
+  });
+
+  test("receipt issue sets the flag and void clears it in the receipt service", () => {
+    const source = readSource("Services/Receipts/receipt.service.js");
+    expect(source).toContain("UPDATE Journey SET journeyReceiptIssued = ?");
+    expect(source).toContain("markJourneyReceiptIssued(conn, journey.journeyUniqueId, true)");
+    expect(source).toContain("markJourneyReceiptIssued(db(), row.jobUniqueId, false)");
+    expect(source).toContain('"voided"');
+  });
+
+  test("receipt number is unique when a company has no registration number", () => {
+    const source = readSource("Services/Receipts/receipt.service.js");
+    expect(source).toContain('return `JR-${reg}-${companyJobId}`');
+    expect(source).toContain('return `JR-${companyTag || "X"}-${companyJobId}`');
+  });
+
+  test("pending journeys endpoint and query validation are wired", () => {
+    expect(RECEIPTS_ENDPOINTS.GET_PENDING_JOURNEY_RECEIPTS).toBe(
+      "/api/transportCompany/receipts/pending-journeys",
+    );
+    const routesSource = readSource("Routes/Receipts.routes.js");
+    const pendingRoutePos = routesSource.indexOf(
+      "EP.ROUTER.GET_PENDING_JOURNEY_RECEIPTS",
+    );
+    const receiptByIdPos = routesSource.indexOf("EP.ROUTER.GET_RECEIPT_BY_ID");
+    expect(pendingRoutePos).toBeGreaterThan(-1);
+    expect(pendingRoutePos).toBeLessThan(receiptByIdPos);
+
+    const ok = validation.listPendingJourneyReceiptsQuery.validate({
+      companyUniqueId: "11111111-1111-4111-8111-111111111111",
+      page: 1,
+      limit: 20,
+    });
+    expect(ok.error).toBeUndefined();
+    const bad = validation.listPendingJourneyReceiptsQuery.validate({
+      receiptStatus: "issued",
+    });
+    expect(bad.error).toBeDefined();
+  });
+
+  test("listPendingJourneyReceipts filters pending journeys for the company", async () => {
+    pool.query.mockReset();
+    pool.query.mockImplementation(async (sql) => {
+      if (sql.includes("SELECT companyUniqueId FROM CompanyMembership")) {
+        return [[{ companyUniqueId: "co-1" }]];
+      }
+      if (sql.includes("COUNT(*) AS total")) {
+        return [[{ total: 1 }]];
+      }
+      if (sql.includes("ORDER BY j.journeyCompletedAt DESC")) {
+        return [
+          [
+            {
+              journeyUniqueId: "j-1",
+              journeyDecisionUniqueId: "d-1",
+              journeyCompletedAt: "2026-12-20 10:00:00",
+              shippingCostByDriver: 1200,
+              shippingCost: 1000,
+              shipperRequestUniqueId: "sr-1",
+              shipperRequestId: 34,
+              batchUniqueId: "batch-1",
+              batchId: 12,
+              originPlace: "Addis Ababa",
+              destinationPlace: "Adama",
+              shippableItemName: "Cement",
+              shippableItemQtyInQuintal: 100,
+              driverName: "Driver One",
+            },
+          ],
+        ];
+      }
+      return [[]];
+    });
+
+    const result = await receiptService.listPendingJourneyReceipts(
+      { companyUniqueId: "co-1", page: 1, limit: 10 },
+      { userUniqueId: "u-1", roleId: 7 },
+    );
+
+    expect(result.data).toEqual([
+      expect.objectContaining({
+        journeyUniqueId: "j-1",
+        originPlace: "Addis Ababa",
+        destinationPlace: "Adama",
+        batchUniqueId: "batch-1",
+        batchId: 12,
+        shipperRequestUniqueId: "sr-1",
+        shipperRequestId: 34,
+        amount: 1200,
+        driverName: "Driver One",
+      }),
+    ]);
+    expect(result.pagination.total).toBe(1);
+
+    const selectCall = pool.query.mock.calls.find(([sql]) =>
+      sql.includes("ORDER BY j.journeyCompletedAt DESC"),
+    );
+    expect(selectCall[0]).toContain("j.journeyReceiptIssued = 0");
+    expect(selectCall[0]).toContain("j.journeyStatusId = ?");
+    expect(selectCall[0]).toContain("sr.targetCompanyUniqueId = ?");
+    expect(selectCall[0]).toContain("sr.shipperRequestId");
+    expect(selectCall[0]).toContain("srb.batchId");
+    expect(selectCall[1].slice(1, 5)).toEqual(["co-1", "co-1", "co-1", "co-1"]);
+  });
+});

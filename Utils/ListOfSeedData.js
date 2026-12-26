@@ -530,13 +530,13 @@ const companyIncomeTypeList = [
     companyIncomeTypeUniqueId: companyIncomeTypes.SUPPORTER_COMMISSION_COMPANY_ASSIGNED,
     incomeTypeKey: "SUPPORTER_COMMISSION_COMPANY_ASSIGNED",
     incomeTypeName: "Supporter commission (company assigned job)",
-    description: "Company gets 3% when company gives supporter a job (supporter gets 97%).",
+    description: "Company share when a supporter vehicle does a company-assigned job. The rate comes from each company's commission setting.",
   },
   {
     companyIncomeTypeUniqueId: companyIncomeTypes.SUPPORTER_COMMISSION_DIRECT,
     incomeTypeKey: "SUPPORTER_COMMISSION_DIRECT",
     incomeTypeName: "Supporter commission (supporter direct job)",
-    description: "Company gets 1.5% when supporter does job directly (supporter gets 98.5%).",
+    description: "Company share when a supporter vehicle does a job directly. The rate comes from each company's commission setting.",
   },
   {
     companyIncomeTypeUniqueId: companyIncomeTypes.DJIBOUTY_ENTRANCE_FEE,

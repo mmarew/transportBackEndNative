@@ -17,7 +17,7 @@ See `EIMS_INTEGRATION.md` for `.env` keys, certificate/signing setup, and contra
 
 **Access:** company admin (role `7`, active `CompanyMembership` in the target company) or system admin (`3`/`6`).
 
-**Trigger:** delivery completion only (go-forward, no backfill). Completing a journey creates an `awaiting_company` row via `recordCompletionReceiptTrigger`; this endpoint turns it into a fiscally submitted receipt. Amount comes from `JourneyDecisions.shippingCostByDriver ?? ShipperRequest.shippingCost`; VAT rate/mode come from `PlatformTaxProfile`, never from the body.
+**Trigger:** company issue only. Completing a journey creates no receipt row (`Journey.journeyReceiptIssued = 0`); the company lists completed jobs without a receipt via `GET /api/transportCompany/receipts/pending-journeys` and calls this endpoint to issue the receipt (`Journey.journeyReceiptIssued = 1`). A voided receipt sets the flag back to 0 and can be issued again. Amount comes from `JourneyDecisions.shippingCostByDriver ?? ShipperRequest.shippingCost`; VAT rate/mode come from `PlatformTaxProfile`, never from the body.
 
 **Payload A — platform journey (default):**
 ```json
@@ -83,6 +83,13 @@ Off-platform generation creates completed records via existing services (create 
 `GET /api/transportCompany/receipts?page=1&limit=20&receiptStatus=issued&jobSource=PLATFORM_JOURNEY`
 
 **Query:** `page`, `limit`, `receiptStatus` (`awaiting_company`, `draft`, `pending_fiscal`, `issued`, `fiscal_failed`, `voided`), `jobSource` (`PLATFORM_JOURNEY`, `OFF_PLATFORM`), `companyUniqueId` (system admin only), `journeyUniqueId`, `sortBy` (`createdAt`, `jobCompletedAt`, `issuedAt`), `sortOrder` (`ASC`/`DESC`).
+
+### 1.2 Pending completed journeys (no receipt)
+`GET /api/transportCompany/receipts/pending-journeys`
+
+**Query:** `page`, `limit`, `companyUniqueId` (optional for company admin, required for system admin).
+
+Returns completed platform journeys for the company where `Journey.journeyReceiptIssued = 0`, newest first. Use the returned `journeyUniqueId` with `POST /generate`. The query uses the `(journeyReceiptIssued, journeyCompletedAt)` index, so issued journeys are not scanned.
 
 **Response:** `{ message: "success", data: [JobRecite...], pagination: { page, limit, total } }`. Company admins only see their active companies.
 
@@ -299,15 +306,17 @@ Set `EIMS_AUTH_FIELD_CASE=lower` if live contract expects `clientid`/`clientsecr
 ## 4. Status lifecycle
 
 ```
-awaiting_company  --(company calls generate)-->  pending_fiscal
+journeyReceiptIssued=0  --(company calls generate)-->  journeyReceiptIssued=1 (pending_fiscal)
+awaiting_company (legacy rows)  --(company calls generate)-->  pending_fiscal
 pending_fiscal    --(EIMS 200 + IRN)---------->  issued
 pending_fiscal    --(EIMS error/406/timeout)-->  fiscal_failed --(sweep / submit-eims)--> issued
 issued            --(admin void + EIMS cancel)--> voided
 ```
 
 Sweeps (`Services/Receipts/eimsSweep.service.js`, every 5 min when configured):
-- `sweepMissingCompletionReceipts()` — only when `SHIPPER_RECEIPTS_START_AT` is set (no backfill).
 - `sweepPendingEimsReceipts()` — only when `EIMS_ENABLED=true`; `pending_fiscal`/`fiscal_failed` with `fiscalRetryCount < 8` and `updatedAt` older than 2 min.
+
+No completion sweep exists: receipt rows are created only when the company issues them.
 
 ## 5. Quick curl examples
 
