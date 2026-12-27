@@ -1931,6 +1931,21 @@ const ensureCompanyFinanceExtensions = async (connection) => {
     "VARCHAR(1000) NULL",
   );
   await addColumn(
+    "CompanyExpense",
+    "accountUniqueId",
+    "VARCHAR(36) NULL",
+  );
+  await addColumn(
+    "CompanyIncome",
+    "accountUniqueId",
+    "VARCHAR(36) NULL",
+  );
+  await addColumn(
+    "CompanyFinanceAccount",
+    "accountNumber",
+    "VARCHAR(64) NULL",
+  );
+  await addColumn(
     "CompanyIncome",
     "supporterPayoutStatus",
     "ENUM('PENDING','PAID') NOT NULL DEFAULT 'PENDING'",
@@ -1974,6 +1989,29 @@ const ensureCompanyFinanceExtensions = async (connection) => {
          ADD INDEX idx_company_balance_posting_account (accountUniqueId)`,
     );
   }
+
+  // Backfill accountUniqueId on legacy expenses/incomes so they point at the
+  // company's default account.
+  await connection.query(
+    `UPDATE CompanyExpense e
+       JOIN (
+         SELECT companyUniqueId, MIN(companyFinanceAccountId) AS minId
+           FROM CompanyFinanceAccount WHERE isActive = 1 GROUP BY companyUniqueId
+       ) a ON a.companyUniqueId = e.companyUniqueId
+       JOIN CompanyFinanceAccount acc ON acc.companyFinanceAccountId = a.minId
+       SET e.accountUniqueId = acc.accountUniqueId
+     WHERE e.accountUniqueId IS NULL`,
+  ).catch(() => null);
+  await connection.query(
+    `UPDATE CompanyIncome i
+       JOIN (
+         SELECT companyUniqueId, MIN(companyFinanceAccountId) AS minId
+           FROM CompanyFinanceAccount WHERE isActive = 1 GROUP BY companyUniqueId
+       ) a ON a.companyUniqueId = i.companyUniqueId
+       JOIN CompanyFinanceAccount acc ON acc.companyFinanceAccountId = a.minId
+       SET i.accountUniqueId = acc.accountUniqueId
+     WHERE i.accountUniqueId IS NULL`,
+  ).catch(() => null);
 
   // Backfill one default "Cash" account per company that already has postings.
   const [companies] = await connection.query(

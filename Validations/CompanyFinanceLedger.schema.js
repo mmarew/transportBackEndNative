@@ -26,6 +26,7 @@ exports.createExpense = Joi.object({
   journeyUniqueId: uuidSchema.optional(),
   reference: Joi.string().trim().max(120).allow("", null).optional(),
   attachmentUrl: Joi.string().trim().max(1000).allow("", null).optional(),
+  accountUniqueId: uuidSchema.allow(null).optional(),
   note: Joi.string().trim().max(2000).allow("", null).optional(),
 }).or("companyExpenseTypeUniqueId", "expenseTypeKey", "expenseType");
 
@@ -52,6 +53,7 @@ exports.updateExpense = Joi.object({
   journeyUniqueId: uuidSchema.allow(null).optional(),
   reference: Joi.string().trim().max(120).allow("", null).optional(),
   attachmentUrl: Joi.string().trim().max(1000).allow("", null).optional(),
+  accountUniqueId: uuidSchema.allow(null).optional(),
   note: Joi.string().trim().max(2000).allow("", null).optional(),
 }).min(1);
 
@@ -95,6 +97,7 @@ exports.createIncome = Joi.object({
     .optional()
     .messages({ "string.pattern.base": "customerTin must be a 10-digit TIN" }),
   customerName: Joi.string().trim().max(150).allow("", null).optional(),
+  accountUniqueId: uuidSchema.allow(null).optional(),
 }).or("companyIncomeTypeUniqueId", "incomeTypeKey", "incomeType");
 
 exports.updateManualIncome = Joi.object({
@@ -116,6 +119,7 @@ exports.updateManualIncome = Joi.object({
   journeyUniqueId: uuidSchema.allow(null).optional(),
   reference: Joi.string().trim().max(120).allow("", null).optional(),
   note: Joi.string().trim().max(2000).allow("", null).optional(),
+  accountUniqueId: uuidSchema.allow(null).optional(),
 }).min(1);
 
 exports.listIncomesQuery = listQuery.keys({
@@ -209,6 +213,7 @@ exports.accountsQuery = Joi.object({
 exports.createAccount = Joi.object({
   companyUniqueId: uuidSchema.optional(),
   accountName: Joi.string().trim().min(1).max(100).required(),
+  accountNumber: Joi.string().trim().max(64).allow("", null).optional(),
   accountType: Joi.string()
     .valid("CASH", "BANK", "MOBILE_MONEY", "OTHER")
     .default("CASH"),

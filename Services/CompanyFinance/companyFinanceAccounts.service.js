@@ -19,6 +19,7 @@ const formatAccount = (row) => ({
   accountUniqueId: row.accountUniqueId,
   companyUniqueId: row.companyUniqueId,
   accountName: row.accountName,
+  accountNumber: row.accountNumber || null,
   accountType: row.accountType,
   isActive: Number(row.isActive) === 1,
   balance: roundMoney(row.balance),
@@ -104,6 +105,9 @@ const createAccount = async (body = {}, user) => {
   if (!accountName) {
     throw new AppError("Account name is required", AppError.BAD_REQUEST);
   }
+  const accountNumber = body.accountNumber
+    ? String(body.accountNumber).trim().slice(0, 64)
+    : null;
   const accountType = String(body.accountType || "CASH").toUpperCase();
   if (!ACCOUNT_TYPES.includes(accountType)) {
     throw new AppError("Invalid account type", AppError.BAD_REQUEST);
@@ -124,13 +128,14 @@ const createAccount = async (body = {}, user) => {
   const now = currentDate();
   await db().query(
     `INSERT INTO CompanyFinanceAccount
-       (accountUniqueId, companyUniqueId, accountName, accountType,
+       (accountUniqueId, companyUniqueId, accountName, accountNumber, accountType,
         isActive, createdBy, createdAt)
-     VALUES (?, ?, ?, ?, 1, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
     [
       accountUniqueId,
       companyUniqueId,
       accountName.slice(0, 100),
+      accountNumber,
       accountType,
       user?.userUniqueId || null,
       now,
@@ -157,7 +162,7 @@ const createAccount = async (body = {}, user) => {
     entityType: "ACCOUNT",
     entityUniqueId: accountUniqueId,
     actorUserUniqueId: user?.userUniqueId,
-    newValues: { accountName, accountType, openingBalance },
+    newValues: { accountName, accountNumber, accountType, openingBalance },
   });
 
   const balance = await getAccountBalance(accountUniqueId, companyUniqueId);

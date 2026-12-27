@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS CompanyFinanceAccount (
     accountUniqueId VARCHAR(36) NOT NULL,
     companyUniqueId VARCHAR(36) NOT NULL,
     accountName VARCHAR(100) NOT NULL,
+    accountNumber VARCHAR(64) NULL,
     accountType ENUM('CASH','BANK','MOBILE_MONEY','OTHER') NOT NULL DEFAULT 'CASH',
     isActive TINYINT(1) NOT NULL DEFAULT 1,
     createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,

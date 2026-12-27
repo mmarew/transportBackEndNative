@@ -180,6 +180,25 @@ const resolveIncomeType = async (incomeTypeInput) => {
   return rows[0];
 };
 
+const resolveFinanceAccountUniqueId = async (
+  companyUniqueId,
+  requested,
+) => {
+  if (requested) {
+    const [rows] = await db().query(
+      `SELECT accountUniqueId FROM CompanyFinanceAccount
+        WHERE accountUniqueId = ? AND companyUniqueId = ? AND isActive = 1 LIMIT 1`,
+      [requested, companyUniqueId],
+    );
+    if (!rows?.length) {
+      throw new AppError("Finance account not found", AppError.NOT_FOUND);
+    }
+    return requested;
+  }
+  const accountsService = require("./companyFinanceAccounts.service");
+  return accountsService.ensureDefaultAccount(companyUniqueId);
+};
+
 const createExpense = async (body, user) => {
   const companyUniqueId = await resolveCompanyUniqueIdForUser(user, body.companyUniqueId, {
     requireManager: true,
@@ -188,6 +207,10 @@ const createExpense = async (body, user) => {
   await assertPeriodOpen(companyUniqueId, expenseDate, "Expense");
   const expenseType = await resolveExpenseType(
     body.companyExpenseTypeUniqueId || body.expenseTypeKey || body.expenseType,
+  );
+  const accountUniqueId = await resolveFinanceAccountUniqueId(
+    companyUniqueId,
+    body.accountUniqueId,
   );
   // A journey expense must point to a journey that has income for this
   // company. Driver and vehicle are filled from that income row.
@@ -223,6 +246,7 @@ const createExpense = async (body, user) => {
     currency: (body.currency || "ETB").toUpperCase(),
     expenseDate,
     attachmentUrl: body.attachmentUrl || null,
+    accountUniqueId,
     vehicleUniqueId:
       body.vehicleUniqueId || journeyIncome?.vehicleUniqueId || null,
     driverUserUniqueId:
@@ -242,6 +266,7 @@ const createExpense = async (body, user) => {
     amount: -roundMoney(record.amount),
     eventDate: record.expenseDate,
     description: `Expense: ${expenseType.expenseTypeKey}`,
+    accountUniqueId,
   });
   await logFinanceAudit({
     companyUniqueId,
@@ -303,11 +328,14 @@ const listExpenses = async (filters, user) => {
             COALESCE(NULLIF(u.fullName, ''), u.phoneNumber) AS driverName,
             u.phoneNumber AS driverPhone,
             v.licensePlate AS vehiclePlate,
-            sr.shipperRequestId, srb.batchId
+            sr.shipperRequestId, srb.batchId,
+            a.accountName AS accountName,
+            a.accountNumber AS accountNumber
        FROM CompanyExpense e
        JOIN CompanyExpenseType t ON t.companyExpenseTypeUniqueId = e.companyExpenseTypeUniqueId
        LEFT JOIN Users u ON u.userUniqueId = e.driverUserUniqueId
        LEFT JOIN Vehicle v ON v.vehicleUniqueId = e.vehicleUniqueId
+       LEFT JOIN CompanyFinanceAccount a ON a.accountUniqueId = e.accountUniqueId
        LEFT JOIN Journey j ON j.journeyUniqueId = e.journeyUniqueId
        LEFT JOIN JourneyDecisions jd ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
        LEFT JOIN ShipperRequest sr ON sr.shipperRequestId = jd.shipperRequestId
@@ -330,6 +358,10 @@ const createManualIncome = async (body, user) => {
   });
   const incomeDate = body.incomeDate ? new Date(body.incomeDate) : new Date();
   await assertPeriodOpen(companyUniqueId, incomeDate, "Income");
+  const accountUniqueId = await resolveFinanceAccountUniqueId(
+    companyUniqueId,
+    body.accountUniqueId,
+  );
   const incomeType = await resolveIncomeType(
     body.companyIncomeTypeUniqueId || body.incomeTypeKey || body.incomeType,
   );
@@ -382,6 +414,7 @@ const createManualIncome = async (body, user) => {
     reference: body.reference || null,
     idempotencyKey: body.idempotencyKey || null,
     note: body.note || null,
+    accountUniqueId,
     recordedByUserUniqueId: user?.userUniqueId || null,
     createdAt: currentDate(),
   };
@@ -407,6 +440,7 @@ const createManualIncome = async (body, user) => {
       amount: roundMoney(record.companyIncomeAmount),
       eventDate: record.settledAt || record.incomeDate,
       description: `Income: ${incomeType.incomeTypeKey}`,
+      accountUniqueId,
     });
   }
 
@@ -492,6 +526,17 @@ const updateExpense = async (companyExpenseUniqueId, body, user) => {
     : row.companyExpenseTypeUniqueId;
   const newAmount =
     body.amount !== undefined ? roundMoney(body.amount) : roundMoney(row.amount);
+  let newAccountUniqueId;
+  if (body.accountUniqueId !== undefined) {
+    newAccountUniqueId = await resolveFinanceAccountUniqueId(
+      row.companyUniqueId,
+      body.accountUniqueId,
+    );
+  } else {
+    newAccountUniqueId =
+      row.accountUniqueId ||
+      (await resolveFinanceAccountUniqueId(row.companyUniqueId, null));
+  }
   const newCurrency = body.currency ? body.currency.toUpperCase() : row.currency;
   const newExpenseDate = body.expenseDate
     ? new Date(body.expenseDate)
@@ -512,6 +557,7 @@ const updateExpense = async (companyExpenseUniqueId, body, user) => {
             journeyUniqueId = ?,
             reference = ?,
             attachmentUrl = ?,
+            accountUniqueId = ?,
             note = ?,
             updatedAt = ?
       WHERE companyExpenseUniqueId = ? AND deletedAt IS NULL`,
@@ -533,6 +579,7 @@ const updateExpense = async (companyExpenseUniqueId, body, user) => {
       body.attachmentUrl !== undefined
         ? body.attachmentUrl || null
         : row.attachmentUrl || null,
+      newAccountUniqueId,
       body.note !== undefined ? body.note || null : row.note,
       currentDate(),
       companyExpenseUniqueId,
@@ -557,6 +604,7 @@ const updateExpense = async (companyExpenseUniqueId, body, user) => {
         amount: originalAmount,
         eventDate: original.balanceDate || original.sourceDate,
         description: `Expense adjustment reversal: ${label}`,
+        accountUniqueId: original.accountUniqueId || null,
       });
       await applyCompanyBalancePosting({
         companyUniqueId: row.companyUniqueId,
@@ -565,6 +613,7 @@ const updateExpense = async (companyExpenseUniqueId, body, user) => {
         amount: -newAmount,
         eventDate: newExpenseDate,
         description: `Expense adjustment: ${label}`,
+        accountUniqueId: newAccountUniqueId,
       });
     }
   }
@@ -616,6 +665,7 @@ const deleteExpense = async (companyExpenseUniqueId, user) => {
       amount: -roundMoney(Number(original.amount)),
       eventDate: now,
       description: "Expense deleted",
+      accountUniqueId: original.accountUniqueId || null,
     });
   }
   await logFinanceAudit({
@@ -680,6 +730,8 @@ const listIncomes = async (filters, user) => {
             v.licensePlate AS vehiclePlate,
             vt.vehicleTypeName AS vehicleTypeName,
             sr.shipperRequestId, srb.batchId,
+            a.accountName AS accountName,
+            a.accountNumber AS accountNumber,
             jr.jobReciteUniqueId, jr.receiptNumber, jr.receiptStatus,
             (SELECT COALESCE(SUM(c.amount), 0)
                FROM CompanyIncomeCollection c
@@ -715,6 +767,7 @@ const listIncomes = async (filters, user) => {
        LEFT JOIN JourneyDecisions jd ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
        LEFT JOIN ShipperRequest sr ON sr.shipperRequestId = jd.shipperRequestId
        LEFT JOIN ShipperRequestBatch srb ON srb.batchUniqueId = sr.shipperRequestBatchUniqueId
+       LEFT JOIN CompanyFinanceAccount a ON a.accountUniqueId = i.accountUniqueId
        LEFT JOIN JobRecite jr
          ON jr.companyIncomeUniqueId = i.companyIncomeUniqueId
         AND jr.transactionType = 'JOB_COMPLETION'
@@ -929,6 +982,9 @@ async function recordJourneyCompanyIncome(
   const grossAmount = roundMoney(
     ctx.shippingCostByDriver ?? ctx.shipperShippingCost ?? ctx.fare ?? 0,
   );
+  const journeyAccountUniqueId = companyUniqueId
+    ? await resolveFinanceAccountUniqueId(companyUniqueId, null)
+    : null;
   if (!(grossAmount > 0)) {
     logger.warn("Journey company income skipped: no gross amount", { journeyUniqueId });
     return { message: "No gross amount for journey", data: null };
@@ -965,6 +1021,7 @@ async function recordJourneyCompanyIncome(
                 supporterPayoutAmount = ?, commissionRatePercent = ?,
                 vehicleRelation = ?, jobSource = ?,
                 incomeDate = ?, note = ?, updatedAt = ?,
+                accountUniqueId = COALESCE(accountUniqueId, ?),
                 paymentUniqueId = NULL, settledAt = NULL, settlementReference = NULL
           WHERE companyIncomeUniqueId = ?`,
         [
@@ -978,6 +1035,7 @@ async function recordJourneyCompanyIncome(
           ctx.journeyCompletedAt || new Date(),
           `Re-accrued on receipt re-issue (${computed.vehicleRelation}, ${computed.jobSource})`,
           currentDate(),
+          journeyAccountUniqueId,
           existing[0].companyIncomeUniqueId,
         ],
       );
@@ -1023,6 +1081,7 @@ async function recordJourneyCompanyIncome(
     reference: ctx.shipperRequestUniqueId || null,
     idempotencyKey,
     note: `Auto-settled from journey completion (${computed.vehicleRelation}, ${computed.jobSource})`,
+    accountUniqueId: journeyAccountUniqueId,
     recordedByUserUniqueId: actorUserUniqueId || null,
     createdAt: currentDate(),
   };
@@ -1098,6 +1157,10 @@ const settleCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
   await assertCompanyAccessForUser(user, row.companyUniqueId, {
     requireManager: true,
   });
+  const settleAccountUniqueId = await resolveFinanceAccountUniqueId(
+    row.companyUniqueId,
+    row.accountUniqueId,
+  );
 
   if (row.settlementStatus === "SETTLED") {
     return { message: "Company income already settled", data: row };
@@ -1183,6 +1246,7 @@ const settleCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
       description: fullyPaid
         ? "Company income settled on payment"
         : "Partial company income payment",
+      accountUniqueId: settleAccountUniqueId,
     });
     await logFinanceAudit({
       companyUniqueId: row.companyUniqueId,
@@ -1251,6 +1315,7 @@ const settleCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
     amount: remaining,
     eventDate: settledAt,
     description: "Company income settled on payment",
+    accountUniqueId: settleAccountUniqueId,
   });
   await logFinanceAudit({
     companyUniqueId: row.companyUniqueId,
@@ -1397,6 +1462,7 @@ const updateManualIncome = async (companyIncomeUniqueId, body, user) => {
             journeyUniqueId = ?,
             reference = ?,
             note = ?,
+            accountUniqueId = ?,
             updatedAt = ?
       WHERE companyIncomeUniqueId = ? AND sourceType = 'MANUAL'
         AND settlementStatus = 'ACCRUED'`,
@@ -1425,6 +1491,9 @@ const updateManualIncome = async (companyIncomeUniqueId, body, user) => {
         : row.journeyUniqueId,
       body.reference !== undefined ? body.reference || null : row.reference,
       body.note !== undefined ? body.note || null : row.note,
+      body.accountUniqueId !== undefined
+        ? body.accountUniqueId || null
+        : row.accountUniqueId || null,
       currentDate(),
       companyIncomeUniqueId,
     ],
@@ -1493,6 +1562,7 @@ const reverseCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
       amount: -reversedAmount,
       eventDate: currentDate(),
       description: `Reversal: ${reason}`.slice(0, 255),
+      accountUniqueId: row.accountUniqueId || null,
     });
   }
   await logFinanceAudit({
