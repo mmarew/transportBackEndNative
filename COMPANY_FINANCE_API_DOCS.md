@@ -173,8 +173,9 @@ System-derived journey settlement income is **not** an HTTP endpoint: `recordJou
 | `expenseDate` | string | No | ISO-8601 date | Defaults to server now |
 | `vehicleUniqueId` | UUID | No | FK → `Vehicle` | Link to a vehicle (e.g. own-vehicle fuel/repair) |
 | `driverUserUniqueId` | UUID | No | FK → `Users` | Link to a driver (e.g. salary/allowance) |
-| `journeyUniqueId` | UUID | No | FK → `Journey` | Link to a journey |
 | `reference` | string | No | max `120`, `""`/`null` allowed | Receipt/voucher reference |
+| `accountUniqueId` | UUID | No | Valid UUID | Finance account the expense is deducted from; defaults to the company's first active account when omitted |
+| `accountNumber` | string | No | max `64` | Account number of the finance account; used to resolve the account when `accountUniqueId` is not provided |
 | `note` | string | No | max `2000`, `""`/`null` allowed | Free-text detail |
 
 \* Required for platform admins and for company users with multiple active memberships.
@@ -305,6 +306,8 @@ curl "http://localhost:3000/api/company-finance/expenses?companyExpenseTypeUniqu
 | `reference` | string | No | max `120` | External reference |
 | `idempotencyKey` | string | No | max `191` | Unique key for safe retries |
 | `note` | string | No | max `2000` | Free-text detail |
+| `accountUniqueId` | UUID | No | Valid UUID | Finance account the income is deposited into; defaults to the company's first active account when omitted |
+| `accountNumber` | string | No | max `64` | Account number of the finance account; used to resolve the account when `accountUniqueId` is not provided |
 
 **Example request (fee income)**
 ```bash
