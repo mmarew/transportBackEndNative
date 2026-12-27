@@ -105,6 +105,7 @@ exports.generateReceipt = Joi.object({
     otherwise: Joi.forbidden(),
   }),
   commissionRatePercent: Joi.number().min(0).max(100).precision(2).optional(),
+  vatRate: Joi.number().min(0).max(100).precision(2).optional(),
   receiptNumber: Joi.string().trim().min(1).max(60).required().messages({
     "any.required": "Receipt number is required",
     "string.empty": "Receipt number is required",
@@ -182,7 +183,7 @@ exports.voidReceipt = Joi.object({
 }).unknown(false);
 
 exports.updateTaxProfile = Joi.object({
-  vatRate: Joi.number().valid(0, 15).optional(),
+  vatRate: Joi.number().min(0).max(100).precision(2).optional(),
   vatMode: Joi.string().valid("inclusive", "exclusive").optional(),
   defaultCurrency: Joi.string().trim().uppercase().length(3).optional(),
   issuerName: Joi.string().trim().max(255).allow("", null).optional(),

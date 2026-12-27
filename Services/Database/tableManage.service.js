@@ -8,6 +8,7 @@ const otpIssuanceThrottleDdl = require("../../Database/schema/23_otp_issuance_th
 const companyFinanceDdl = require("../../Database/schema/25_company_finance");
 const companyBalancePostingDdl = require("../../Database/schema/26_company_balance_posting");
 const companyCommissionDdl = require("../../Database/schema/27_company_commission_rates");
+const taxRateDdl = require("../../Database/schema/28_tax_rates");
 const { historyTablesDdl } = require("../../Database/HistoryTables");
 const { pool, config: dbConfig } = require("../../Middleware/Database.config");
 const {
@@ -1885,6 +1886,19 @@ const ensureCompanyIncomeCommissionTable = async (connection) => {
   await connection.query(companyCommissionDdl);
 };
 
+/**
+ * Idempotent tax rate table migration. Fresh databases get the same table
+ * from Database/schema/28_tax_rates.js, and the predefined rows are seeded
+ * here for existing deployments.
+ */
+const ensureTaxRateTable = async (connection) => {
+  await connection.query(taxRateDdl);
+  const {
+    ensureTaxRateLookups,
+  } = require("../Receipts/taxRate.service");
+  await ensureTaxRateLookups(connection);
+};
+
 const runSchemaMigrations = async () => {
   const { database: dbName, ...configWithoutDb } = dbConfig;
   const adminConnection = await mysql.createConnection({
@@ -1927,6 +1941,7 @@ const runSchemaMigrations = async () => {
     await ensureJobReciteIncomeLinkColumn(adminConnection);
     await ensureCompanyFinanceTables(adminConnection);
     await ensureCompanyIncomeCommissionTable(adminConnection);
+    await ensureTaxRateTable(adminConnection);
     await adminConnection.query(companyBalancePostingDdl);
     // Drop the redundant daily snapshot table from the earlier iteration if it
     // was already created on an existing deployment.

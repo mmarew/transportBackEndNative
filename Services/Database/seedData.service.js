@@ -380,6 +380,14 @@ const installPreDefinedDataForUser = async (user) => {
   } catch (error) {
     logger.error("Error seeding company finance lookup types", { error: error.message });
   }
+  try {
+    const {
+      ensureTaxRateLookups,
+    } = require("../Receipts/taxRate.service");
+    await ensureTaxRateLookups();
+  } catch (error) {
+    logger.error("Error seeding tax rate lookups", { error: error.message });
+  }
   return {
     message: "Seed data installed successfully",
     data: {

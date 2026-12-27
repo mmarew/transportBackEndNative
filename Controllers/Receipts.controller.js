@@ -153,6 +153,15 @@ exports.voidReceipt = async (req, res, next) => {
   }
 };
 
+exports.listTaxRates = async (req, res, next) => {
+  try {
+    const result = await receiptService.listTaxRates();
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.getTaxProfile = async (req, res, next) => {
   try {
     const result = await receiptService.getTaxProfileForAdmin(req.user);

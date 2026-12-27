@@ -14,6 +14,7 @@ const {
   companyRoles,
 } = require("../../Utils/ListOfSeedData");
 const { getPlatformTaxProfile } = require("./taxProfile.service");
+const { resolveTaxRate } = require("./taxRate.service");
 const { createUser } = require("../User.service");
 const { createNewShipperRequest, createDriverRequest } = require("../../CRUD/Create/CreateData");
 const { createJourneyDecision } = require("../JourneyDecisions.service");
@@ -220,8 +221,8 @@ function computeAmounts({ amount, vatRate, vatMode }) {
   if (!Number.isFinite(amt) || amt <= 0) {
     throw new AppError("Receipt amount must be greater than 0", AppError.BAD_REQUEST);
   }
-  if (![0, 15].includes(rate)) {
-    throw new AppError("VAT rate must be 0 or 15", AppError.BAD_REQUEST);
+  if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+    throw new AppError("VAT rate must be between 0 and 100", AppError.BAD_REQUEST);
   }
   if (!["inclusive", "exclusive"].includes(vatMode)) {
     throw new AppError("VAT mode must be inclusive or exclusive", AppError.BAD_REQUEST);
@@ -320,16 +321,29 @@ function buildCustomerSnapshot(company, tinFromDocs, manualTin) {
   };
 }
 
-function buildIssuerSnapshot(tax) {
+function buildIssuerSnapshot(tax, vatRate) {
   return {
     issuerName: tax.issuerName || null,
     issuerTin: tax.issuerTin || null,
     issuerVatRegistrationNumber: tax.issuerVatRegistrationNumber || null,
     issuerAddress: tax.issuerAddress || null,
     issuerPhone: tax.issuerPhone || null,
-    vatRate: Number(tax.vatRate ?? 0),
+    vatRate: Number(vatRate ?? tax.vatRate ?? 0),
     vatMode: tax.vatMode || "exclusive",
   };
+}
+
+/**
+ * The chosen VAT rate comes from the predefined TaxRate list. If the request
+ * has no vatRate, keep the platform tax profile default.
+ */
+async function resolveReceiptVatRate(data, tax) {
+  const requested = data?.vatRate;
+  if (requested === undefined || requested === null || requested === "") {
+    return Number(tax.vatRate ?? 0);
+  }
+  const taxRate = await resolveTaxRate(requested);
+  return Number(taxRate.rate);
 }
 
 function buildPlatformServiceSnapshot(journey, amount) {
@@ -474,20 +488,21 @@ function toReceiptResponse(row) {
   return { ...row, customerSnapshot, serviceSnapshot, issuerSnapshot };
 }
 
-async function buildPlatformIssueData({ journey, company, amount, tax, customerTin, tinFromDocs }) {
+async function buildPlatformIssueData({ journey, company, amount, tax, customerTin, tinFromDocs, vatRate }) {
+  const rate = vatRate ?? Number(tax.vatRate ?? 0);
   const amounts = computeAmounts({
     amount,
-    vatRate: tax.vatRate ?? 0,
+    vatRate: rate,
     vatMode: tax.vatMode || "exclusive",
   });
   return {
     amounts,
-    vatRate: Number(tax.vatRate ?? 0),
+    vatRate: rate,
     vatMode: tax.vatMode || "exclusive",
     currency: tax.defaultCurrency || "ETB",
     customerSnapshot: JSON.stringify(buildCustomerSnapshot(company, tinFromDocs, customerTin)),
     serviceSnapshot: JSON.stringify(buildPlatformServiceSnapshot(journey, amount)),
-    issuerSnapshot: JSON.stringify(buildIssuerSnapshot(tax)),
+    issuerSnapshot: JSON.stringify(buildIssuerSnapshot(tax, rate)),
   };
 }
 
@@ -576,6 +591,7 @@ async function generatePlatformReceipt(data, user, conn) {
   }
 
   const tax = await getPlatformTaxProfile();
+  const vatRate = await resolveReceiptVatRate(data, tax);
   const tinFromDocs = await getCompanyTinFromDocuments(companyUniqueId);
   const issue = await buildPlatformIssueData({
     journey,
@@ -584,6 +600,7 @@ async function generatePlatformReceipt(data, user, conn) {
     tax,
     customerTin: data.customerTin,
     tinFromDocs,
+    vatRate,
   });
   const now = currentDate();
   const jobCompletedAt =
@@ -1017,9 +1034,10 @@ async function generateOffPlatformReceipt(data, user, conn) {
   }
 
   const tax = await getPlatformTaxProfile();
+  const vatRate = await resolveReceiptVatRate(data, tax);
   const amounts = computeAmounts({
     amount: data.amount,
-    vatRate: tax.vatRate ?? 0,
+    vatRate,
     vatMode: tax.vatMode || "exclusive",
   });
   const tinFromDocs = await getCompanyTinFromDocuments(companyUniqueId);
@@ -1056,7 +1074,7 @@ async function generateOffPlatformReceipt(data, user, conn) {
     receiptStatus: issueStatusValue(),
     receiptSource: "MANUAL_OFF_PLATFORM",
     generatedByUserUniqueId: user?.userUniqueId || null,
-    vatRate: Number(tax.vatRate ?? 0),
+    vatRate,
     vatMode: tax.vatMode || "exclusive",
     netAmount: amounts.netAmount,
     vatAmount: amounts.vatAmount,
@@ -1086,7 +1104,7 @@ async function generateOffPlatformReceipt(data, user, conn) {
       vehicleUniqueId: vehicle ? vehicle.vehicleUniqueId : null,
       externalJobReference: data.externalJobReference || null,
     }),
-    issuerSnapshot: JSON.stringify(buildIssuerSnapshot(tax)),
+    issuerSnapshot: JSON.stringify(buildIssuerSnapshot(tax, vatRate)),
     fiscalProvider: null,
     fiscalEnvironment: null,
     fiscalIdempotencyKey: idempotencyKey
@@ -1198,9 +1216,10 @@ async function generateIncomeReceipt(data, user, conn) {
     throw new AppError("Income amount is missing or invalid", AppError.BAD_REQUEST);
   }
   const tax = await getPlatformTaxProfile();
+  const vatRate = await resolveReceiptVatRate(data, tax);
   const amounts = computeAmounts({
     amount,
-    vatRate: tax.vatRate ?? 0,
+    vatRate,
     vatMode: tax.vatMode || "exclusive",
   });
   const currency = income.currency || tax.defaultCurrency || "ETB";
@@ -1215,7 +1234,7 @@ async function generateIncomeReceipt(data, user, conn) {
     ),
   );
   const serviceSnapshot = JSON.stringify(buildIncomeServiceSnapshot(income));
-  const issuerSnapshot = JSON.stringify(buildIssuerSnapshot(tax));
+  const issuerSnapshot = JSON.stringify(buildIssuerSnapshot(tax, vatRate));
   const now = currentDate();
   const jobCompletedAt = toMysqlDateTime(income.incomeDate) || now;
 
@@ -1235,7 +1254,7 @@ async function generateIncomeReceipt(data, user, conn) {
       [
         receiptNumber,
         user?.userUniqueId || null,
-        Number(tax.vatRate ?? 0),
+        vatRate,
         tax.vatMode || "exclusive",
         amounts.netAmount,
         amounts.vatAmount,
@@ -1279,7 +1298,7 @@ async function generateIncomeReceipt(data, user, conn) {
     receiptStatus: issueStatusValue(),
     receiptSource: "MANUAL_GENERATE",
     generatedByUserUniqueId: user?.userUniqueId || null,
-    vatRate: Number(tax.vatRate ?? 0),
+    vatRate,
     vatMode: tax.vatMode || "exclusive",
     netAmount: amounts.netAmount,
     vatAmount: amounts.vatAmount,

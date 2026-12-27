@@ -83,7 +83,8 @@ const buildTransportItem = (receipt, service = {}) => {
   const qty = service.quantity ? Number(service.quantity) : 1;
   const unit = service.unit || "trip";
   const unitPrice = toMoney(net / (qty || 1));
-  const taxCode = Number(receipt.vatRate) === 15 ? "VAT15" : "VAT0";
+  const vatRate = Number(receipt.vatRate || 0);
+  const taxCode = vatRate > 0 ? `VAT${vatRate}` : "VAT0";
   return {
     Discount: 0,
     ExciseTaxValue: 0,

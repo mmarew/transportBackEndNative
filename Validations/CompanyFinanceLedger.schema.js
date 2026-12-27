@@ -85,6 +85,7 @@ exports.createIncome = Joi.object({
     "string.empty": "Receipt number is required",
     "string.max": "Receipt number must be 60 characters or less",
   }),
+  vatRate: Joi.number().min(0).max(100).precision(2).optional(),
   customerTin: Joi.string()
     .trim()
     .pattern(/^\d{10}$/)

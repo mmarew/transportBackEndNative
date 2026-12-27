@@ -46,6 +46,8 @@ router.get(
   controller.listPendingJourneyReceipts,
 );
 
+router.get(EP.ROUTER.GET_TAX_RATES, controller.listTaxRates);
+
 router.get(
   EP.ROUTER.GET_RECEIPT_BY_ID,
   validator(schema.receiptParams, "params"),

@@ -401,6 +401,7 @@ const createManualIncome = async (body, user) => {
       jobSource: "MANUAL_INCOME",
       companyIncomeUniqueId: record.companyIncomeUniqueId,
       receiptNumber: body.receiptNumber,
+      vatRate: body.vatRate,
       customerTin: body.customerTin || undefined,
       customerName: body.customerName || undefined,
     },
