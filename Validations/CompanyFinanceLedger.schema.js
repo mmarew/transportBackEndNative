@@ -27,6 +27,7 @@ exports.createExpense = Joi.object({
   reference: Joi.string().trim().max(120).allow("", null).optional(),
   attachmentUrl: Joi.string().trim().max(1000).allow("", null).optional(),
   accountUniqueId: uuidSchema.allow(null).optional(),
+  accountNumber: Joi.string().trim().max(64).allow("", null).optional(),
   note: Joi.string().trim().max(2000).allow("", null).optional(),
 }).or("companyExpenseTypeUniqueId", "expenseTypeKey", "expenseType");
 
@@ -54,6 +55,7 @@ exports.updateExpense = Joi.object({
   reference: Joi.string().trim().max(120).allow("", null).optional(),
   attachmentUrl: Joi.string().trim().max(1000).allow("", null).optional(),
   accountUniqueId: uuidSchema.allow(null).optional(),
+  accountNumber: Joi.string().trim().max(64).allow("", null).optional(),
   note: Joi.string().trim().max(2000).allow("", null).optional(),
 }).min(1);
 
@@ -98,6 +100,7 @@ exports.createIncome = Joi.object({
     .messages({ "string.pattern.base": "customerTin must be a 10-digit TIN" }),
   customerName: Joi.string().trim().max(150).allow("", null).optional(),
   accountUniqueId: uuidSchema.allow(null).optional(),
+  accountNumber: Joi.string().trim().max(64).allow("", null).optional(),
 }).or("companyIncomeTypeUniqueId", "incomeTypeKey", "incomeType");
 
 exports.updateManualIncome = Joi.object({
@@ -120,6 +123,7 @@ exports.updateManualIncome = Joi.object({
   reference: Joi.string().trim().max(120).allow("", null).optional(),
   note: Joi.string().trim().max(2000).allow("", null).optional(),
   accountUniqueId: uuidSchema.allow(null).optional(),
+  accountNumber: Joi.string().trim().max(64).allow("", null).optional(),
 }).min(1);
 
 exports.listIncomesQuery = listQuery.keys({

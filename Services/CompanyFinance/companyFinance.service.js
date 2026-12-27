@@ -183,6 +183,7 @@ const resolveIncomeType = async (incomeTypeInput) => {
 const resolveFinanceAccountUniqueId = async (
   companyUniqueId,
   requested,
+  requestedAccountNumber = null,
 ) => {
   if (requested) {
     const [rows] = await db().query(
@@ -194,6 +195,18 @@ const resolveFinanceAccountUniqueId = async (
       throw new AppError("Finance account not found", AppError.NOT_FOUND);
     }
     return requested;
+  }
+  if (requestedAccountNumber) {
+    const normalized = String(requestedAccountNumber).trim();
+    const [rows] = await db().query(
+      `SELECT accountUniqueId FROM CompanyFinanceAccount
+        WHERE companyUniqueId = ? AND accountNumber = ? AND isActive = 1 LIMIT 1`,
+      [companyUniqueId, normalized],
+    );
+    if (!rows?.length) {
+      throw new AppError("Finance account not found", AppError.NOT_FOUND);
+    }
+    return rows[0].accountUniqueId;
   }
   const accountsService = require("./companyFinanceAccounts.service");
   return accountsService.ensureDefaultAccount(companyUniqueId);
@@ -211,6 +224,7 @@ const createExpense = async (body, user) => {
   const accountUniqueId = await resolveFinanceAccountUniqueId(
     companyUniqueId,
     body.accountUniqueId,
+    body.accountNumber,
   );
   // A journey expense must point to a journey that has income for this
   // company. Driver and vehicle are filled from that income row.
@@ -276,9 +290,19 @@ const createExpense = async (body, user) => {
     actorUserUniqueId: user?.userUniqueId,
     newValues: { amount: record.amount, expenseDate: record.expenseDate, expenseTypeKey: expenseType.expenseTypeKey },
   });
+  const [accountRows] = await db().query(
+    `SELECT accountName, accountNumber FROM CompanyFinanceAccount WHERE accountUniqueId = ? LIMIT 1`,
+    [accountUniqueId],
+  );
+  const account = accountRows?.[0] || {};
   return {
     message: "Company expense recorded",
-    data: { ...record, expenseTypeKey: expenseType.expenseTypeKey },
+    data: {
+      ...record,
+      expenseTypeKey: expenseType.expenseTypeKey,
+      accountName: account.accountName || null,
+      accountNumber: account.accountNumber || null,
+    },
   };
 };
 
@@ -361,6 +385,7 @@ const createManualIncome = async (body, user) => {
   const accountUniqueId = await resolveFinanceAccountUniqueId(
     companyUniqueId,
     body.accountUniqueId,
+    body.accountNumber,
   );
   const incomeType = await resolveIncomeType(
     body.companyIncomeTypeUniqueId || body.incomeTypeKey || body.incomeType,
@@ -472,11 +497,18 @@ const createManualIncome = async (body, user) => {
     },
   });
   const receipt = receiptResult?.data || {};
+  const [accountRows] = await db().query(
+    `SELECT accountName, accountNumber FROM CompanyFinanceAccount WHERE accountUniqueId = ? LIMIT 1`,
+    [accountUniqueId],
+  );
+  const account = accountRows?.[0] || {};
   return {
     message: "Company income recorded",
     data: {
       ...record,
       incomeTypeKey: incomeType.incomeTypeKey,
+      accountName: account.accountName || null,
+      accountNumber: account.accountNumber || null,
       jobReciteUniqueId: receipt.jobReciteUniqueId || null,
       receiptNumber: receipt.receiptNumber || null,
       receiptStatus: receipt.receiptStatus || null,
@@ -527,10 +559,11 @@ const updateExpense = async (companyExpenseUniqueId, body, user) => {
   const newAmount =
     body.amount !== undefined ? roundMoney(body.amount) : roundMoney(row.amount);
   let newAccountUniqueId;
-  if (body.accountUniqueId !== undefined) {
+  if (body.accountUniqueId !== undefined || body.accountNumber !== undefined) {
     newAccountUniqueId = await resolveFinanceAccountUniqueId(
       row.companyUniqueId,
       body.accountUniqueId,
+      body.accountNumber,
     );
   } else {
     newAccountUniqueId =
@@ -619,9 +652,11 @@ const updateExpense = async (companyExpenseUniqueId, body, user) => {
   }
 
   const [updatedRows] = await db().query(
-    `SELECT e.*, t.expenseTypeKey, t.expenseTypeName
+    `SELECT e.*, t.expenseTypeKey, t.expenseTypeName,
+            a.accountName AS accountName, a.accountNumber AS accountNumber
        FROM CompanyExpense e
        JOIN CompanyExpenseType t ON t.companyExpenseTypeUniqueId = e.companyExpenseTypeUniqueId
+       LEFT JOIN CompanyFinanceAccount a ON a.accountUniqueId = e.accountUniqueId
       WHERE e.companyExpenseUniqueId = ? LIMIT 1`,
     [companyExpenseUniqueId],
   );
@@ -1490,18 +1525,26 @@ const updateManualIncome = async (companyIncomeUniqueId, body, user) => {
         : row.journeyUniqueId,
       body.reference !== undefined ? body.reference || null : row.reference,
       body.note !== undefined ? body.note || null : row.note,
-      body.accountUniqueId !== undefined
-        ? body.accountUniqueId || null
-        : row.accountUniqueId || null,
+      body.accountNumber !== undefined
+        ? await resolveFinanceAccountUniqueId(
+            row.companyUniqueId,
+            body.accountUniqueId,
+            body.accountNumber,
+          )
+        : body.accountUniqueId !== undefined
+          ? body.accountUniqueId || null
+          : row.accountUniqueId || null,
       currentDate(),
       companyIncomeUniqueId,
     ],
   );
 
   const [updatedRows] = await db().query(
-    `SELECT i.*, t.incomeTypeKey, t.incomeTypeName
+    `SELECT i.*, t.incomeTypeKey, t.incomeTypeName,
+            a.accountName AS accountName, a.accountNumber AS accountNumber
        FROM CompanyIncome i
        JOIN CompanyIncomeType t ON t.companyIncomeTypeUniqueId = i.companyIncomeTypeUniqueId
+       LEFT JOIN CompanyFinanceAccount a ON a.accountUniqueId = i.accountUniqueId
       WHERE i.companyIncomeUniqueId = ? LIMIT 1`,
     [companyIncomeUniqueId],
   );
