@@ -95,14 +95,10 @@ exports.generateReceipt = Joi.object({
     otherwise: Joi.forbidden(),
   }),
   commissionRatePercent: Joi.number().min(0).max(100).precision(2).optional(),
-  receiptNumber: Joi.when("jobSource", {
-    is: "PLATFORM_JOURNEY",
-    then: Joi.string().trim().min(1).max(60).required().messages({
-      "any.required": "Receipt number is required",
-      "string.empty": "Receipt number is required",
-      "string.max": "Receipt number must be 60 characters or less",
-    }),
-    otherwise: Joi.string().trim().max(60).allow("", null).optional(),
+  receiptNumber: Joi.string().trim().min(1).max(60).required().messages({
+    "any.required": "Receipt number is required",
+    "string.empty": "Receipt number is required",
+    "string.max": "Receipt number must be 60 characters or less",
   }),
   customerTin: Joi.when("jobSource", {
     is: "PLATFORM_JOURNEY",
@@ -114,9 +110,19 @@ exports.generateReceipt = Joi.object({
         "string.pattern.base":
           "customerTin must be a 10-digit TIN or shipper_dont_have_tin",
       }),
-    otherwise: Joi.string().trim().max(50).allow("", null).optional(),
+    otherwise: Joi.string()
+      .trim()
+      .pattern(/^\d{10}$/)
+      .allow("", null)
+      .optional()
+      .messages({
+        "string.pattern.base": "customerTin must be a 10-digit TIN",
+      }),
   }),
-}).unknown(false);
+})
+  .and("originLatitude", "originLongitude")
+  .and("destinationLatitude", "destinationLongitude")
+  .unknown(false);
 
 exports.receiptParams = Joi.object({
   jobReciteUniqueId: uuidSchema.required(),

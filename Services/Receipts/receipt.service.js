@@ -8,7 +8,11 @@ const { currentDate, formatDateTime } = require("../../Utils/CurrentDate");
 const { EAT_OFFSET_HOURS } = require("../../Utils/Timezone");
 const AppError = require("../../Utils/AppError");
 const logger = require("../../Utils/logger");
-const { usersRoles, journeyStatusMap } = require("../../Utils/ListOfSeedData");
+const {
+  usersRoles,
+  journeyStatusMap,
+  companyRoles,
+} = require("../../Utils/ListOfSeedData");
 const { getPlatformTaxProfile } = require("./taxProfile.service");
 const { createUser } = require("../User.service");
 const { createNewShipperRequest, createDriverRequest } = require("../../CRUD/Create/CreateData");
@@ -70,6 +74,30 @@ async function assertCompanyAccessForUser(user, companyUniqueId) {
     throw new AppError("Access denied for this company", AppError.FORBIDDEN);
   }
   return companyUniqueId;
+}
+
+const MANAGER_COMPANY_ROLE_IDS = [
+  companyRoles.ownerUniqueId,
+  companyRoles.managerUniqueId,
+];
+
+/** Only a platform admin or an owner/manager company member can issue receipts. */
+async function assertCanIssueCompanyReceipt(user, companyUniqueId) {
+  await assertCompanyAccessForUser(user, companyUniqueId);
+  if (isAdmin(user)) return;
+  const [rows] = await db().query(
+    `SELECT companyRoleUniqueId FROM CompanyMembership
+      WHERE userUniqueId = ? AND companyUniqueId = ?
+        AND membershipStatus = 'active' AND membershipDeletedAt IS NULL
+      LIMIT 1`,
+    [user?.userUniqueId, companyUniqueId],
+  );
+  if (
+    !rows?.length ||
+    !MANAGER_COMPANY_ROLE_IDS.includes(rows[0].companyRoleUniqueId)
+  ) {
+    throw new AppError("Access denied for this company", AppError.FORBIDDEN);
+  }
 }
 
 async function resolveCompanyUniqueIdForUser(user, requestedCompanyUniqueId) {
@@ -445,7 +473,7 @@ async function generatePlatformReceipt(data, user, conn) {
       AppError.BAD_REQUEST,
     );
   }
-  await assertCompanyAccessForUser(user, companyUniqueId);
+  await assertCanIssueCompanyReceipt(user, companyUniqueId);
   const company = await getCompany(companyUniqueId);
   if (!company) throw new AppError("Company not found", AppError.NOT_FOUND);
 
@@ -858,6 +886,7 @@ async function createOffPlatformJourneyRecords({
 
 async function generateOffPlatformReceipt(data, user, conn) {
   const companyUniqueId = await resolveCompanyUniqueIdForUser(user, data.companyUniqueId);
+  await assertCanIssueCompanyReceipt(user, companyUniqueId);
   const company = await getCompany(companyUniqueId);
   if (!company) throw new AppError("Company not found", AppError.NOT_FOUND);
 
@@ -869,6 +898,9 @@ async function generateOffPlatformReceipt(data, user, conn) {
       AppError.BAD_REQUEST,
     );
   }
+
+  const receiptNumber = String(data.receiptNumber || "").trim();
+  await assertReceiptNumberAvailable(conn, receiptNumber, null);
 
   const vehiclePlate = data.vehiclePlate ? String(data.vehiclePlate).trim() : null;
   let vehicle = null;
@@ -921,7 +953,7 @@ async function generateOffPlatformReceipt(data, user, conn) {
 
   const row = {
     jobReciteUniqueId: receiptUniqueId,
-    receiptNumber: formatReceiptNumber(company, companyJobId),
+    receiptNumber,
     companyUniqueId,
     companyJobId,
     jobType: "TRANSPORT_JOURNEY",
@@ -1028,6 +1060,14 @@ async function generateOffPlatformReceipt(data, user, conn) {
   }
 
   const saved = await getReceiptByUniqueId(receiptUniqueId);
+  if (offPlatform.journeyUniqueId) {
+    await recordJourneyIncomeOnIssue(
+      offPlatform.journeyUniqueId,
+      user,
+      now,
+      data.commissionRatePercent,
+    );
+  }
   return { message: "Receipt generated", data: toReceiptResponse(saved) };
 }
 

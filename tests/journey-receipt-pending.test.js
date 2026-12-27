@@ -116,6 +116,60 @@ describe("journey pending receipt flag", () => {
     expect(financeSource).toContain("commissionRatePercent === undefined");
   });
 
+  test("off-platform receipt validates optional TIN and place coordinates", () => {
+    const base = {
+      jobSource: "OFF_PLATFORM",
+      receiptNumber: "M-002",
+      companyUniqueId: "11111111-1111-4111-8111-111111111111",
+      jobCompletedAt: "2026-12-20T09:00:00.000Z",
+      serviceDescription: "Grain delivery",
+      shipperPhoneNumber: "+251911000001",
+      originPlace: "Adama",
+      amount: 1000,
+      driverPhone: "+251911000002",
+    };
+    expect(validation.generateReceipt.validate(base).error).toBeUndefined();
+    expect(
+      validation.generateReceipt.validate({ ...base, receiptNumber: "" })
+        .error,
+    ).toBeDefined();
+    expect(
+      validation.generateReceipt.validate({
+        ...base,
+        commissionRatePercent: 3,
+      }).error,
+    ).toBeUndefined();
+    expect(
+      validation.generateReceipt.validate({ ...base, customerTin: "" }).error,
+    ).toBeUndefined();
+    expect(
+      validation.generateReceipt.validate({
+        ...base,
+        customerTin: "1234567890",
+      }).error,
+    ).toBeUndefined();
+    expect(
+      validation.generateReceipt.validate({ ...base, customerTin: "12345" })
+        .error,
+    ).toBeDefined();
+    expect(
+      validation.generateReceipt.validate({
+        ...base,
+        originLatitude: 8.54,
+        originLongitude: 39.27,
+        destinationLatitude: 7.68,
+        destinationLongitude: 38.31,
+      }).error,
+    ).toBeUndefined();
+    expect(
+      validation.generateReceipt.validate({ ...base, originLatitude: 8.54 })
+        .error,
+    ).toBeDefined();
+    const source = readSource("Services/Receipts/receipt.service.js");
+    expect(source).toContain("assertCanIssueCompanyReceipt");
+    expect(source).toContain("MANAGER_COMPANY_ROLE_IDS");
+  });
+
   test("receipt number is unique when a company has no registration number", () => {
     const source = readSource("Services/Receipts/receipt.service.js");
     expect(source).toContain('return `JR-${reg}-${companyJobId}`');
