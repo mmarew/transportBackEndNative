@@ -1157,10 +1157,9 @@ const settleCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
   await assertCompanyAccessForUser(user, row.companyUniqueId, {
     requireManager: true,
   });
-  const settleAccountUniqueId = await resolveFinanceAccountUniqueId(
-    row.companyUniqueId,
-    row.accountUniqueId,
-  );
+  const settleAccountUniqueId = row.accountUniqueId
+    ? row.accountUniqueId
+    : await resolveFinanceAccountUniqueId(row.companyUniqueId, null);
 
   if (row.settlementStatus === "SETTLED") {
     return { message: "Company income already settled", data: row };

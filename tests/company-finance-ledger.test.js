@@ -493,6 +493,7 @@ describe("settle/reverse service guards", () => {
     const row = {
       companyIncomeUniqueId: "inc-1",
       companyUniqueId: "co-1",
+      accountUniqueId: "acc-1",
       settlementStatus: "ACCRUED",
       companyIncomeAmount: "100.00",
       paymentUniqueId: null,
@@ -645,6 +646,7 @@ describe("expense/income CRUD additions", () => {
     const row = {
       companyExpenseUniqueId: "exp-1",
       companyUniqueId: "co-1",
+      accountUniqueId: "acc-1",
       companyExpenseTypeUniqueId: "type-1",
       amount: "100.00",
       currency: "ETB",
