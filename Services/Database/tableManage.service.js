@@ -9,6 +9,7 @@ const companyFinanceDdl = require("../../Database/schema/25_company_finance");
 const companyBalancePostingDdl = require("../../Database/schema/26_company_balance_posting");
 const companyCommissionDdl = require("../../Database/schema/27_company_commission_rates");
 const taxRateDdl = require("../../Database/schema/28_tax_rates");
+const companyFinanceExtensionsDdl = require("../../Database/schema/29_company_finance_extensions");
 const { historyTablesDdl } = require("../../Database/HistoryTables");
 const { pool, config: dbConfig } = require("../../Middleware/Database.config");
 const {
@@ -1899,6 +1900,111 @@ const ensureTaxRateTable = async (connection) => {
   await ensureTaxRateLookups(connection);
 };
 
+/**
+ * Idempotent company finance extension migration: cash/bank accounts,
+ * transfers, partial collections, audit log, period lock, payout status,
+ * expense attachments, and posting account links.
+ */
+const ensureCompanyFinanceExtensions = async (connection) => {
+  const dbName = dbConfig.database;
+  await connection.query(companyFinanceExtensionsDdl);
+
+  const hasColumn = async (tableName, columnName) => {
+    const [rows] = await connection.query(
+      `SELECT COUNT(*) AS cnt FROM information_schema.columns
+        WHERE table_schema = ? AND table_name = ? AND column_name = ?`,
+      [dbName, tableName, columnName],
+    );
+    return Number(rows?.[0]?.cnt || 0) > 0;
+  };
+  const addColumn = async (tableName, columnName, definition) => {
+    if (await hasColumn(tableName, columnName)) return;
+    await connection.query(
+      `ALTER TABLE \`${tableName}\` ADD COLUMN \`${columnName}\` ${definition}`,
+    );
+    logger.info(`Migration: added ${tableName}.${columnName} column`);
+  };
+
+  await addColumn(
+    "CompanyExpense",
+    "attachmentUrl",
+    "VARCHAR(1000) NULL",
+  );
+  await addColumn(
+    "CompanyIncome",
+    "supporterPayoutStatus",
+    "ENUM('PENDING','PAID') NOT NULL DEFAULT 'PENDING'",
+  );
+  await addColumn("CompanyIncome", "supporterPayoutPaidAt", "DATETIME NULL");
+  await addColumn(
+    "CompanyIncome",
+    "supporterPayoutReference",
+    "VARCHAR(120) NULL",
+  );
+  await addColumn(
+    "CompanyBalancePosting",
+    "accountUniqueId",
+    "VARCHAR(36) NULL",
+  );
+
+  const [postingCols] = await connection.query(
+    `SELECT column_type AS columnType FROM information_schema.columns
+      WHERE table_schema = ? AND table_name = 'CompanyBalancePosting'
+        AND column_name = 'sourceType'`,
+    [dbName],
+  );
+  const sourceType = String(postingCols?.[0]?.columnType || "");
+  if (sourceType && !sourceType.includes("OPENING")) {
+    await connection.query(
+      `ALTER TABLE CompanyBalancePosting
+         MODIFY COLUMN sourceType ENUM('INCOME','EXPENSE','REVERSAL','OPENING','TRANSFER') NOT NULL`,
+    );
+    logger.info("Migration: extended CompanyBalancePosting.sourceType");
+  }
+
+  const [postingIdx] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.statistics
+      WHERE table_schema = ? AND table_name = 'CompanyBalancePosting'
+        AND index_name = 'idx_company_balance_posting_account'`,
+    [dbName],
+  );
+  if (Number(postingIdx?.[0]?.cnt || 0) === 0) {
+    await connection.query(
+      `ALTER TABLE CompanyBalancePosting
+         ADD INDEX idx_company_balance_posting_account (accountUniqueId)`,
+    );
+  }
+
+  // Backfill one default "Cash" account per company that already has postings.
+  const [companies] = await connection.query(
+    `SELECT DISTINCT companyUniqueId FROM CompanyBalancePosting
+      WHERE accountUniqueId IS NULL`,
+  );
+  for (const company of companies || []) {
+    const [existing] = await connection.query(
+      `SELECT accountUniqueId FROM CompanyFinanceAccount
+        WHERE companyUniqueId = ? AND isActive = 1
+        ORDER BY companyFinanceAccountId ASC LIMIT 1`,
+      [company.companyUniqueId],
+    );
+    let accountUniqueId = existing?.[0]?.accountUniqueId;
+    if (!accountUniqueId) {
+      accountUniqueId = uuidv4();
+      await connection.query(
+        `INSERT INTO CompanyFinanceAccount
+           (accountUniqueId, companyUniqueId, accountName, accountType, isActive, createdAt)
+         VALUES (?, ?, 'Cash', 'CASH', 1, ?)`,
+        [accountUniqueId, company.companyUniqueId, currentDate()],
+      );
+    }
+    await connection.query(
+      `UPDATE CompanyBalancePosting SET accountUniqueId = ?
+        WHERE companyUniqueId = ? AND accountUniqueId IS NULL`,
+      [accountUniqueId, company.companyUniqueId],
+    );
+  }
+};
+
 const runSchemaMigrations = async () => {
   const { database: dbName, ...configWithoutDb } = dbConfig;
   const adminConnection = await mysql.createConnection({
@@ -1943,6 +2049,7 @@ const runSchemaMigrations = async () => {
     await ensureCompanyIncomeCommissionTable(adminConnection);
     await ensureTaxRateTable(adminConnection);
     await adminConnection.query(companyBalancePostingDdl);
+    await ensureCompanyFinanceExtensions(adminConnection);
     // Drop the redundant daily snapshot table from the earlier iteration if it
     // was already created on an existing deployment.
     await adminConnection.query(`DROP TABLE IF EXISTS CompanyDailyBalance`);

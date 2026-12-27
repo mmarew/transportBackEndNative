@@ -25,6 +25,7 @@ exports.createExpense = Joi.object({
   driverUserUniqueId: uuidSchema.optional(),
   journeyUniqueId: uuidSchema.optional(),
   reference: Joi.string().trim().max(120).allow("", null).optional(),
+  attachmentUrl: Joi.string().trim().max(1000).allow("", null).optional(),
   note: Joi.string().trim().max(2000).allow("", null).optional(),
 }).or("companyExpenseTypeUniqueId", "expenseTypeKey", "expenseType");
 
@@ -50,6 +51,7 @@ exports.updateExpense = Joi.object({
   driverUserUniqueId: uuidSchema.allow(null).optional(),
   journeyUniqueId: uuidSchema.allow(null).optional(),
   reference: Joi.string().trim().max(120).allow("", null).optional(),
+  attachmentUrl: Joi.string().trim().max(1000).allow("", null).optional(),
   note: Joi.string().trim().max(2000).allow("", null).optional(),
 }).min(1);
 
@@ -127,7 +129,9 @@ exports.listIncomesQuery = listQuery.keys({
 
 exports.getBalanceQuery = listQuery;
 exports.getBalanceHistoryQuery = listQuery.keys({
-  sourceType: Joi.string().valid("INCOME", "EXPENSE", "REVERSAL").optional(),
+  sourceType: Joi.string()
+    .valid("INCOME", "EXPENSE", "REVERSAL", "OPENING", "TRANSFER")
+    .optional(),
 });
 exports.rebuildBalance = Joi.object({
   companyUniqueId: uuidSchema.required(),
@@ -141,7 +145,13 @@ exports.settleIncome = Joi.object({
   paymentUniqueId: uuidSchema.allow(null).optional(),
   settledAt: Joi.date().iso().optional(),
   settlementReference: Joi.string().trim().max(120).allow("", null).optional(),
+  amount: Joi.number().positive().precision(2).optional(),
 });
+
+exports.supporterPayout = Joi.object({
+  paidAt: Joi.date().iso().optional(),
+  reference: Joi.string().trim().max(120).allow("", null).optional(),
+}).allow({});
 
 exports.reverseIncome = Joi.object({
   reason: Joi.string().trim().min(2).max(500).required(),
@@ -171,3 +181,49 @@ exports.updateCommissionRate = Joi.object({
   isActive: Joi.boolean().optional(),
   note: Joi.string().trim().max(500).allow("", null).optional(),
 }).min(1);
+
+exports.listReportsQuery = Joi.object({
+  companyUniqueId: uuidSchema.optional(),
+  fromDate: Joi.date().iso().optional(),
+  toDate: Joi.date().iso().optional(),
+});
+
+exports.listAuditLogsQuery = listQuery.keys({
+  action: Joi.string().trim().max(80).optional(),
+  entityType: Joi.string().trim().max(50).optional(),
+});
+
+exports.periodLockQuery = Joi.object({
+  companyUniqueId: uuidSchema.optional(),
+});
+
+exports.updatePeriodLock = Joi.object({
+  companyUniqueId: uuidSchema.optional(),
+  lockedThroughDate: Joi.date().iso().allow(null, "").required(),
+});
+
+exports.accountsQuery = Joi.object({
+  companyUniqueId: uuidSchema.optional(),
+});
+
+exports.createAccount = Joi.object({
+  companyUniqueId: uuidSchema.optional(),
+  accountName: Joi.string().trim().min(1).max(100).required(),
+  accountType: Joi.string()
+    .valid("CASH", "BANK", "MOBILE_MONEY", "OTHER")
+    .default("CASH"),
+  openingBalance: Joi.number().min(0).precision(2).optional(),
+  openingDate: Joi.date().iso().optional(),
+});
+
+exports.listTransfersQuery = listQuery;
+
+exports.createTransfer = Joi.object({
+  companyUniqueId: uuidSchema.optional(),
+  fromAccountUniqueId: uuidSchema.required(),
+  toAccountUniqueId: uuidSchema.required(),
+  amount: Joi.number().positive().precision(2).required(),
+  transferDate: Joi.date().iso().optional(),
+  reference: Joi.string().trim().max(120).allow("", null).optional(),
+  note: Joi.string().trim().max(500).allow("", null).optional(),
+});

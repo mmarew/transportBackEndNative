@@ -494,13 +494,21 @@ describe("settle/reverse service guards", () => {
       companyIncomeUniqueId: "inc-1",
       companyUniqueId: "co-1",
       settlementStatus: "ACCRUED",
+      companyIncomeAmount: "100.00",
       paymentUniqueId: null,
       settlementReference: null,
     };
     pool.query
       .mockResolvedValueOnce([[row]]) // getCompanyIncomeRow
       .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.ownerUniqueId }]]) // access check
+      .mockResolvedValueOnce([[{ lockedThroughDate: null }]]) // period lock
+      .mockResolvedValueOnce([[{ total: 0 }]]) // collected amount
       .mockResolvedValueOnce([{ affectedRows: 1 }]) // update
+      .mockResolvedValueOnce([[]]) // FOR UPDATE posting
+      .mockResolvedValueOnce([[]]) // existing posting
+      .mockResolvedValueOnce([[{ closingBalance: "0.00" }]]) // latest closing
+      .mockResolvedValueOnce([{ affectedRows: 1 }]) // insert posting
+      .mockResolvedValueOnce([{ affectedRows: 1 }]) // audit log
       .mockResolvedValueOnce([[{ ...row, settlementStatus: "SETTLED", paymentUniqueId: "pay-1" }]]); // reload
 
     const result = await settleCompanyIncome(
@@ -511,7 +519,7 @@ describe("settle/reverse service guards", () => {
 
     expect(result.message).toBe("Company income settled");
     expect(result.data.settlementStatus).toBe("SETTLED");
-    const updateSql = pool.query.mock.calls[2][0];
+    const updateSql = pool.query.mock.calls[4][0];
     expect(updateSql).toContain("UPDATE CompanyIncome");
     expect(updateSql).toContain("paymentUniqueId");
   });
@@ -525,7 +533,10 @@ describe("settle/reverse service guards", () => {
     pool.query
       .mockResolvedValueOnce([[row]]) // getCompanyIncomeRow
       .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.ownerUniqueId }]]) // access
+      .mockResolvedValueOnce([[{ lockedThroughDate: null }]]) // period lock
+      .mockResolvedValueOnce([[{ total: 0 }]]) // collected amount
       .mockResolvedValueOnce([{ affectedRows: 1 }]) // update
+      .mockResolvedValueOnce([{ affectedRows: 1 }]) // audit log
       .mockResolvedValueOnce([[{ ...row, settlementStatus: "REVERSED" }]]);
 
     const result = await reverseCompanyIncome(
@@ -597,6 +608,7 @@ describe("expense/income CRUD additions", () => {
     pool.query
       .mockResolvedValueOnce([[row]]) // getExpenseRow
       .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.ownerUniqueId }]]) // access
+      .mockResolvedValueOnce([[{ lockedThroughDate: null }]]) // period lock
       .mockResolvedValueOnce([
         [
           {
@@ -618,12 +630,12 @@ describe("expense/income CRUD additions", () => {
     });
 
     expect(result.message).toBe("Company expense deleted");
-    const updateSql = pool.query.mock.calls[3][0];
+    const updateSql = pool.query.mock.calls[4][0];
     expect(updateSql).toContain("UPDATE CompanyExpense");
     expect(updateSql).toContain("deletedAt");
-    const insertSql = pool.query.mock.calls[7][0];
+    const insertSql = pool.query.mock.calls[8][0];
     expect(insertSql).toContain("INSERT IGNORE INTO CompanyBalancePosting");
-    const insertParams = pool.query.mock.calls[7][1];
+    const insertParams = pool.query.mock.calls[8][1];
     expect(insertParams[2]).toBe("REVERSAL"); // sourceType
     expect(insertParams[3]).toBe("exp-1:reversal"); // sourceUniqueId
     expect(insertParams[5]).toBe(100); // reversal amount
@@ -646,6 +658,7 @@ describe("expense/income CRUD additions", () => {
     pool.query
       .mockResolvedValueOnce([[row]]) // getExpenseRow
       .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.managerUniqueId }]]) // access
+      .mockResolvedValueOnce([[{ lockedThroughDate: null }]]) // period lock
       .mockResolvedValueOnce([{ affectedRows: 1 }]) // UPDATE CompanyExpense
       .mockResolvedValueOnce([
         [
@@ -765,6 +778,7 @@ describe("expense/income CRUD additions", () => {
     pool.query
       .mockResolvedValueOnce([[row]])
       .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.ownerUniqueId }]])
+      .mockResolvedValueOnce([[{ lockedThroughDate: null }]]) // period lock
       .mockResolvedValueOnce([{ affectedRows: 1 }])
       .mockResolvedValueOnce([[{ ...row, grossAmount: "250.00", companyIncomeAmount: "250.00" }]]);
 
@@ -775,10 +789,10 @@ describe("expense/income CRUD additions", () => {
     );
 
     expect(result.message).toBe("Company income updated");
-    const updateSql = pool.query.mock.calls[2][0];
+    const updateSql = pool.query.mock.calls[3][0];
     expect(updateSql).toContain("UPDATE CompanyIncome");
     expect(updateSql).toContain("settlementStatus = 'ACCRUED'");
-    const params = pool.query.mock.calls[2][1];
+    const params = pool.query.mock.calls[3][1];
     expect(params[1]).toBe(250); // grossAmount
     expect(params[2]).toBe(250); // companyIncomeAmount follows gross
     expect(params[12]).toBe("INV-2"); // reference

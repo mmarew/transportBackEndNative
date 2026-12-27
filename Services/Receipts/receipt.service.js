@@ -1008,7 +1008,6 @@ async function generateOffPlatformReceipt(data, user, conn) {
   }
 
   const receiptNumber = String(data.receiptNumber || "").trim();
-  await assertReceiptNumberAvailable(conn, receiptNumber, null);
 
   const vehiclePlate = data.vehiclePlate ? String(data.vehiclePlate).trim() : null;
   let vehicle = null;
@@ -1032,6 +1031,9 @@ async function generateOffPlatformReceipt(data, user, conn) {
       return { message: "Receipt already exists", data: toReceiptResponse(existingRows[0]) };
     }
   }
+  // Check the unique receipt number only after the idempotency lookup, so a
+  // retry with the same key returns the original receipt instead of 409.
+  await assertReceiptNumberAvailable(conn, receiptNumber, null);
 
   const tax = await getPlatformTaxProfile();
   const vatRate = await resolveReceiptVatRate(data, tax);

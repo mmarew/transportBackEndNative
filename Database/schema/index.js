@@ -41,4 +41,5 @@ module.exports = [
   require("./26_company_balance_posting"),
   require("./27_company_commission_rates"),
   require("./28_tax_rates"),
+  require("./29_company_finance_extensions"),
 ];

@@ -10,8 +10,9 @@ CREATE TABLE IF NOT EXISTS CompanyBalancePosting (
     companyBalancePostingId BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     companyBalancePostingUniqueId VARCHAR(36) UNIQUE NOT NULL,
     companyUniqueId VARCHAR(36) NOT NULL,
-    sourceType ENUM('INCOME','EXPENSE','REVERSAL') NOT NULL,
+    sourceType ENUM('INCOME','EXPENSE','REVERSAL','OPENING','TRANSFER') NOT NULL,
     sourceUniqueId VARCHAR(80) NOT NULL,
+    accountUniqueId VARCHAR(36) NULL,
     sourceDate DATE NULL,
     amount DECIMAL(14,2) NOT NULL,
     openingBalance DECIMAL(14,2) NOT NULL DEFAULT 0.00,
@@ -22,6 +23,7 @@ CREATE TABLE IF NOT EXISTS CompanyBalancePosting (
     UNIQUE KEY uk_company_balance_posting_source (sourceType, sourceUniqueId),
     INDEX idx_company_balance_posting_company_id (companyUniqueId, companyBalancePostingId),
     INDEX idx_company_balance_posting_company_date (companyUniqueId, balanceDate),
+    INDEX idx_company_balance_posting_account (accountUniqueId),
     CONSTRAINT fk_company_balance_posting_company FOREIGN KEY (companyUniqueId) REFERENCES TransportCompany(companyUniqueId)
 );
 `;

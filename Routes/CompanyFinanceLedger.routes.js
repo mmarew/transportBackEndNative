@@ -84,10 +84,65 @@ router.post(
 );
 
 router.post(
+  EP.ROUTER.MARK_SUPPORTER_PAYOUT_PAID,
+  validator(schema.incomeParams, "params"),
+  validator(schema.supporterPayout, "body", { allowEmptyBody: true }),
+  controller.markSupporterPayoutPaid,
+);
+
+router.post(
   EP.ROUTER.REVERSE_INCOME,
   validator(schema.incomeParams, "params"),
   validator(schema.reverseIncome),
   controller.reverseIncome,
+);
+
+router.get(
+  EP.ROUTER.GET_REPORT,
+  validator(schema.listReportsQuery, "query"),
+  controller.getReport,
+);
+router.get(
+  EP.ROUTER.EXPORT_REPORT,
+  validator(schema.listReportsQuery, "query"),
+  controller.exportReport,
+);
+
+router.get(
+  EP.ROUTER.LIST_AUDIT_LOGS,
+  validator(schema.listAuditLogsQuery, "query"),
+  controller.listAuditLogs,
+);
+router.get(
+  EP.ROUTER.GET_PERIOD_LOCK,
+  validator(schema.periodLockQuery, "query"),
+  controller.getPeriodLock,
+);
+router.put(
+  EP.ROUTER.UPDATE_PERIOD_LOCK,
+  validator(schema.updatePeriodLock),
+  controller.updatePeriodLock,
+);
+
+router.get(
+  EP.ROUTER.LIST_ACCOUNTS,
+  validator(schema.accountsQuery, "query"),
+  controller.listAccounts,
+);
+router.post(
+  EP.ROUTER.CREATE_ACCOUNT,
+  validator(schema.createAccount),
+  controller.createAccount,
+);
+router.get(
+  EP.ROUTER.LIST_TRANSFERS,
+  validator(schema.listTransfersQuery, "query"),
+  controller.listTransfers,
+);
+router.post(
+  EP.ROUTER.CREATE_TRANSFER,
+  validator(schema.createTransfer),
+  controller.createTransfer,
 );
 
 router.get(

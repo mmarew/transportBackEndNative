@@ -16,6 +16,10 @@ const {
 const AppError = require("../../Utils/AppError");
 const logger = require("../../Utils/logger");
 const {
+  logFinanceAudit,
+  assertPeriodOpen,
+} = require("./companyFinanceControl.service");
+const {
   usersRoles,
   companyRoles,
   companyExpenseTypeList,
@@ -180,6 +184,8 @@ const createExpense = async (body, user) => {
   const companyUniqueId = await resolveCompanyUniqueIdForUser(user, body.companyUniqueId, {
     requireManager: true,
   });
+  const expenseDate = body.expenseDate ? new Date(body.expenseDate) : new Date();
+  await assertPeriodOpen(companyUniqueId, expenseDate, "Expense");
   const expenseType = await resolveExpenseType(
     body.companyExpenseTypeUniqueId || body.expenseTypeKey || body.expenseType,
   );
@@ -215,7 +221,8 @@ const createExpense = async (body, user) => {
     companyExpenseTypeUniqueId: expenseType.companyExpenseTypeUniqueId,
     amount: Number(body.amount),
     currency: (body.currency || "ETB").toUpperCase(),
-    expenseDate: body.expenseDate ? new Date(body.expenseDate) : new Date(),
+    expenseDate,
+    attachmentUrl: body.attachmentUrl || null,
     vehicleUniqueId:
       body.vehicleUniqueId || journeyIncome?.vehicleUniqueId || null,
     driverUserUniqueId:
@@ -235,6 +242,14 @@ const createExpense = async (body, user) => {
     amount: -roundMoney(record.amount),
     eventDate: record.expenseDate,
     description: `Expense: ${expenseType.expenseTypeKey}`,
+  });
+  await logFinanceAudit({
+    companyUniqueId,
+    action: "EXPENSE_CREATED",
+    entityType: "EXPENSE",
+    entityUniqueId: record.companyExpenseUniqueId,
+    actorUserUniqueId: user?.userUniqueId,
+    newValues: { amount: record.amount, expenseDate: record.expenseDate, expenseTypeKey: expenseType.expenseTypeKey },
   });
   return {
     message: "Company expense recorded",
@@ -313,6 +328,8 @@ const createManualIncome = async (body, user) => {
   const companyUniqueId = await resolveCompanyUniqueIdForUser(user, body.companyUniqueId, {
     requireManager: true,
   });
+  const incomeDate = body.incomeDate ? new Date(body.incomeDate) : new Date();
+  await assertPeriodOpen(companyUniqueId, incomeDate, "Income");
   const incomeType = await resolveIncomeType(
     body.companyIncomeTypeUniqueId || body.incomeTypeKey || body.incomeType,
   );
@@ -407,6 +424,19 @@ const createManualIncome = async (body, user) => {
     },
     user,
   );
+  await logFinanceAudit({
+    companyUniqueId,
+    action: "INCOME_CREATED",
+    entityType: "INCOME",
+    entityUniqueId: record.companyIncomeUniqueId,
+    actorUserUniqueId: user?.userUniqueId,
+    newValues: {
+      grossAmount,
+      companyIncomeAmount,
+      supporterPayoutAmount,
+      settlementStatus: record.settlementStatus,
+    },
+  });
   const receipt = receiptResult?.data || {};
   return {
     message: "Company income recorded",
@@ -466,6 +496,10 @@ const updateExpense = async (companyExpenseUniqueId, body, user) => {
   const newExpenseDate = body.expenseDate
     ? new Date(body.expenseDate)
     : new Date(row.expenseDate);
+  await assertPeriodOpen(row.companyUniqueId, row.expenseDate, "Expense");
+  if (toEatDate(newExpenseDate) !== toEatDate(row.expenseDate)) {
+    await assertPeriodOpen(row.companyUniqueId, newExpenseDate, "Expense");
+  }
 
   await db().query(
     `UPDATE CompanyExpense
@@ -477,6 +511,7 @@ const updateExpense = async (companyExpenseUniqueId, body, user) => {
             driverUserUniqueId = ?,
             journeyUniqueId = ?,
             reference = ?,
+            attachmentUrl = ?,
             note = ?,
             updatedAt = ?
       WHERE companyExpenseUniqueId = ? AND deletedAt IS NULL`,
@@ -495,6 +530,9 @@ const updateExpense = async (companyExpenseUniqueId, body, user) => {
         ? body.journeyUniqueId || null
         : row.journeyUniqueId,
       body.reference !== undefined ? body.reference || null : row.reference,
+      body.attachmentUrl !== undefined
+        ? body.attachmentUrl || null
+        : row.attachmentUrl || null,
       body.note !== undefined ? body.note || null : row.note,
       currentDate(),
       companyExpenseUniqueId,
@@ -538,6 +576,15 @@ const updateExpense = async (companyExpenseUniqueId, body, user) => {
       WHERE e.companyExpenseUniqueId = ? LIMIT 1`,
     [companyExpenseUniqueId],
   );
+  await logFinanceAudit({
+    companyUniqueId: row.companyUniqueId,
+    action: "EXPENSE_UPDATED",
+    entityType: "EXPENSE",
+    entityUniqueId: companyExpenseUniqueId,
+    actorUserUniqueId: user?.userUniqueId,
+    oldValues: { amount: row.amount, expenseDate: row.expenseDate },
+    newValues: { amount: newAmount, expenseDate: newExpenseDate },
+  });
   return {
     message: "Company expense updated",
     data: updatedRows?.[0] || null,
@@ -550,6 +597,7 @@ const deleteExpense = async (companyExpenseUniqueId, user) => {
   await assertCompanyAccessForUser(user, row.companyUniqueId, {
     requireManager: true,
   });
+  await assertPeriodOpen(row.companyUniqueId, row.expenseDate, "Expense");
 
   const original = await getExpenseBalancePosting(companyExpenseUniqueId);
   const now = currentDate();
@@ -570,6 +618,14 @@ const deleteExpense = async (companyExpenseUniqueId, user) => {
       description: "Expense deleted",
     });
   }
+  await logFinanceAudit({
+    companyUniqueId: row.companyUniqueId,
+    action: "EXPENSE_DELETED",
+    entityType: "EXPENSE",
+    entityUniqueId: companyExpenseUniqueId,
+    actorUserUniqueId: user?.userUniqueId,
+    oldValues: { amount: row.amount, expenseDate: row.expenseDate },
+  });
   return {
     message: "Company expense deleted",
     data: { companyExpenseUniqueId },
@@ -625,6 +681,15 @@ const listIncomes = async (filters, user) => {
             vt.vehicleTypeName AS vehicleTypeName,
             sr.shipperRequestId, srb.batchId,
             jr.jobReciteUniqueId, jr.receiptNumber, jr.receiptStatus,
+            (SELECT COALESCE(SUM(c.amount), 0)
+               FROM CompanyIncomeCollection c
+              WHERE c.companyIncomeUniqueId = i.companyIncomeUniqueId) AS collectedAmount,
+            (CASE WHEN i.settlementStatus = 'SETTLED' THEN 0
+                  ELSE GREATEST(i.companyIncomeAmount -
+                    (SELECT COALESCE(SUM(c.amount), 0)
+                       FROM CompanyIncomeCollection c
+                      WHERE c.companyIncomeUniqueId = i.companyIncomeUniqueId), 0)
+             END) AS remainingAmount,
             (SELECT COALESCE(SUM(ce.amount), 0)
                FROM CompanyExpense ce
               WHERE ce.companyUniqueId = i.companyUniqueId
@@ -1018,6 +1083,15 @@ const getCompanyIncomeRow = async (companyIncomeUniqueId) => {
  * Links the existing JourneyPayments row instead of inserting a duplicate
  * CompanyIncome record. Idempotent when already SETTLED.
  */
+const getIncomeCollectedAmount = async (companyIncomeUniqueId, executor = db()) => {
+  const [rows] = await executor.query(
+    `SELECT COALESCE(SUM(amount), 0) AS total
+       FROM CompanyIncomeCollection WHERE companyIncomeUniqueId = ?`,
+    [companyIncomeUniqueId],
+  );
+  return roundMoney(rows?.[0]?.total);
+};
+
 const settleCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
   const row = await getCompanyIncomeRow(companyIncomeUniqueId);
   if (!row) throw new AppError("Company income not found", AppError.NOT_FOUND);
@@ -1033,13 +1107,120 @@ const settleCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
   }
 
   const paymentUniqueId = body.paymentUniqueId || row.paymentUniqueId || null;
-  const settledAt = body.settledAt
-    ? new Date(body.settledAt)
-    : new Date();
+  const settledAt = body.settledAt ? new Date(body.settledAt) : new Date();
+  await assertPeriodOpen(row.companyUniqueId, settledAt, "Income payment");
   const settlementReference =
     body.settlementReference === undefined
       ? row.settlementReference
       : body.settlementReference;
+  const totalAmount = roundMoney(row.companyIncomeAmount);
+  const alreadyCollected = await getIncomeCollectedAmount(companyIncomeUniqueId);
+  const remaining = roundMoney(totalAmount - alreadyCollected);
+
+  // Partial payment / collection: record an installment, keep ACCRUED until
+  // the full company share is collected. A full amount marks it SETTLED.
+  if (body.amount !== undefined && body.amount !== null) {
+    const payAmount = roundMoney(body.amount);
+    if (!Number.isFinite(payAmount) || payAmount <= 0) {
+      throw new AppError("Payment amount must be greater than zero", AppError.BAD_REQUEST);
+    }
+    if (payAmount > remaining + 0.001) {
+      throw new AppError(
+        `Payment amount cannot exceed the remaining balance of ${remaining.toFixed(2)}`,
+        AppError.BAD_REQUEST,
+      );
+    }
+    const collectionUniqueId = uuidv4();
+    const now = currentDate();
+    await db().query(
+      `INSERT INTO CompanyIncomeCollection
+         (collectionUniqueId, companyIncomeUniqueId, companyUniqueId,
+          amount, collectedAt, reference, recordedByUserUniqueId, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        collectionUniqueId,
+        companyIncomeUniqueId,
+        row.companyUniqueId,
+        payAmount,
+        settledAt,
+        settlementReference || null,
+        user?.userUniqueId || null,
+        now,
+      ],
+    );
+    const newCollected = roundMoney(alreadyCollected + payAmount);
+    const fullyPaid = newCollected >= totalAmount - 0.001;
+    if (fullyPaid) {
+      await db().query(
+        `UPDATE CompanyIncome
+            SET settlementStatus = 'SETTLED',
+                paymentUniqueId = ?,
+                settledAt = ?,
+                settlementReference = ?,
+                updatedAt = ?
+          WHERE companyIncomeUniqueId = ? AND settlementStatus = 'ACCRUED'`,
+        [
+          paymentUniqueId,
+          settledAt,
+          settlementReference || null,
+          now,
+          companyIncomeUniqueId,
+        ],
+      );
+    } else {
+      await db().query(
+        `UPDATE CompanyIncome SET updatedAt = ?
+          WHERE companyIncomeUniqueId = ? AND settlementStatus = 'ACCRUED'`,
+        [now, companyIncomeUniqueId],
+      );
+    }
+    await applyCompanyBalancePosting({
+      companyUniqueId: row.companyUniqueId,
+      sourceType: "INCOME",
+      sourceUniqueId: `${row.companyIncomeUniqueId}:collect:${collectionUniqueId}`,
+      amount: payAmount,
+      eventDate: settledAt,
+      description: fullyPaid
+        ? "Company income settled on payment"
+        : "Partial company income payment",
+    });
+    await logFinanceAudit({
+      companyUniqueId: row.companyUniqueId,
+      action: fullyPaid ? "INCOME_SETTLED" : "INCOME_PARTIAL_PAYMENT",
+      entityType: "INCOME",
+      entityUniqueId: companyIncomeUniqueId,
+      actorUserUniqueId: user?.userUniqueId,
+      oldValues: { collectedAmount: alreadyCollected, settlementStatus: row.settlementStatus },
+      newValues: {
+        paymentAmount: payAmount,
+        collectedAmount: newCollected,
+        remainingAmount: Math.max(roundMoney(totalAmount - newCollected), 0),
+        settlementStatus: fullyPaid ? "SETTLED" : "ACCRUED",
+      },
+    });
+    const updated = await getCompanyIncomeRow(companyIncomeUniqueId);
+    return {
+      message: fullyPaid
+        ? "Company income settled"
+        : "Company income payment recorded",
+      data: {
+        ...(updated || row),
+        collectedAmount: newCollected,
+        remainingAmount: Math.max(roundMoney(totalAmount - newCollected), 0),
+      },
+    };
+  }
+
+  if (remaining <= 0) {
+    await db().query(
+      `UPDATE CompanyIncome
+          SET settlementStatus = 'SETTLED', paymentUniqueId = ?, settledAt = ?, updatedAt = ?
+        WHERE companyIncomeUniqueId = ? AND settlementStatus = 'ACCRUED'`,
+      [paymentUniqueId, settledAt, currentDate(), companyIncomeUniqueId],
+    );
+    const current = await getCompanyIncomeRow(companyIncomeUniqueId);
+    return { message: "Company income settled", data: current };
+  }
 
   const [result] = await db().query(
     `UPDATE CompanyIncome
@@ -1067,12 +1248,74 @@ const settleCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
     companyUniqueId: row.companyUniqueId,
     sourceType: "INCOME",
     sourceUniqueId: row.companyIncomeUniqueId,
-    amount: roundMoney(row.companyIncomeAmount),
+    amount: remaining,
     eventDate: settledAt,
     description: "Company income settled on payment",
   });
+  await logFinanceAudit({
+    companyUniqueId: row.companyUniqueId,
+    action: "INCOME_SETTLED",
+    entityType: "INCOME",
+    entityUniqueId: companyIncomeUniqueId,
+    actorUserUniqueId: user?.userUniqueId,
+    oldValues: { settlementStatus: row.settlementStatus },
+    newValues: { settlementStatus: "SETTLED", paymentAmount: remaining },
+  });
   const updated = await getCompanyIncomeRow(companyIncomeUniqueId);
   return { message: "Company income settled", data: updated };
+};
+
+/** Mark a supporter payout as paid, recording the date and reference. */
+const markSupporterPayoutPaid = async (companyIncomeUniqueId, body = {}, user) => {
+  const row = await getCompanyIncomeRow(companyIncomeUniqueId);
+  if (!row) throw new AppError("Company income not found", AppError.NOT_FOUND);
+  await assertCompanyAccessForUser(user, row.companyUniqueId, {
+    requireManager: true,
+  });
+  if (row.settlementStatus === "REVERSED") {
+    throw new AppError("Cannot pay a reversed company income", AppError.BAD_REQUEST);
+  }
+  const payoutAmount = roundMoney(row.supporterPayoutAmount || 0);
+  if (payoutAmount <= 0) {
+    throw new AppError("This income has no supporter payout", AppError.BAD_REQUEST);
+  }
+  if (row.supporterPayoutStatus === "PAID") {
+    return { message: "Supporter payout already marked paid", data: row };
+  }
+  const paidAt = body.paidAt ? new Date(body.paidAt) : new Date();
+  await assertPeriodOpen(row.companyUniqueId, paidAt, "Supporter payout");
+  await db().query(
+    `UPDATE CompanyIncome
+        SET supporterPayoutStatus = 'PAID',
+            supporterPayoutPaidAt = ?,
+            supporterPayoutReference = ?,
+            updatedAt = ?
+      WHERE companyIncomeUniqueId = ? AND settlementStatus <> 'REVERSED'`,
+    [
+      paidAt,
+      body.reference ? String(body.reference).slice(0, 120) : null,
+      currentDate(),
+      companyIncomeUniqueId,
+    ],
+  );
+  await logFinanceAudit({
+    companyUniqueId: row.companyUniqueId,
+    action: "SUPPORTER_PAYOUT_PAID",
+    entityType: "INCOME",
+    entityUniqueId: companyIncomeUniqueId,
+    actorUserUniqueId: user?.userUniqueId,
+    oldValues: {
+      supporterPayoutStatus: row.supporterPayoutStatus || "PENDING",
+    },
+    newValues: {
+      supporterPayoutStatus: "PAID",
+      supporterPayoutAmount: payoutAmount,
+      paidAt,
+      reference: body.reference || null,
+    },
+  });
+  const updated = await getCompanyIncomeRow(companyIncomeUniqueId);
+  return { message: "Supporter payout marked paid", data: updated };
 };
 
 /** Mark an accrued/settled income row as REVERSED (e.g. journey voided). */
@@ -1094,6 +1337,10 @@ const updateManualIncome = async (companyIncomeUniqueId, body, user) => {
       "Only ACCRUED company income can be edited; settle or reverse it instead",
       AppError.BAD_REQUEST,
     );
+  }
+  await assertPeriodOpen(row.companyUniqueId, row.incomeDate, "Income");
+  if (body.incomeDate && toEatDate(body.incomeDate) !== toEatDate(row.incomeDate)) {
+    await assertPeriodOpen(row.companyUniqueId, body.incomeDate, "Income");
   }
 
   const typeInput =
@@ -1190,6 +1437,15 @@ const updateManualIncome = async (companyIncomeUniqueId, body, user) => {
       WHERE i.companyIncomeUniqueId = ? LIMIT 1`,
     [companyIncomeUniqueId],
   );
+  await logFinanceAudit({
+    companyUniqueId: row.companyUniqueId,
+    action: "INCOME_UPDATED",
+    entityType: "INCOME",
+    entityUniqueId: companyIncomeUniqueId,
+    actorUserUniqueId: user?.userUniqueId,
+    oldValues: { grossAmount: oldGross, companyIncomeAmount: oldCompanyAmount },
+    newValues: { grossAmount: newGross, companyIncomeAmount: newCompanyAmount },
+  });
   return {
     message: "Company income updated",
     data: updatedRows?.[0] || null,
@@ -1207,6 +1463,8 @@ const reverseCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
     return { message: "Company income already reversed", data: row };
   }
 
+  await assertPeriodOpen(row.companyUniqueId, new Date(), "Income reversal");
+  const collected = await getIncomeCollectedAmount(companyIncomeUniqueId);
   const reason = String(body.reason || "Reversed by company finance").trim();
   const note = `[REVERSED] ${reason}`;
   await db().query(
@@ -1221,16 +1479,31 @@ const reverseCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
     [currentDate(), note, note, companyIncomeUniqueId],
   );
   // Reverse a previously settled cash income in the daily balance.
-  if (row.settlementStatus === "SETTLED") {
+  const reversedAmount =
+    row.settlementStatus === "SETTLED"
+      ? collected > 0
+        ? collected
+        : roundMoney(row.companyIncomeAmount)
+      : collected;
+  if (reversedAmount > 0) {
     await applyCompanyBalancePosting({
       companyUniqueId: row.companyUniqueId,
       sourceType: "REVERSAL",
       sourceUniqueId: `${row.companyIncomeUniqueId}:reversal`,
-      amount: -roundMoney(row.companyIncomeAmount),
+      amount: -reversedAmount,
       eventDate: currentDate(),
       description: `Reversal: ${reason}`.slice(0, 255),
     });
   }
+  await logFinanceAudit({
+    companyUniqueId: row.companyUniqueId,
+    action: "INCOME_REVERSED",
+    entityType: "INCOME",
+    entityUniqueId: companyIncomeUniqueId,
+    actorUserUniqueId: user?.userUniqueId,
+    oldValues: { settlementStatus: row.settlementStatus },
+    newValues: { settlementStatus: "REVERSED", reason, reversedAmount },
+  });
   const updated = await getCompanyIncomeRow(companyIncomeUniqueId);
   return { message: "Company income reversed", data: updated };
 };
@@ -1409,6 +1682,7 @@ module.exports = {
   getCompanyBalanceHistory,
   rebuildCompanyBalancePostings,
   settleCompanyIncome,
+  markSupporterPayoutPaid,
   reverseCompanyIncome,
   recordJourneyCompanyIncome,
   computeCompanyIncome,

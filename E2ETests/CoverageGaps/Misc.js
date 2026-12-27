@@ -467,6 +467,25 @@ const runMiscCoverageTests = async () => {
   await testSmsSenderCrud();
   await testVehicleStatusTypeCrud();
   await testBannedUserDeactivate();
+  await testCompanyVehicleOwnershipDeleteGuard();
 };
 
-module.exports = { runMiscCoverageTests };
+const testCompanyVehicleOwnershipDeleteGuard = async () => {
+  const label = "DELETE /api/company/vehicleOwnerships/:ownershipUniqueId";
+  const { token, companyUniqueId } = await companyContext();
+  if (!token || !companyUniqueId) {
+    return report.skip(label, "no company token/companyUniqueId");
+  }
+  const ownershipUniqueId = require("uuid").v4();
+  await expectStatus(
+    label,
+    () =>
+      axios.delete(
+        backendURL + `/api/company/vehicleOwnerships/${ownershipUniqueId}`,
+        authConfig(token),
+      ),
+    404,
+  );
+};
+
+module.exports = { runMiscCoverageTests, testCompanyVehicleOwnershipDeleteGuard };

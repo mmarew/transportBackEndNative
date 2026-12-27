@@ -3,6 +3,9 @@
 const ServerResponder = require("../Utils/ServerResponder");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 const companyFinance = require("../Services/CompanyFinance/companyFinance.service");
+const companyFinanceReports = require("../Services/CompanyFinance/companyFinanceReports.service");
+const companyFinanceControl = require("../Services/CompanyFinance/companyFinanceControl.service");
+const companyFinanceAccounts = require("../Services/CompanyFinance/companyFinanceAccounts.service");
 
 exports.listExpenseTypes = async (req, res, next) => {
   try {
@@ -172,6 +175,123 @@ exports.updateCommissionRate = async (req, res, next) => {
         req.body,
         req.user,
       ),
+    );
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.markSupporterPayoutPaid = async (req, res, next) => {
+  try {
+    const result = await executeInTransaction(() =>
+      companyFinance.markSupporterPayoutPaid(
+        req.params.companyIncomeUniqueId,
+        req.body,
+        req.user,
+      ),
+    );
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.getReport = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await companyFinanceReports.getFinanceReports(req.query, req.user),
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.exportReport = async (req, res, next) => {
+  try {
+    const { filename, csv } = await companyFinanceReports.exportFinanceReportCsv(
+      req.query,
+      req.user,
+    );
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.send(csv);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.listAuditLogs = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await companyFinanceControl.listFinanceAuditLogs(req.query, req.user),
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.getPeriodLock = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await companyFinanceControl.getPeriodLock(req.query, req.user),
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.updatePeriodLock = async (req, res, next) => {
+  try {
+    const result = await executeInTransaction(() =>
+      companyFinanceControl.setPeriodLock(req.body, req.user),
+    );
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.listAccounts = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await companyFinanceAccounts.listAccounts(req.query, req.user),
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.createAccount = async (req, res, next) => {
+  try {
+    const result = await executeInTransaction(() =>
+      companyFinanceAccounts.createAccount(req.body, req.user),
+    );
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.listTransfers = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await companyFinanceAccounts.listTransfers(req.query, req.user),
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.createTransfer = async (req, res, next) => {
+  try {
+    const result = await executeInTransaction(() =>
+      companyFinanceAccounts.createTransfer(req.body, req.user),
     );
     ServerResponder(res, result);
   } catch (error) {

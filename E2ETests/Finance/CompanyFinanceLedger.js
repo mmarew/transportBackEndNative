@@ -84,6 +84,8 @@ const runCompanyFinanceLedgerTests = async () => {
 
   const createdExpenseIds = [];
   const createdIncomeIds = [];
+  const createdAccountIds = [];
+  const stamp = `${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
   try {
     const [typesRes, incomeTypesRes] = await Promise.all([
@@ -153,6 +155,7 @@ const runCompanyFinanceLedgerTests = async () => {
         companyUniqueId,
         incomeTypeKey: "OTHER_MINOR_INCOME",
         grossAmount: 500,
+        receiptNumber: "E2E-" + stamp,
         reference: "E2E-INCOME-" + Date.now(),
         idempotencyKey: "e2e-income-" + uuidv4(),
       },
@@ -179,6 +182,7 @@ const runCompanyFinanceLedgerTests = async () => {
         vehicleRelation: "SUPPORTER",
         jobSource: "SUPPORTER_DIRECT",
         settlementStatus: "ACCRUED",
+        receiptNumber: "E2E-ACC-" + stamp,
         reference: "E2E-ACCRUED-" + Date.now(),
         idempotencyKey: "e2e-accrued-" + uuidv4(),
       },
@@ -239,6 +243,289 @@ const runCompanyFinanceLedgerTests = async () => {
     } else {
       report.fail("GET /company-finance/incomes lists created income rows", "accrued row not found");
     }
+
+    // ── Expense update + attachment link ────────────────────────────────────
+    if (expense?.companyExpenseUniqueId) {
+      const updatedExpenseRes = await axios.patch(
+        BASE + "/expenses/" + expense.companyExpenseUniqueId,
+        {
+          amount: 150,
+          attachmentUrl: "https://example.com/e2e-receipt.pdf",
+        },
+        authConfig(token),
+      );
+      const updatedExpense = updatedExpenseRes.data?.data;
+      if (
+        Number(updatedExpense?.amount) === 150 &&
+        String(updatedExpense?.attachmentUrl || "").includes("e2e-receipt.pdf")
+      ) {
+        report.pass("PATCH /company-finance/expenses/:id updates amount and attachment");
+      } else {
+        report.fail("PATCH /company-finance/expenses/:id updates amount and attachment", JSON.stringify(updatedExpense || {}));
+      }
+    }
+
+    // ── Expense delete ──────────────────────────────────────────────────────
+    const deleteExpenseRes = await axios.post(
+      BASE + "/expenses",
+      {
+        companyUniqueId,
+        expenseTypeKey: "OTHER",
+        amount: 5,
+        reference: "E2E-DELETE-" + stamp,
+      },
+      authConfig(token),
+    );
+    const deleteExpense = deleteExpenseRes.data?.data;
+    if (deleteExpense?.companyExpenseUniqueId) {
+      await axios.delete(
+        BASE + "/expenses/" + deleteExpense.companyExpenseUniqueId,
+        authConfig(token),
+      );
+      const afterDelete = await axios.get(BASE + "/expenses", {
+        ...authConfig(token),
+        params: { companyUniqueId, limit: 100 },
+      });
+      const stillThere = (afterDelete.data?.data || []).some(
+        (row) => row.companyExpenseUniqueId === deleteExpense.companyExpenseUniqueId,
+      );
+      if (!stillThere) report.pass("DELETE /company-finance/expenses/:id hides the row");
+      else report.fail("DELETE /company-finance/expenses/:id hides the row", "row still listed");
+    } else {
+      report.fail("DELETE /company-finance/expenses/:id hides the row", "could not create temp expense");
+    }
+
+    // ── Balance + posting history ────────────────────────────────────────────
+    const balanceRes = await axios.get(BASE + "/balance", {
+      ...authConfig(token),
+      params: { companyUniqueId },
+    });
+    if (balanceRes.data?.data?.currency === "ETB") {
+      report.pass("GET /company-finance/balance returns the company ledger balance");
+    } else {
+      report.fail("GET /company-finance/balance returns the company ledger balance", JSON.stringify(balanceRes.data || {}));
+    }
+    const postingsRes = await axios.get(BASE + "/balance/postings", {
+      ...authConfig(token),
+      params: { companyUniqueId, limit: 5 },
+    });
+    if (Array.isArray(postingsRes.data?.data)) {
+      report.pass("GET /company-finance/balance/postings returns posting rows");
+    } else {
+      report.fail("GET /company-finance/balance/postings returns posting rows", "data is not an array");
+    }
+    const legacyPostingsRes = await axios.get(BASE + "/balance/daily", {
+      ...authConfig(token),
+      params: { companyUniqueId, limit: 5 },
+    });
+    if (Array.isArray(legacyPostingsRes.data?.data)) {
+      report.pass("GET /company-finance/balance/daily legacy alias returns posting rows");
+    } else {
+      report.fail("GET /company-finance/balance/daily legacy alias returns posting rows", "data is not an array");
+    }
+
+    // ── Reports + CSV export ─────────────────────────────────────────────────
+    const reportRes = await axios.get(BASE + "/reports/summary", {
+      ...authConfig(token),
+      params: { companyUniqueId },
+    });
+    const summary = reportRes.data?.data?.summary;
+    if (summary?.income && summary?.expenses && summary?.vat) {
+      report.pass("GET /company-finance/reports/summary returns income/expense/VAT summary");
+    } else {
+      report.fail("GET /company-finance/reports/summary returns income/expense/VAT summary", JSON.stringify(reportRes.data || {}));
+    }
+    const csvRes = await axios.get(BASE + "/reports/export", {
+      ...authConfig(token),
+      params: { companyUniqueId },
+      responseType: "text",
+    });
+    if (typeof csvRes.data === "string" && csvRes.data.includes("Company finance report")) {
+      report.pass("GET /company-finance/reports/export returns CSV");
+    } else {
+      report.fail("GET /company-finance/reports/export returns CSV", "CSV header missing");
+    }
+
+    // ── Audit log + period lock ──────────────────────────────────────────────
+    const auditRes = await axios.get(BASE + "/audit-logs", {
+      ...authConfig(token),
+      params: { companyUniqueId, limit: 5 },
+    });
+    if (Array.isArray(auditRes.data?.data)) {
+      report.pass("GET /company-finance/audit-logs returns audit rows");
+    } else {
+      report.fail("GET /company-finance/audit-logs returns audit rows", "data is not an array");
+    }
+    const lockRes = await axios.put(
+      BASE + "/period-lock",
+      { companyUniqueId, lockedThroughDate: "2000-01-01" },
+      authConfig(token),
+    );
+    if (String(lockRes.data?.data?.lockedThroughDate || "").startsWith("2000-01-01")) {
+      report.pass("PUT /company-finance/period-lock sets a locked-through date");
+    } else {
+      report.fail("PUT /company-finance/period-lock sets a locked-through date", JSON.stringify(lockRes.data || {}));
+    }
+    const lockGetRes = await axios.get(BASE + "/period-lock", {
+      ...authConfig(token),
+      params: { companyUniqueId },
+    });
+    const lockedValue = lockGetRes.data?.data?.lockedThroughDate;
+    const lockedDay = lockedValue
+      ? new Date(lockedValue).toLocaleDateString("en-CA", {
+          timeZone: "Africa/Addis_Ababa",
+        })
+      : "";
+    if (lockedDay === "2000-01-01") {
+      report.pass("GET /company-finance/period-lock reads the locked-through date");
+    } else {
+      report.fail("GET /company-finance/period-lock reads the locked-through date", JSON.stringify(lockGetRes.data || {}));
+    }
+    const unlockRes = await axios.put(
+      BASE + "/period-lock",
+      { companyUniqueId, lockedThroughDate: null },
+      authConfig(token),
+    );
+    if (!unlockRes.data?.data?.lockedThroughDate) {
+      report.pass("PUT /company-finance/period-lock unlocks the period");
+    } else {
+      report.fail("PUT /company-finance/period-lock unlocks the period", JSON.stringify(unlockRes.data || {}));
+    }
+
+    // ── Cash/bank accounts + transfers ───────────────────────────────────────
+    const accountsRes = await axios.get(BASE + "/accounts", {
+      ...authConfig(token),
+      params: { companyUniqueId },
+    });
+    const accountRows = accountsRes.data?.data || [];
+    if (Array.isArray(accountRows) && accountRows.length > 0) {
+      report.pass("GET /company-finance/accounts returns at least one account");
+    } else {
+      report.fail("GET /company-finance/accounts returns at least one account", "no accounts returned");
+    }
+    const accountRes = await axios.post(
+      BASE + "/accounts",
+      {
+        companyUniqueId,
+        accountName: "E2E Cash " + stamp,
+        accountType: "CASH",
+      },
+      authConfig(token),
+    );
+    const account = accountRes.data?.data;
+    if (account?.accountUniqueId) {
+      createdAccountIds.push(account.accountUniqueId);
+      report.pass("POST /company-finance/accounts creates a cash account");
+    } else {
+      report.fail("POST /company-finance/accounts creates a cash account", JSON.stringify(accountRes.data || {}));
+    }
+    const transfersRes = await axios.get(BASE + "/transfers", {
+      ...authConfig(token),
+      params: { companyUniqueId, limit: 5 },
+    });
+    if (Array.isArray(transfersRes.data?.data)) {
+      report.pass("GET /company-finance/transfers returns transfer rows");
+    } else {
+      report.fail("GET /company-finance/transfers returns transfer rows", "data is not an array");
+    }
+    if (account?.accountUniqueId) {
+      try {
+        await axios.post(
+          BASE + "/transfers",
+          {
+            companyUniqueId,
+            fromAccountUniqueId: account.accountUniqueId,
+            toAccountUniqueId: account.accountUniqueId,
+            amount: 1,
+          },
+          authConfig(token),
+        );
+        report.fail("POST /company-finance/transfers rejects the same source and destination", "expected 400");
+      } catch (transferError) {
+        if (statusOf(transferError) === 400) {
+          report.guard("POST /company-finance/transfers rejects the same source and destination", 400);
+        } else {
+          report.fail("POST /company-finance/transfers rejects the same source and destination", "expected 400, got " + statusOf(transferError));
+        }
+      }
+    }
+
+    // ── Partial income collection ────────────────────────────────────────────
+    const partialRes = await axios.post(
+      BASE + "/incomes",
+      {
+        companyUniqueId,
+        incomeTypeKey: "OTHER_MINOR_INCOME",
+        grossAmount: 200,
+        settlementStatus: "ACCRUED",
+        receiptNumber: "E2E-PART-" + stamp,
+        reference: "E2E-PARTIAL-" + stamp,
+        idempotencyKey: "e2e-partial-" + uuidv4(),
+      },
+      authConfig(token),
+    );
+    const partial = partialRes.data?.data;
+    if (partial?.companyIncomeUniqueId) {
+      createdIncomeIds.push(partial.companyIncomeUniqueId);
+      const firstPay = await axios.post(
+        BASE + "/incomes/" + partial.companyIncomeUniqueId + "/settle",
+        { amount: 50, settlementReference: "E2E-PART-1" },
+        authConfig(token),
+      );
+      if (
+        Number(firstPay.data?.data?.collectedAmount) === 50 &&
+        firstPay.data?.data?.settlementStatus === "ACCRUED"
+      ) {
+        report.pass("POST /company-finance/incomes/:id/settle records a partial payment");
+      } else {
+        report.fail("POST /company-finance/incomes/:id/settle records a partial payment", JSON.stringify(firstPay.data || {}));
+      }
+      const secondPay = await axios.post(
+        BASE + "/incomes/" + partial.companyIncomeUniqueId + "/settle",
+        { amount: 150, settlementReference: "E2E-PART-2" },
+        authConfig(token),
+      );
+      if (secondPay.data?.data?.settlementStatus === "SETTLED") {
+        report.pass("POST /company-finance/incomes/:id/settle closes the balance");
+      } else {
+        report.fail("POST /company-finance/incomes/:id/settle closes the balance", JSON.stringify(secondPay.data || {}));
+      }
+    } else {
+      report.fail("POST /company-finance/incomes/:id/settle records a partial payment", "could not create accrued income");
+    }
+
+    // ── Supporter payout status ──────────────────────────────────────────────
+    const payoutIncomeRes = await axios.post(
+      BASE + "/incomes",
+      {
+        companyUniqueId,
+        incomeTypeKey: "SUPPORTER_COMMISSION_DIRECT",
+        grossAmount: 1000,
+        commissionRatePercent: 1.5,
+        vehicleRelation: "SUPPORTER",
+        jobSource: "SUPPORTER_DIRECT",
+        settlementStatus: "ACCRUED",
+        receiptNumber: "E2E-PAYOUT-" + stamp,
+        idempotencyKey: "e2e-payout-" + uuidv4(),
+      },
+      authConfig(token),
+    );
+    const payoutIncome = payoutIncomeRes.data?.data;
+    if (payoutIncome?.companyIncomeUniqueId) {
+      createdIncomeIds.push(payoutIncome.companyIncomeUniqueId);
+      const payoutRes = await axios.post(
+        BASE + "/incomes/" + payoutIncome.companyIncomeUniqueId + "/supporter-payout",
+        { reference: "E2E-PAYOUT-" + stamp },
+        authConfig(token),
+      );
+      if (payoutRes.data?.data?.supporterPayoutStatus === "PAID") {
+        report.pass("POST /company-finance/incomes/:id/supporter-payout marks payout PAID");
+      } else {
+        report.fail("POST /company-finance/incomes/:id/supporter-payout marks payout PAID", JSON.stringify(payoutRes.data || {}));
+      }
+    } else {
+      report.fail("POST /company-finance/incomes/:id/supporter-payout marks payout PAID", "could not create supporter income");
+    }
   } catch (err) {
     report.fail("Company finance ledger flow", errMsg(err));
   } finally {
@@ -248,6 +535,9 @@ const runCompanyFinanceLedgerTests = async () => {
     }
     for (const id of createdExpenseIds.filter(Boolean)) {
       try { await pool.query("DELETE FROM CompanyExpense WHERE companyExpenseUniqueId = ?", [id]); } catch (cleanupError) { void cleanupError; }
+    }
+    for (const id of createdAccountIds.filter(Boolean)) {
+      try { await pool.query("DELETE FROM CompanyFinanceAccount WHERE accountUniqueId = ?", [id]); } catch (cleanupError) { void cleanupError; }
     }
   }
 };

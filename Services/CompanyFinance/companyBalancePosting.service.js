@@ -35,6 +35,7 @@ const formatPosting = (row, companyUniqueId) => ({
   companyUniqueId: row?.companyUniqueId || companyUniqueId,
   sourceType: row?.sourceType || null,
   sourceUniqueId: row?.sourceUniqueId || null,
+  accountUniqueId: row?.accountUniqueId || null,
   balanceDate: row?.balanceDate || null,
   sourceDate: row?.sourceDate || null,
   amount: toNumber(row?.amount),
@@ -65,11 +66,12 @@ const getCurrentCompanyBalance = async (companyUniqueId, executor = db()) => {
  *
  * @param {Object} params
  * @param {string} params.companyUniqueId
- * @param {"INCOME"|"EXPENSE"|"REVERSAL"} params.sourceType
+ * @param {"INCOME"|"EXPENSE"|"REVERSAL"|"OPENING"|"TRANSFER"} params.sourceType
  * @param {string} params.sourceUniqueId - unique ID of the income/expense/payment row
  * @param {number} params.amount - positive for income, negative for expense/reversal
  * @param {string|Date} [params.eventDate] - actual payment/spend date (EAT)
  * @param {string} [params.description]
+ * @param {string} [params.accountUniqueId] - optional cash/bank account link
  */
 const applyCompanyBalancePosting = async ({
   companyUniqueId,
@@ -78,13 +80,16 @@ const applyCompanyBalancePosting = async ({
   amount,
   eventDate,
   description,
+  accountUniqueId,
 }) => {
   if (!companyUniqueId || !sourceUniqueId) {
     throw new AppError("companyUniqueId and sourceUniqueId are required", AppError.BAD_REQUEST);
   }
   const signedAmount = roundMoney(toNumber(amount));
   if (!Number.isFinite(signedAmount) || signedAmount === 0) return null;
-  if (!["INCOME", "EXPENSE", "REVERSAL"].includes(sourceType)) {
+  if (
+    !["INCOME", "EXPENSE", "REVERSAL", "OPENING", "TRANSFER"].includes(sourceType)
+  ) {
     throw new AppError("Invalid balance posting sourceType", AppError.BAD_REQUEST);
   }
 
@@ -122,8 +127,11 @@ const applyCompanyBalancePosting = async ({
     `INSERT IGNORE INTO CompanyBalancePosting
        (companyBalancePostingUniqueId, companyUniqueId, sourceType,
         sourceUniqueId, sourceDate, amount, openingBalance, closingBalance,
-        balanceDate, description)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        balanceDate, description, accountUniqueId)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+       COALESCE(?, (SELECT accountUniqueId FROM CompanyFinanceAccount
+                     WHERE companyUniqueId = ? AND isActive = 1
+                     ORDER BY companyFinanceAccountId ASC LIMIT 1)))`,
     [
       uuidv4(),
       companyUniqueId,
@@ -135,6 +143,8 @@ const applyCompanyBalancePosting = async ({
       closingBalance,
       balanceDate,
       description ? String(description).slice(0, 255) : null,
+      accountUniqueId || null,
+      companyUniqueId,
     ],
   );
   if (!inserted.affectedRows) {
@@ -145,6 +155,7 @@ const applyCompanyBalancePosting = async ({
     posted: true,
     balance: {
       companyUniqueId,
+      accountUniqueId: accountUniqueId || null,
       balanceDate,
       amount: signedAmount,
       openingBalance,

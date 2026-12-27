@@ -1,0 +1,322 @@
+"use strict";
+
+const { v4: uuidv4 } = require("uuid");
+const { pool } = require("../../Middleware/Database.config");
+const { transactionStorage } = require("../../Utils/TransactionContext");
+const { currentDate } = require("../../Utils/CurrentDate");
+const AppError = require("../../Utils/AppError");
+const { roundMoney } = require("./companyFinance.math");
+const { applyCompanyBalancePosting, toEatDate } = require("./companyBalancePosting.service");
+const { logFinanceAudit } = require("./companyFinanceControl.service");
+
+const db = () => transactionStorage.getStore() || pool;
+
+const lazyFinance = () => require("./companyFinance.service");
+
+const ACCOUNT_TYPES = ["CASH", "BANK", "MOBILE_MONEY", "OTHER"];
+
+const formatAccount = (row) => ({
+  accountUniqueId: row.accountUniqueId,
+  companyUniqueId: row.companyUniqueId,
+  accountName: row.accountName,
+  accountType: row.accountType,
+  isActive: Number(row.isActive) === 1,
+  balance: roundMoney(row.balance),
+  createdAt: row.createdAt || null,
+  updatedAt: row.updatedAt || null,
+  currency: "ETB",
+});
+
+/**
+ * Ensure the company has at least one active account. Existing unlinked
+ * postings are moved into this default "Cash" account.
+ */
+const ensureDefaultAccount = async (companyUniqueId, executor = db()) => {
+  const [existing] = await executor.query(
+    `SELECT accountUniqueId FROM CompanyFinanceAccount
+      WHERE companyUniqueId = ? AND isActive = 1
+      ORDER BY companyFinanceAccountId ASC LIMIT 1`,
+    [companyUniqueId],
+  );
+  if (existing?.[0]?.accountUniqueId) return existing[0].accountUniqueId;
+  const accountUniqueId = uuidv4();
+  const now = currentDate();
+  await executor.query(
+    `INSERT INTO CompanyFinanceAccount
+       (accountUniqueId, companyUniqueId, accountName, accountType, isActive, createdAt)
+     VALUES (?, ?, 'Cash', 'CASH', 1, ?)`,
+    [accountUniqueId, companyUniqueId, now],
+  );
+  await executor.query(
+    `UPDATE CompanyBalancePosting SET accountUniqueId = ?
+      WHERE companyUniqueId = ? AND accountUniqueId IS NULL`,
+    [accountUniqueId, companyUniqueId],
+  );
+  return accountUniqueId;
+};
+
+const getAccountRow = async (accountUniqueId, companyUniqueId) => {
+  const [rows] = await db().query(
+    `SELECT * FROM CompanyFinanceAccount
+      WHERE accountUniqueId = ? AND companyUniqueId = ? AND isActive = 1 LIMIT 1`,
+    [accountUniqueId, companyUniqueId],
+  );
+  return rows?.[0] || null;
+};
+
+const getAccountBalance = async (accountUniqueId, companyUniqueId, executor = db()) => {
+  const [rows] = await executor.query(
+    `SELECT COALESCE(SUM(amount), 0) AS balance FROM CompanyBalancePosting
+      WHERE companyUniqueId = ? AND accountUniqueId = ?`,
+    [companyUniqueId, accountUniqueId],
+  );
+  return roundMoney(rows?.[0]?.balance);
+};
+
+const listAccounts = async (filters = {}, user) => {
+  const finance = lazyFinance();
+  const companyUniqueId = await finance.resolveCompanyUniqueIdForUser(
+    user,
+    filters.companyUniqueId,
+  );
+  await ensureDefaultAccount(companyUniqueId);
+  const [rows] = await db().query(
+    `SELECT a.*,
+            COALESCE((SELECT SUM(p.amount) FROM CompanyBalancePosting p
+                       WHERE p.companyUniqueId = a.companyUniqueId
+                         AND p.accountUniqueId = a.accountUniqueId), 0) AS balance
+       FROM CompanyFinanceAccount a
+      WHERE a.companyUniqueId = ? AND a.isActive = 1
+      ORDER BY a.companyFinanceAccountId ASC`,
+    [companyUniqueId],
+  );
+  return { message: "success", data: rows.map(formatAccount) };
+};
+
+const createAccount = async (body = {}, user) => {
+  const finance = lazyFinance();
+  const companyUniqueId = await finance.resolveCompanyUniqueIdForUser(
+    user,
+    body.companyUniqueId,
+    { requireManager: true },
+  );
+  const accountName = String(body.accountName || "").trim();
+  if (!accountName) {
+    throw new AppError("Account name is required", AppError.BAD_REQUEST);
+  }
+  const accountType = String(body.accountType || "CASH").toUpperCase();
+  if (!ACCOUNT_TYPES.includes(accountType)) {
+    throw new AppError("Invalid account type", AppError.BAD_REQUEST);
+  }
+  await ensureDefaultAccount(companyUniqueId);
+
+  const [duplicate] = await db().query(
+    `SELECT companyFinanceAccountId FROM CompanyFinanceAccount
+      WHERE companyUniqueId = ? AND LOWER(accountName) = LOWER(?) AND isActive = 1
+      LIMIT 1`,
+    [companyUniqueId, accountName],
+  );
+  if (duplicate?.length) {
+    throw new AppError("An account with this name already exists", AppError.BAD_REQUEST);
+  }
+
+  const accountUniqueId = uuidv4();
+  const now = currentDate();
+  await db().query(
+    `INSERT INTO CompanyFinanceAccount
+       (accountUniqueId, companyUniqueId, accountName, accountType,
+        isActive, createdBy, createdAt)
+     VALUES (?, ?, ?, ?, 1, ?, ?)`,
+    [
+      accountUniqueId,
+      companyUniqueId,
+      accountName.slice(0, 100),
+      accountType,
+      user?.userUniqueId || null,
+      now,
+    ],
+  );
+
+  const openingBalance = roundMoney(body.openingBalance || 0);
+  if (openingBalance > 0) {
+    const openingDate = body.openingDate || now;
+    await applyCompanyBalancePosting({
+      companyUniqueId,
+      sourceType: "OPENING",
+      sourceUniqueId: `${accountUniqueId}:opening`,
+      amount: openingBalance,
+      eventDate: openingDate,
+      description: `Opening balance: ${accountName}`,
+      accountUniqueId,
+    });
+  }
+
+  await logFinanceAudit({
+    companyUniqueId,
+    action: "ACCOUNT_CREATED",
+    entityType: "ACCOUNT",
+    entityUniqueId: accountUniqueId,
+    actorUserUniqueId: user?.userUniqueId,
+    newValues: { accountName, accountType, openingBalance },
+  });
+
+  const balance = await getAccountBalance(accountUniqueId, companyUniqueId);
+  const [rows] = await db().query(
+    `SELECT * FROM CompanyFinanceAccount WHERE accountUniqueId = ? LIMIT 1`,
+    [accountUniqueId],
+  );
+  return {
+    message: "Finance account created",
+    data: formatAccount({ ...(rows?.[0] || {}), balance }),
+  };
+};
+
+const listTransfers = async (filters = {}, user) => {
+  const finance = lazyFinance();
+  const companyUniqueId = await finance.resolveCompanyUniqueIdForUser(
+    user,
+    filters.companyUniqueId,
+  );
+  const page = Math.max(1, Number(filters.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(filters.limit) || 20));
+  const offset = (page - 1) * limit;
+  const [countRows] = await db().query(
+    `SELECT COUNT(*) AS total FROM CompanyFinanceTransfer
+      WHERE companyUniqueId = ?`,
+    [companyUniqueId],
+  );
+  const [rows] = await db().query(
+    `SELECT t.*,
+            fa.accountName AS fromAccountName,
+            ta.accountName AS toAccountName,
+            COALESCE(NULLIF(u.fullName, ''), u.phoneNumber) AS createdByName
+       FROM CompanyFinanceTransfer t
+       JOIN CompanyFinanceAccount fa ON fa.accountUniqueId = t.fromAccountUniqueId
+       JOIN CompanyFinanceAccount ta ON ta.accountUniqueId = t.toAccountUniqueId
+       LEFT JOIN Users u ON u.userUniqueId = t.createdBy
+      WHERE t.companyUniqueId = ?
+      ORDER BY t.transferDate DESC, t.companyFinanceTransferId DESC
+      LIMIT ? OFFSET ?`,
+    [companyUniqueId, limit, offset],
+  );
+  return {
+    message: "success",
+    data: rows.map((row) => ({
+      ...row,
+      amount: roundMoney(row.amount),
+    })),
+    pagination: { page, limit, total: Number(countRows?.[0]?.total || 0) },
+  };
+};
+
+const createTransfer = async (body = {}, user) => {
+  const finance = lazyFinance();
+  const companyUniqueId = await finance.resolveCompanyUniqueIdForUser(
+    user,
+    body.companyUniqueId,
+    { requireManager: true },
+  );
+  const fromAccountUniqueId = body.fromAccountUniqueId;
+  const toAccountUniqueId = body.toAccountUniqueId;
+  if (!fromAccountUniqueId || !toAccountUniqueId) {
+    throw new AppError("Source and destination accounts are required", AppError.BAD_REQUEST);
+  }
+  if (fromAccountUniqueId === toAccountUniqueId) {
+    throw new AppError("Choose two different accounts for a transfer", AppError.BAD_REQUEST);
+  }
+  const fromAccount = await getAccountRow(fromAccountUniqueId, companyUniqueId);
+  const toAccount = await getAccountRow(toAccountUniqueId, companyUniqueId);
+  if (!fromAccount || !toAccount) {
+    throw new AppError("Finance account not found", AppError.NOT_FOUND);
+  }
+  const amount = roundMoney(body.amount);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new AppError("Transfer amount must be greater than zero", AppError.BAD_REQUEST);
+  }
+  const fromBalance = await getAccountBalance(fromAccountUniqueId, companyUniqueId);
+  if (fromBalance < amount) {
+    throw new AppError(
+      `Insufficient balance in ${fromAccount.accountName}`,
+      AppError.BAD_REQUEST,
+    );
+  }
+  const transferUniqueId = uuidv4();
+  const transferDate = toEatDate(body.transferDate || new Date());
+  const now = currentDate();
+  await db().query(
+    `INSERT INTO CompanyFinanceTransfer
+       (transferUniqueId, companyUniqueId, fromAccountUniqueId, toAccountUniqueId,
+        amount, transferDate, reference, note, createdBy, createdAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      transferUniqueId,
+      companyUniqueId,
+      fromAccountUniqueId,
+      toAccountUniqueId,
+      amount,
+      transferDate,
+      body.reference ? String(body.reference).slice(0, 120) : null,
+      body.note ? String(body.note).slice(0, 500) : null,
+      user?.userUniqueId || null,
+      now,
+    ],
+  );
+  const label = `${fromAccount.accountName} -> ${toAccount.accountName}`;
+  await applyCompanyBalancePosting({
+    companyUniqueId,
+    sourceType: "TRANSFER",
+    sourceUniqueId: `${transferUniqueId}:out`,
+    amount: -amount,
+    eventDate: transferDate,
+    description: `Transfer out: ${label}`,
+    accountUniqueId: fromAccountUniqueId,
+  });
+  await applyCompanyBalancePosting({
+    companyUniqueId,
+    sourceType: "TRANSFER",
+    sourceUniqueId: `${transferUniqueId}:in`,
+    amount,
+    eventDate: transferDate,
+    description: `Transfer in: ${label}`,
+    accountUniqueId: toAccountUniqueId,
+  });
+  await logFinanceAudit({
+    companyUniqueId,
+    action: "ACCOUNT_TRANSFER",
+    entityType: "TRANSFER",
+    entityUniqueId: transferUniqueId,
+    actorUserUniqueId: user?.userUniqueId,
+    newValues: {
+      fromAccountUniqueId,
+      toAccountUniqueId,
+      amount,
+      transferDate,
+      reference: body.reference || null,
+    },
+  });
+  return {
+    message: "Transfer recorded",
+    data: {
+      transferUniqueId,
+      companyUniqueId,
+      fromAccountUniqueId,
+      fromAccountName: fromAccount.accountName,
+      toAccountUniqueId,
+      toAccountName: toAccount.accountName,
+      amount,
+      transferDate,
+      reference: body.reference || null,
+      note: body.note || null,
+      createdBy: user?.userUniqueId || null,
+      createdAt: now,
+    },
+  };
+};
+
+module.exports = {
+  ensureDefaultAccount,
+  listAccounts,
+  createAccount,
+  listTransfers,
+  createTransfer,
+};

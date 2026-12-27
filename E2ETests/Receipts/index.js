@@ -152,6 +152,7 @@ const runReceiptTests = async () => {
   const idempotencyKey = `e2e-${Date.now()}`;
   const offPayload = {
     jobSource: "OFF_PLATFORM",
+    receiptNumber: `JR-E2E-${Date.now()}`,
     jobCompletedAt: new Date().toISOString(),
     serviceDescription: "E2E off-platform transport job",
     originPlace: "Adama",
@@ -356,16 +357,27 @@ const runReceiptTests = async () => {
     console.log("⏩ SKIP: platform journey generate — no completed journey without a receipt");
   } else {
     const journeyUniqueId = journeys[0].journeyUniqueId;
+    const platformReceiptNumber = `JR-PLATFORM-${Date.now()}`;
     const platformRes = await axios.post(
       RECEIPTS_URL + "/generate",
-      { jobSource: "PLATFORM_JOURNEY", journeyUniqueId },
+      {
+        jobSource: "PLATFORM_JOURNEY",
+        journeyUniqueId,
+        receiptNumber: platformReceiptNumber,
+        customerTin: "shipper_dont_have_tin",
+      },
       authConfig(superToken),
     );
     const platformReceipt = platformRes.data?.data;
     assert(platformReceipt?.jobSource === "PLATFORM_JOURNEY", "Platform receipt jobSource is wrong");
     const dupRes = await axios.post(
       RECEIPTS_URL + "/generate",
-      { jobSource: "PLATFORM_JOURNEY", journeyUniqueId },
+      {
+        jobSource: "PLATFORM_JOURNEY",
+        journeyUniqueId,
+        receiptNumber: platformReceiptNumber,
+        customerTin: "shipper_dont_have_tin",
+      },
       authConfig(superToken),
     );
     assert(
