@@ -80,6 +80,18 @@ exports.createIncome = Joi.object({
   reference: Joi.string().trim().max(120).allow("", null).optional(),
   idempotencyKey: Joi.string().trim().max(191).allow("", null).optional(),
   note: Joi.string().trim().max(2000).allow("", null).optional(),
+  receiptNumber: Joi.string().trim().min(1).max(60).required().messages({
+    "any.required": "Receipt number is required",
+    "string.empty": "Receipt number is required",
+    "string.max": "Receipt number must be 60 characters or less",
+  }),
+  customerTin: Joi.string()
+    .trim()
+    .pattern(/^\d{10}$/)
+    .allow("", null)
+    .optional()
+    .messages({ "string.pattern.base": "customerTin must be a 10-digit TIN" }),
+  customerName: Joi.string().trim().max(150).allow("", null).optional(),
 }).or("companyIncomeTypeUniqueId", "incomeTypeKey", "incomeType");
 
 exports.updateManualIncome = Joi.object({

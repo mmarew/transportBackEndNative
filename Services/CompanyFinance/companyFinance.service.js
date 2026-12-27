@@ -317,7 +317,22 @@ const createManualIncome = async (body, user) => {
     body.companyIncomeTypeUniqueId || body.incomeTypeKey || body.incomeType,
   );
   const grossAmount = roundMoney(body.grossAmount ?? body.amount);
-  const companyIncomeAmount = roundMoney(body.companyIncomeAmount ?? grossAmount);
+  const commissionRate =
+    body.commissionRatePercent === undefined || body.commissionRatePercent === null
+      ? null
+      : Number(body.commissionRatePercent);
+  // Commission rate is the single source of truth for the split. Shares are
+  // derived from it when a rate is given; otherwise keep the old defaults.
+  const companyIncomeAmount =
+    commissionRate === null
+      ? roundMoney(body.companyIncomeAmount ?? grossAmount)
+      : roundMoney((grossAmount * commissionRate) / 100);
+  const supporterPayoutAmount =
+    commissionRate === null
+      ? body.supporterPayoutAmount === undefined || body.supporterPayoutAmount === null
+        ? null
+        : roundMoney(body.supporterPayoutAmount)
+      : roundMoney(grossAmount - companyIncomeAmount);
   const record = {
     companyIncomeUniqueId: uuidv4(),
     companyUniqueId,
@@ -330,14 +345,8 @@ const createManualIncome = async (body, user) => {
     driverUserUniqueId: body.driverUserUniqueId || null,
     grossAmount,
     companyIncomeAmount,
-    supporterPayoutAmount:
-      body.supporterPayoutAmount === undefined || body.supporterPayoutAmount === null
-        ? null
-        : roundMoney(body.supporterPayoutAmount),
-    commissionRatePercent:
-      body.commissionRatePercent === undefined || body.commissionRatePercent === null
-        ? null
-        : Number(body.commissionRatePercent),
+    supporterPayoutAmount,
+    commissionRatePercent: commissionRate,
     vehicleRelation: body.vehicleRelation || "UNKNOWN",
     jobSource: body.jobSource || "MANUAL",
     // Manual income normally records money actually received; ACCRUED can be
@@ -383,9 +392,30 @@ const createManualIncome = async (body, user) => {
       description: `Income: ${incomeType.incomeTypeKey}`,
     });
   }
+
+  // Every manual income gets one linked receipt, keyed by the income UUID.
+  // This runs in the same transaction; a receipt failure rolls back the income.
+  const receiptService = require("../Receipts/receipt.service");
+  const receiptResult = await receiptService.generateReceipt(
+    {
+      jobSource: "MANUAL_INCOME",
+      companyIncomeUniqueId: record.companyIncomeUniqueId,
+      receiptNumber: body.receiptNumber,
+      customerTin: body.customerTin || undefined,
+      customerName: body.customerName || undefined,
+    },
+    user,
+  );
+  const receipt = receiptResult?.data || {};
   return {
     message: "Company income recorded",
-    data: { ...record, incomeTypeKey: incomeType.incomeTypeKey },
+    data: {
+      ...record,
+      incomeTypeKey: incomeType.incomeTypeKey,
+      jobReciteUniqueId: receipt.jobReciteUniqueId || null,
+      receiptNumber: receipt.receiptNumber || null,
+      receiptStatus: receipt.receiptStatus || null,
+    },
   };
 };
 
@@ -593,6 +623,7 @@ const listIncomes = async (filters, user) => {
             v.licensePlate AS vehiclePlate,
             vt.vehicleTypeName AS vehicleTypeName,
             sr.shipperRequestId, srb.batchId,
+            jr.jobReciteUniqueId, jr.receiptNumber, jr.receiptStatus,
             (SELECT COALESCE(SUM(ce.amount), 0)
                FROM CompanyExpense ce
               WHERE ce.companyUniqueId = i.companyUniqueId
@@ -618,6 +649,9 @@ const listIncomes = async (filters, user) => {
        LEFT JOIN JourneyDecisions jd ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
        LEFT JOIN ShipperRequest sr ON sr.shipperRequestId = jd.shipperRequestId
        LEFT JOIN ShipperRequestBatch srb ON srb.batchUniqueId = sr.shipperRequestBatchUniqueId
+       LEFT JOIN JobRecite jr
+         ON jr.companyIncomeUniqueId = i.companyIncomeUniqueId
+        AND jr.transactionType = 'JOB_COMPLETION'
        ${where}
        ORDER BY i.incomeDate DESC, i.companyIncomeId DESC
        LIMIT ? OFFSET ?`,
@@ -1069,13 +1103,34 @@ const updateManualIncome = async (companyIncomeUniqueId, body, user) => {
   const oldCompanyAmount = roundMoney(row.companyIncomeAmount);
   const newGross =
     body.grossAmount !== undefined ? roundMoney(body.grossAmount) : oldGross;
+  const newRate =
+    body.commissionRatePercent !== undefined
+      ? body.commissionRatePercent === null
+        ? null
+        : Number(body.commissionRatePercent)
+      : row.commissionRatePercent === null || row.commissionRatePercent === undefined
+        ? null
+        : Number(row.commissionRatePercent);
   let newCompanyAmount;
-  if (body.companyIncomeAmount !== undefined) {
-    newCompanyAmount = roundMoney(body.companyIncomeAmount);
-  } else if (body.grossAmount !== undefined && oldCompanyAmount === oldGross) {
-    newCompanyAmount = newGross;
+  let newSupporterPayout;
+  if (newRate !== null) {
+    // Commission rate is the single source of truth for the split.
+    newCompanyAmount = roundMoney((newGross * newRate) / 100);
+    newSupporterPayout = roundMoney(newGross - newCompanyAmount);
   } else {
-    newCompanyAmount = oldCompanyAmount;
+    if (body.companyIncomeAmount !== undefined) {
+      newCompanyAmount = roundMoney(body.companyIncomeAmount);
+    } else if (body.grossAmount !== undefined && oldCompanyAmount === oldGross) {
+      newCompanyAmount = newGross;
+    } else {
+      newCompanyAmount = oldCompanyAmount;
+    }
+    newSupporterPayout =
+      body.supporterPayoutAmount !== undefined
+        ? body.supporterPayoutAmount === null
+          ? null
+          : roundMoney(body.supporterPayoutAmount)
+        : row.supporterPayoutAmount;
   }
 
   await db().query(
@@ -1103,16 +1158,8 @@ const updateManualIncome = async (companyIncomeUniqueId, body, user) => {
         : row.companyIncomeTypeUniqueId,
       newGross,
       newCompanyAmount,
-      body.supporterPayoutAmount !== undefined
-        ? body.supporterPayoutAmount === null
-          ? null
-          : roundMoney(body.supporterPayoutAmount)
-        : row.supporterPayoutAmount,
-      body.commissionRatePercent !== undefined
-        ? body.commissionRatePercent === null
-          ? null
-          : Number(body.commissionRatePercent)
-        : row.commissionRatePercent,
+      newSupporterPayout,
+      newRate,
       body.vehicleRelation !== undefined
         ? body.vehicleRelation
         : row.vehicleRelation,

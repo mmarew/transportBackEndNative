@@ -199,7 +199,7 @@ exports.downloadReceipt = async (req, res, next) => {
 <p><strong>Receipt No:</strong> ${escapeHtml(r.receiptNumber)} &nbsp; <strong>Status:</strong> ${escapeHtml(r.receiptStatus)}</p>
 <p><strong>Date:</strong> ${escapeHtml(r.issuedAt || r.createdAt)}</p>
 <h3>From</h3><p>${escapeHtml(issuer.issuerName || "Platform")}<br/>TIN: ${escapeHtml(issuer.issuerTin)}<br/>VAT: ${escapeHtml(issuer.issuerVatRegistrationNumber)}<br/>${escapeHtml(issuer.issuerAddress)} ${escapeHtml(issuer.issuerPhone)}</p>
-<h3>To (Company)</h3><p>${escapeHtml(c.companyName)}<br/>TIN: ${escapeHtml(c.tin)}<br/>${escapeHtml(c.companyAddress)}<br/>${escapeHtml(c.companyPhone)}</p>
+<h3>To (Customer)</h3><p>${escapeHtml(c.customerName || c.companyName)}<br/>TIN: ${escapeHtml(c.tin)}<br/>${escapeHtml(c.companyAddress)}<br/>${escapeHtml(c.companyPhone)}</p>
 <table><thead><tr><th>Description</th><th>Qty</th><th>Unit</th><th>Amount</th></tr></thead>
 <tbody><tr><td>${escapeHtml(description)}</td><td>${escapeHtml(s.quantity || 1)}</td><td>${escapeHtml(s.unit || "trip")}</td><td>${escapeHtml(r.totalAmount)}</td></tr></tbody></table>
 <p><strong>Net:</strong> ${escapeHtml(r.netAmount)} &nbsp; <strong>VAT (${escapeHtml(r.vatRate)}% ${escapeHtml(r.vatMode)}):</strong> ${escapeHtml(r.vatAmount)} &nbsp; <strong>Total:</strong> ${escapeHtml(r.totalAmount)} ${escapeHtml(r.currency || "ETB")}</p>

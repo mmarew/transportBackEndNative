@@ -431,20 +431,38 @@ describe("company finance ledger validation", () => {
     ).toBeUndefined();
   });
 
-  test("income type and gross amount are mandatory", () => {
+  test("income type, gross amount, and receipt number are mandatory", () => {
     expect(validation.createIncome.validate({ grossAmount: 100 }).error).toBeDefined();
     expect(
       validation.createIncome.validate({
         grossAmount: 100,
         incomeTypeKey: "OTHER_MINOR_INCOME",
       }).error,
+    ).toBeDefined();
+    expect(
+      validation.createIncome.validate({
+        grossAmount: 100,
+        incomeTypeKey: "OTHER_MINOR_INCOME",
+        receiptNumber: "M-001",
+      }).error,
     ).toBeUndefined();
+    expect(
+      validation.createIncome.validate({
+        grossAmount: 100,
+        incomeTypeKey: "OTHER_MINOR_INCOME",
+        receiptNumber: "M-001",
+        customerTin: "12345",
+      }).error,
+    ).toBeDefined();
   });
 
   test("manual income defaults to SETTLED and supports accrual/payment linkage fields", () => {
     const { error, value } = validation.createIncome.validate({
       grossAmount: 100,
       incomeTypeKey: "OTHER_MINOR_INCOME",
+      receiptNumber: "M-001",
+      customerTin: "1234567890",
+      customerName: "Customer A",
       paymentUniqueId: "11111111-1111-4111-8111-111111111111",
     });
     expect(error).toBeUndefined();

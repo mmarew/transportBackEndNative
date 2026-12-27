@@ -370,6 +370,90 @@ async function getReceiptByJob(jobType, jobUniqueId) {
   return rows?.[0] || null;
 }
 
+async function getReceiptByIncome(companyIncomeUniqueId) {
+  const [rows] = await db().query(
+    `SELECT * FROM JobRecite
+      WHERE companyIncomeUniqueId = ? AND transactionType = 'JOB_COMPLETION'
+      LIMIT 1`,
+    [companyIncomeUniqueId],
+  );
+  return rows?.[0] || null;
+}
+
+async function getIncomeForReceipt(companyIncomeUniqueId) {
+  const [rows] = await db().query(
+    `SELECT i.*, t.incomeTypeKey, t.incomeTypeName
+       FROM CompanyIncome i
+       JOIN CompanyIncomeType t
+         ON t.companyIncomeTypeUniqueId = i.companyIncomeTypeUniqueId
+      WHERE i.companyIncomeUniqueId = ? AND i.deletedAt IS NULL
+      LIMIT 1`,
+    [companyIncomeUniqueId],
+  );
+  return rows?.[0] || null;
+}
+
+async function linkReceiptToIncome(conn, jobReciteUniqueId, incomeResult) {
+  const companyIncomeUniqueId = incomeResult?.data?.companyIncomeUniqueId;
+  if (!jobReciteUniqueId || !companyIncomeUniqueId) return;
+  await conn.query(
+    `UPDATE JobRecite
+        SET companyIncomeUniqueId = ?
+      WHERE jobReciteUniqueId = ?
+        AND (companyIncomeUniqueId IS NULL OR companyIncomeUniqueId = ?)`,
+    [companyIncomeUniqueId, jobReciteUniqueId, companyIncomeUniqueId],
+  );
+}
+
+function buildIncomeCustomerSnapshot(company, income, tinFromDocs, manualTin, customerName) {
+  const manual = manualTin ? String(manualTin).trim() : null;
+  const tin = manual || tinFromDocs || null;
+  const tinSource = manual
+    ? "MANUAL_INPUT"
+    : tinFromDocs
+      ? "COMPANY_DOCUMENT"
+      : null;
+  const name = customerName ? String(customerName).trim() : null;
+  return {
+    companyUniqueId: company.companyUniqueId,
+    companyName: name || "Customer",
+    customerName: name,
+    companyRegistrationNumber: company.companyRegistrationNumber,
+    companyPhone: company.companyPhone,
+    companyEmail: company.companyEmail,
+    companyAddress: company.companyAddress,
+    tin,
+    tinSource,
+  };
+}
+
+function buildIncomeServiceSnapshot(income) {
+  return {
+    jobType: "OTHER",
+    jobSource: "MANUAL_INCOME",
+    companyIncomeUniqueId: income.companyIncomeUniqueId,
+    incomeTypeKey: income.incomeTypeKey || null,
+    incomeTypeName: income.incomeTypeName || null,
+    serviceDescription:
+      income.note ||
+      income.reference ||
+      income.incomeTypeName ||
+      income.incomeTypeKey ||
+      "Income service",
+    incomeDate: income.incomeDate || null,
+    reference: income.reference || null,
+    commissionRatePercent:
+      income.commissionRatePercent === null || income.commissionRatePercent === undefined
+        ? null
+        : Number(income.commissionRatePercent),
+    originPlace: null,
+    destinationPlace: null,
+    quantity: null,
+    unit: null,
+    agreedAmount: Number(income.grossAmount || 0),
+  };
+}
+
 function toReceiptResponse(row) {
   if (!row) return row;
   let customerSnapshot = row.customerSnapshot;
@@ -549,13 +633,19 @@ async function generatePlatformReceipt(data, user, conn) {
       return { message: "Receipt already exists", data: toReceiptResponse(finalRow) };
     }
     await markJourneyReceiptIssued(conn, journey.journeyUniqueId, true);
-    await recordJourneyIncomeOnIssue(
+    const incomeResult = await recordJourneyIncomeOnIssue(
       journey.journeyUniqueId,
       user,
       now,
       data.commissionRatePercent,
     );
-    return { message: "Receipt generated", data: toReceiptResponse(finalRow) };
+    await linkReceiptToIncome(
+      conn,
+      existing.jobReciteUniqueId,
+      incomeResult,
+    );
+    const linkedRow = await getReceiptByUniqueId(existing.jobReciteUniqueId);
+    return { message: "Receipt generated", data: toReceiptResponse(linkedRow || finalRow) };
   }
 
   const companyJobId = await nextCompanyJobId(companyUniqueId, conn);
@@ -626,14 +716,15 @@ async function generatePlatformReceipt(data, user, conn) {
     throw error;
   }
 
-  const saved = await getReceiptByUniqueId(receiptUniqueId);
   await markJourneyReceiptIssued(conn, journey.journeyUniqueId, true);
-  await recordJourneyIncomeOnIssue(
+  const incomeResult = await recordJourneyIncomeOnIssue(
     journey.journeyUniqueId,
     user,
     now,
     data.commissionRatePercent,
   );
+  await linkReceiptToIncome(conn, receiptUniqueId, incomeResult);
+  const saved = await getReceiptByUniqueId(receiptUniqueId);
   return { message: "Receipt generated", data: toReceiptResponse(saved) };
 }
 
@@ -1059,15 +1150,182 @@ async function generateOffPlatformReceipt(data, user, conn) {
     throw error;
   }
 
-  const saved = await getReceiptByUniqueId(receiptUniqueId);
   if (offPlatform.journeyUniqueId) {
-    await recordJourneyIncomeOnIssue(
+    const incomeResult = await recordJourneyIncomeOnIssue(
       offPlatform.journeyUniqueId,
       user,
       now,
       data.commissionRatePercent,
     );
+    await linkReceiptToIncome(conn, receiptUniqueId, incomeResult);
   }
+  const saved = await getReceiptByUniqueId(receiptUniqueId);
+  return { message: "Receipt generated", data: toReceiptResponse(saved) };
+}
+
+async function generateIncomeReceipt(data, user, conn) {
+  const income = await getIncomeForReceipt(data.companyIncomeUniqueId);
+  if (!income) throw new AppError("Income not found", AppError.NOT_FOUND);
+  await assertCanIssueCompanyReceipt(user, income.companyUniqueId);
+  if (String(income.settlementStatus || "").toUpperCase() === "REVERSED") {
+    throw new AppError(
+      "A reversed income cannot get a receipt",
+      AppError.BAD_REQUEST,
+    );
+  }
+
+  const existing = await getReceiptByIncome(income.companyIncomeUniqueId);
+  if (
+    existing &&
+    !["awaiting_company", "pending_fiscal", "fiscal_failed", "draft", "voided"].includes(
+      existing.receiptStatus,
+    )
+  ) {
+    return { message: "Receipt already exists", data: toReceiptResponse(existing) };
+  }
+
+  const company = await getCompany(income.companyUniqueId);
+  if (!company) throw new AppError("Company not found", AppError.NOT_FOUND);
+  const receiptNumber = String(data.receiptNumber || "").trim();
+  await assertReceiptNumberAvailable(
+    conn,
+    receiptNumber,
+    existing?.jobReciteUniqueId,
+  );
+
+  const amount = Number(income.grossAmount);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new AppError("Income amount is missing or invalid", AppError.BAD_REQUEST);
+  }
+  const tax = await getPlatformTaxProfile();
+  const amounts = computeAmounts({
+    amount,
+    vatRate: tax.vatRate ?? 0,
+    vatMode: tax.vatMode || "exclusive",
+  });
+  const currency = income.currency || tax.defaultCurrency || "ETB";
+  const tinFromDocs = await getCompanyTinFromDocuments(income.companyUniqueId);
+  const customerSnapshot = JSON.stringify(
+    buildIncomeCustomerSnapshot(
+      company,
+      income,
+      tinFromDocs,
+      data.customerTin,
+      data.customerName,
+    ),
+  );
+  const serviceSnapshot = JSON.stringify(buildIncomeServiceSnapshot(income));
+  const issuerSnapshot = JSON.stringify(buildIssuerSnapshot(tax));
+  const now = currentDate();
+  const jobCompletedAt = toMysqlDateTime(income.incomeDate) || now;
+
+  if (existing) {
+    const [result] = await conn.query(
+      `UPDATE JobRecite
+          SET receiptNumber = ?, receiptSource = 'MANUAL_GENERATE',
+              generatedByUserUniqueId = ?,
+              vatRate = ?, vatMode = ?, netAmount = ?, vatAmount = ?, totalAmount = ?, currency = ?,
+              customerSnapshot = ?, serviceSnapshot = ?, issuerSnapshot = ?,
+              fiscalIdempotencyKey = ?, fiscalStatus = ?,
+              jobCompletedAt = ?,
+              receiptStatus = ?, issuedAt = ?, issuedByUserUniqueId = ?,
+              voidedAt = NULL, voidedByUserUniqueId = NULL, voidReason = NULL,
+              updatedAt = ?, updatedBy = ?
+        WHERE jobReciteUniqueId = ? AND receiptStatus <> 'issued'`,
+      [
+        receiptNumber,
+        user?.userUniqueId || null,
+        Number(tax.vatRate ?? 0),
+        tax.vatMode || "exclusive",
+        amounts.netAmount,
+        amounts.vatAmount,
+        amounts.totalAmount,
+        currency,
+        customerSnapshot,
+        serviceSnapshot,
+        issuerSnapshot,
+        `income:${income.companyIncomeUniqueId}:JOB_COMPLETION`,
+        fiscalStatusValue(),
+        jobCompletedAt,
+        issueStatusValue(),
+        issuedAtValue(now),
+        issuedByValue(user),
+        now,
+        user?.userUniqueId || null,
+        existing.jobReciteUniqueId,
+      ],
+    );
+    const finalRow = await getReceiptByUniqueId(existing.jobReciteUniqueId);
+    if (result?.affectedRows === 0) {
+      return { message: "Receipt already exists", data: toReceiptResponse(finalRow) };
+    }
+    return { message: "Receipt generated", data: toReceiptResponse(finalRow) };
+  }
+
+  const companyJobId = await nextCompanyJobId(income.companyUniqueId, conn);
+  const receiptUniqueId = uuidv4();
+  const row = {
+    jobReciteUniqueId: receiptUniqueId,
+    receiptNumber,
+    companyUniqueId: income.companyUniqueId,
+    companyJobId,
+    jobType: "OTHER",
+    jobSource: "MANUAL_INCOME",
+    jobUniqueId: income.companyIncomeUniqueId,
+    companyIncomeUniqueId: income.companyIncomeUniqueId,
+    externalJobReference: income.reference || null,
+    idempotencyKey: null,
+    transactionType: "JOB_COMPLETION",
+    receiptStatus: issueStatusValue(),
+    receiptSource: "MANUAL_GENERATE",
+    generatedByUserUniqueId: user?.userUniqueId || null,
+    vatRate: Number(tax.vatRate ?? 0),
+    vatMode: tax.vatMode || "exclusive",
+    netAmount: amounts.netAmount,
+    vatAmount: amounts.vatAmount,
+    totalAmount: amounts.totalAmount,
+    currency,
+    paymentStatus: income.settlementStatus === "SETTLED" ? "paid" : "unpaid",
+    customerSnapshot,
+    serviceSnapshot,
+    issuerSnapshot,
+    fiscalProvider: null,
+    fiscalEnvironment: null,
+    fiscalIdempotencyKey: `income:${income.companyIncomeUniqueId}:JOB_COMPLETION`,
+    fiscalRequestPayload: null,
+    fiscalResponsePayload: null,
+    fiscalReceiptId: null,
+    fiscalReceiptNumber: null,
+    fiscalVerificationCode: null,
+    fiscalQrData: null,
+    fiscalStatus: fiscalStatusValue(),
+    fiscalSubmittedAt: null,
+    fiscalAcknowledgedAt: null,
+    fiscalLastErrorCode: null,
+    fiscalLastErrorMessage: null,
+    fiscalRetryCount: 0,
+    jobCompletedAt,
+    issuedAt: issuedAtValue(now),
+    issuedByUserUniqueId: issuedByValue(user),
+    createdAt: now,
+    createdBy: user?.userUniqueId || null,
+  };
+
+  try {
+    await conn.query(`INSERT INTO JobRecite SET ?`, [row]);
+  } catch (error) {
+    if (error?.code === "ER_DUP_ENTRY") {
+      const existingAfter = await getReceiptByIncome(income.companyIncomeUniqueId);
+      if (existingAfter) {
+        return {
+          message: "Receipt already exists",
+          data: toReceiptResponse(existingAfter),
+        };
+      }
+    }
+    throw error;
+  }
+  const saved = await getReceiptByUniqueId(receiptUniqueId);
   return { message: "Receipt generated", data: toReceiptResponse(saved) };
 }
 
@@ -1077,9 +1335,13 @@ async function generateReceipt(data, user) {
 
   // Pure DB work: external EIMS HTTP calls must happen only after this
   // transaction commits (see Controllers/Receipts.controller.js).
-  return jobSource === "PLATFORM_JOURNEY"
-    ? await generatePlatformReceipt(data, user, conn)
-    : await generateOffPlatformReceipt(data, user, conn);
+  if (jobSource === "PLATFORM_JOURNEY") {
+    return await generatePlatformReceipt(data, user, conn);
+  }
+  if (jobSource === "MANUAL_INCOME") {
+    return await generateIncomeReceipt(data, user, conn);
+  }
+  return await generateOffPlatformReceipt(data, user, conn);
 }
 
 /**
@@ -1257,6 +1519,10 @@ async function listReceipts(filters, user) {
     where.push("jobUniqueId = ? AND jobType = 'TRANSPORT_JOURNEY'");
     params.push(filters.journeyUniqueId);
   }
+  if (filters.companyIncomeUniqueId) {
+    where.push("companyIncomeUniqueId = ?");
+    params.push(filters.companyIncomeUniqueId);
+  }
   if (filters.fromDate) {
     where.push("jobCompletedAt >= ?");
     params.push(new Date(filters.fromDate));
@@ -1396,12 +1662,9 @@ async function listPendingJourneyReceipts(filters, user) {
     companyUniqueId,
   ];
 
-  const [countRows] = await db().query(
-    `SELECT COUNT(*) AS total ${baseFrom}`,
-    params,
-  );
-  const [rows] = await db().query(
-    `SELECT
+  const journeySelect = `
+      SELECT
+        'JOURNEY' AS pendingType,
         j.journeyUniqueId, j.journeyDecisionUniqueId, j.journeyCompletedAt,
         jd.shippingCostByDriver, sr.shippingCost,
         sr.shipperRequestId, sr.shipperRequestUniqueId,
@@ -1418,17 +1681,63 @@ async function listPendingJourneyReceipts(filters, user) {
           NULLIF(ownerCo.companyName, ''),
           NULLIF(ownerUser.fullName, ''),
           ownerUser.phoneNumber
-        ) AS vehicleOwnerName
-       ${baseFrom}
-      ORDER BY j.journeyCompletedAt DESC, j.journeyId DESC
+        ) AS vehicleOwnerName,
+        NULL AS companyIncomeUniqueId, NULL AS incomeTypeName,
+        NULL AS incomeReference, NULL AS incomeCommissionRatePercent,
+        NULL AS incomeCurrency
+       ${baseFrom}`;
+  const incomeSelect = `
+      SELECT
+        'INCOME' AS pendingType,
+        NULL AS journeyUniqueId, NULL AS journeyDecisionUniqueId,
+        i.incomeDate AS journeyCompletedAt,
+        NULL AS shippingCostByDriver, i.grossAmount AS shippingCost,
+        NULL AS shipperRequestId, NULL AS shipperRequestUniqueId,
+        NULL AS originPlace, NULL AS destinationPlace,
+        COALESCE(NULLIF(t.incomeTypeName, ''), 'Income') AS shippableItemName,
+        NULL AS shippableItemQtyInQuintal,
+        NULL AS batchId, NULL AS batchUniqueId,
+        NULL AS batchItemName, NULL AS batchItemQty,
+        NULL AS driverName, NULL AS driverPhone,
+        NULL AS vehicleUniqueId, NULL AS vehiclePlate,
+        NULL AS vehicleOwnerRoleId, NULL AS vehicleOwnerName,
+        i.companyIncomeUniqueId, t.incomeTypeName,
+        i.reference AS incomeReference,
+        i.commissionRatePercent AS incomeCommissionRatePercent,
+        i.currency AS incomeCurrency
+       FROM CompanyIncome i
+       JOIN CompanyIncomeType t
+         ON t.companyIncomeTypeUniqueId = i.companyIncomeTypeUniqueId
+      WHERE i.companyUniqueId = ?
+        AND i.deletedAt IS NULL
+        AND i.sourceType = 'MANUAL'
+        AND i.settlementStatus <> 'REVERSED'
+        AND NOT EXISTS (
+          SELECT 1 FROM JobRecite jr
+           WHERE jr.companyIncomeUniqueId = i.companyIncomeUniqueId
+             AND jr.transactionType = 'JOB_COMPLETION'
+             AND jr.receiptStatus <> 'voided'
+        )`;
+  const unionSql = `${journeySelect} UNION ALL ${incomeSelect}`;
+  const allParams = [...params, companyUniqueId];
+
+  const [countRows] = await db().query(
+    `SELECT COUNT(*) AS total FROM (${unionSql}) pending`,
+    allParams,
+  );
+  const [rows] = await db().query(
+    `SELECT * FROM (${unionSql}) pending
+      ORDER BY pending.journeyCompletedAt DESC
       LIMIT ? OFFSET ?`,
-    [...params, limit, offset],
+    [...allParams, limit, offset],
   );
   return {
     message: "success",
     data: (rows || []).map((row) => ({
-      journeyUniqueId: row.journeyUniqueId,
-      journeyDecisionUniqueId: row.journeyDecisionUniqueId,
+      pendingType: row.pendingType === "INCOME" ? "INCOME" : "JOURNEY",
+      companyIncomeUniqueId: row.companyIncomeUniqueId || null,
+      journeyUniqueId: row.journeyUniqueId || null,
+      journeyDecisionUniqueId: row.journeyDecisionUniqueId || null,
       journeyCompletedAt: row.journeyCompletedAt,
       shipperRequestId: row.shipperRequestId ?? null,
       batchId: row.batchId ?? null,
@@ -1437,6 +1746,14 @@ async function listPendingJourneyReceipts(filters, user) {
       originPlace: row.originPlace || null,
       destinationPlace: row.destinationPlace || null,
       itemName: row.shippableItemName || row.batchItemName || null,
+      incomeTypeName: row.incomeTypeName || null,
+      incomeReference: row.incomeReference || null,
+      incomeCommissionRatePercent:
+        row.incomeCommissionRatePercent === null ||
+        row.incomeCommissionRatePercent === undefined
+          ? null
+          : Number(row.incomeCommissionRatePercent),
+      currency: row.incomeCurrency || null,
       quantity: row.shippableItemQtyInQuintal ?? row.batchItemQty ?? null,
       amount:
         row.shippingCostByDriver ?? row.shippingCost ?? null,

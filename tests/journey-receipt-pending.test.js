@@ -170,6 +170,47 @@ describe("journey pending receipt flag", () => {
     expect(source).toContain("MANAGER_COMPANY_ROLE_IDS");
   });
 
+  test("manual income receipt requires income UUID, receipt number, and optional valid TIN", () => {
+    const base = {
+      jobSource: "MANUAL_INCOME",
+      companyIncomeUniqueId: "11111111-1111-4111-8111-111111111111",
+      receiptNumber: "M-100",
+    };
+    expect(validation.generateReceipt.validate(base).error).toBeUndefined();
+    expect(
+      validation.generateReceipt.validate({ ...base, receiptNumber: "" }).error,
+    ).toBeDefined();
+    expect(
+      validation.generateReceipt.validate({ ...base, companyIncomeUniqueId: undefined })
+        .error,
+    ).toBeDefined();
+    expect(
+      validation.generateReceipt.validate({
+        ...base,
+        customerTin: "1234567890",
+        customerName: "Customer A",
+      }).error,
+    ).toBeUndefined();
+    expect(
+      validation.generateReceipt.validate({ ...base, customerTin: "123" }).error,
+    ).toBeDefined();
+    expect(
+      validation.generateReceipt.validate({ ...base, journeyUniqueId: "11111111-1111-4111-8111-111111111111" })
+        .error,
+    ).toBeDefined();
+    const source = readSource("Services/Receipts/receipt.service.js");
+    expect(source).toContain("getReceiptByIncome");
+    expect(source).toContain("linkReceiptToIncome");
+    expect(source).toContain("generateIncomeReceipt");
+    expect(source).toContain("companyIncomeUniqueId: income.companyIncomeUniqueId");
+    const tableManage = readSource("Services/Database/tableManage.service.js");
+    expect(tableManage).toContain("ensureJobReciteIncomeLinkColumn(adminConnection)");
+    expect(tableManage).toContain("uk_job_recite_company_income");
+    const receiptSchema = readSource("Database/schema/24_receipts.js");
+    expect(receiptSchema).toContain("companyIncomeUniqueId VARCHAR(36) NULL");
+    expect(receiptSchema).toContain("MANUAL_INCOME");
+  });
+
   test("receipt number is unique when a company has no registration number", () => {
     const source = readSource("Services/Receipts/receipt.service.js");
     expect(source).toContain('return `JR-${reg}-${companyJobId}`');
@@ -209,7 +250,7 @@ describe("journey pending receipt flag", () => {
       if (sql.includes("COUNT(*) AS total")) {
         return [[{ total: 1 }]];
       }
-      if (sql.includes("ORDER BY j.journeyCompletedAt DESC")) {
+      if (sql.includes("pending.journeyCompletedAt DESC")) {
         return [
           [
             {
@@ -255,7 +296,7 @@ describe("journey pending receipt flag", () => {
     expect(result.pagination.total).toBe(1);
 
     const selectCall = pool.query.mock.calls.find(([sql]) =>
-      sql.includes("ORDER BY j.journeyCompletedAt DESC"),
+      sql.includes("pending.journeyCompletedAt DESC"),
     );
     expect(selectCall[0]).toContain("j.journeyReceiptIssued = 0");
     expect(selectCall[0]).toContain("j.journeyStatusId = ?");

@@ -41,8 +41,10 @@ CREATE TABLE IF NOT EXISTS JobRecite (
     companyJobId INT UNSIGNED NOT NULL,
 
     jobType ENUM('TRANSPORT_JOURNEY', 'GOODS_SALE', 'OTHER') NOT NULL,
-    jobSource ENUM('PLATFORM_JOURNEY', 'OFF_PLATFORM') NOT NULL DEFAULT 'PLATFORM_JOURNEY',
+    jobSource ENUM('PLATFORM_JOURNEY', 'OFF_PLATFORM', 'MANUAL_INCOME') NOT NULL DEFAULT 'PLATFORM_JOURNEY',
     jobUniqueId VARCHAR(36) NOT NULL,
+    -- One receipt per income; also the link for non-journey manual income.
+    companyIncomeUniqueId VARCHAR(36) NULL,
     externalJobReference VARCHAR(100) NULL,
     idempotencyKey VARCHAR(128) NULL,
     transactionType ENUM('JOB_COMPLETION') NOT NULL DEFAULT 'JOB_COMPLETION',
@@ -109,6 +111,7 @@ CREATE TABLE IF NOT EXISTS JobRecite (
 
     UNIQUE KEY uk_job_recite_unique_id (jobReciteUniqueId),
     UNIQUE KEY uk_job_recite_company_job (companyUniqueId, companyJobId),
+    UNIQUE KEY uk_job_recite_company_income (companyIncomeUniqueId),
     UNIQUE KEY uk_job_recite_job_tx (jobType, jobUniqueId, transactionType),
     UNIQUE KEY uk_job_recite_number (receiptNumber),
     UNIQUE KEY uk_job_recite_fiscal_idempotency (fiscalIdempotencyKey),

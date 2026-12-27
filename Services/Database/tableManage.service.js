@@ -1642,6 +1642,79 @@ const ensureJourneyReceiptIssuedColumn = async (connection) => {
  * Database/schema/24_receipts.js; existing deployments get the missing
  * columns/index/table via information_schema checks.
  */
+const ensureJobReciteIncomeLinkColumn = async (connection) => {
+  const dbName = dbConfig.database;
+  const [tableRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.tables
+     WHERE table_schema = ? AND table_name = 'JobRecite'`,
+    [dbName],
+  );
+  if (Number(tableRows[0].cnt) === 0) return;
+
+  const [colRows] = await connection.query(
+    `SELECT column_name AS columnName, column_type AS columnType
+     FROM information_schema.columns
+     WHERE table_schema = ? AND table_name = 'JobRecite'
+       AND column_name IN ('companyIncomeUniqueId', 'jobSource')`,
+    [dbName],
+  );
+  const byName = new Map(colRows.map((row) => [row.columnName, row.columnType]));
+  if (!byName.has("companyIncomeUniqueId")) {
+    await connection.query(
+      `ALTER TABLE JobRecite
+         ADD COLUMN companyIncomeUniqueId VARCHAR(36) NULL DEFAULT NULL`,
+    );
+    logger.info("Migration: added JobRecite.companyIncomeUniqueId column");
+  }
+  if (byName.has("jobSource") && !String(byName.get("jobSource")).includes("MANUAL_INCOME")) {
+    await connection.query(
+      `ALTER TABLE JobRecite
+         MODIFY COLUMN jobSource ENUM('PLATFORM_JOURNEY', 'OFF_PLATFORM', 'MANUAL_INCOME')
+         NOT NULL DEFAULT 'PLATFORM_JOURNEY'`,
+    );
+    logger.info("Migration: added MANUAL_INCOME to JobRecite.jobSource");
+  }
+
+  // Backfill old journey receipts from the journey income row.
+  await connection.query(
+    `UPDATE JobRecite jr
+       JOIN CompanyIncome ci
+         ON ci.companyUniqueId = jr.companyUniqueId
+        AND ci.journeyUniqueId = jr.jobUniqueId
+        AND ci.deletedAt IS NULL
+        SET jr.companyIncomeUniqueId = ci.companyIncomeUniqueId
+      WHERE jr.companyIncomeUniqueId IS NULL
+        AND jr.jobType = 'TRANSPORT_JOURNEY'
+        AND jr.jobSource = 'PLATFORM_JOURNEY'`,
+  );
+  await connection.query(
+    `UPDATE JobRecite jr
+       JOIN CompanyIncome ci
+         ON ci.companyUniqueId = jr.companyUniqueId
+        AND ci.journeyUniqueId =
+              JSON_UNQUOTE(JSON_EXTRACT(jr.serviceSnapshot, '$.journeyUniqueId'))
+        AND ci.deletedAt IS NULL
+        SET jr.companyIncomeUniqueId = ci.companyIncomeUniqueId
+      WHERE jr.companyIncomeUniqueId IS NULL
+        AND jr.jobSource = 'OFF_PLATFORM'
+        AND JSON_UNQUOTE(JSON_EXTRACT(jr.serviceSnapshot, '$.journeyUniqueId')) IS NOT NULL`,
+  );
+
+  const [idxRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.statistics
+     WHERE table_schema = ? AND table_name = 'JobRecite'
+       AND index_name = 'uk_job_recite_company_income'`,
+    [dbName],
+  );
+  if (Number(idxRows[0].cnt) === 0) {
+    await connection.query(
+      `ALTER TABLE JobRecite
+         ADD UNIQUE INDEX uk_job_recite_company_income (companyIncomeUniqueId)`,
+    );
+    logger.info("Migration: added JobRecite.uk_job_recite_company_income index");
+  }
+};
+
 const ensureJobReciteEimsColumns = async (connection) => {
   const dbName = dbConfig.database;
 
@@ -1851,6 +1924,7 @@ const runSchemaMigrations = async () => {
     await ensureCompanyStatusTables(adminConnection);
     await ensureJobReciteEimsColumns(adminConnection);
     await ensureJourneyReceiptIssuedColumn(adminConnection);
+    await ensureJobReciteIncomeLinkColumn(adminConnection);
     await ensureCompanyFinanceTables(adminConnection);
     await ensureCompanyIncomeCommissionTable(adminConnection);
     await adminConnection.query(companyBalancePostingDdl);

@@ -6,11 +6,21 @@ const { PAGINATION } = require("../Utils/Constants");
 
 exports.generateReceipt = Joi.object({
   jobSource: Joi.string()
-    .valid("PLATFORM_JOURNEY", "OFF_PLATFORM")
+    .valid("PLATFORM_JOURNEY", "OFF_PLATFORM", "MANUAL_INCOME")
     .default("PLATFORM_JOURNEY"),
   journeyUniqueId: Joi.when("jobSource", {
     is: "PLATFORM_JOURNEY",
     then: uuidSchema.required(),
+    otherwise: Joi.forbidden(),
+  }),
+  companyIncomeUniqueId: Joi.when("jobSource", {
+    is: "MANUAL_INCOME",
+    then: uuidSchema.required(),
+    otherwise: Joi.forbidden(),
+  }),
+  customerName: Joi.when("jobSource", {
+    is: "MANUAL_INCOME",
+    then: Joi.string().trim().max(150).allow("", null).optional(),
     otherwise: Joi.forbidden(),
   }),
   companyUniqueId: Joi.when("jobSource", {
@@ -145,9 +155,12 @@ exports.listReceiptsQuery = Joi.object({
       "voided",
     )
     .optional(),
-  jobSource: Joi.string().valid("PLATFORM_JOURNEY", "OFF_PLATFORM").optional(),
+  jobSource: Joi.string()
+    .valid("PLATFORM_JOURNEY", "OFF_PLATFORM", "MANUAL_INCOME")
+    .optional(),
   companyUniqueId: uuidSchema.optional(),
   journeyUniqueId: uuidSchema.optional(),
+  companyIncomeUniqueId: uuidSchema.optional(),
   fromDate: Joi.date().iso().optional(),
   toDate: Joi.date().iso().optional(),
   sortBy: Joi.string().valid("createdAt", "jobCompletedAt", "issuedAt").optional(),
