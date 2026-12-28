@@ -1342,9 +1342,35 @@ const financialInstitutionAccount = [
   },
 ];
 const financeInstitutions = [
+  // Licensed banks in Ethiopia (National Bank of Ethiopia register)
   {
     institutionName: "Commercial Bank of Ethiopia",
     shortCode: "CBE",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Abay Bank",
+    shortCode: "ABAY",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Addis Bank",
+    shortCode: "ADDIS",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Addis International Bank",
+    shortCode: "AIB",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Ahadu Bank",
+    shortCode: "AHADU",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Amhara Bank",
+    shortCode: "AMHARA",
     institutionType: "BANK",
   },
   {
@@ -1353,8 +1379,28 @@ const financeInstitutions = [
     institutionType: "BANK",
   },
   {
+    institutionName: "Awash Bank",
+    shortCode: "AWASH",
+    institutionType: "BANK",
+  },
+  {
     institutionName: "Bank of Abyssinia",
     shortCode: "BOA",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Berhan Bank",
+    shortCode: "BERHAN",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Bunna Bank",
+    shortCode: "BUNNA",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Cooperative Bank of Oromia",
+    shortCode: "CBO",
     institutionType: "BANK",
   },
   {
@@ -1363,10 +1409,106 @@ const financeInstitutions = [
     institutionType: "BANK",
   },
   {
-    institutionName: "Awash Bank",
-    shortCode: "AWASH",
+    institutionName: "Development Bank of Ethiopia",
+    shortCode: "DBE",
     institutionType: "BANK",
   },
+  {
+    institutionName: "Enat Bank",
+    shortCode: "ENAT",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Gadaa Bank",
+    shortCode: "GADAA",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Global Bank",
+    shortCode: "GLOBAL",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Goh Betoch Bank",
+    shortCode: "GOH",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Hibret Bank",
+    shortCode: "HIBRET",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Hijra Bank",
+    shortCode: "HIJRA",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Nib International Bank",
+    shortCode: "NIB",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Omo Bank",
+    shortCode: "OMO",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Oromia Bank",
+    shortCode: "OROMIA",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Rammis Bank",
+    shortCode: "RAMMIS",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Shabelle Bank",
+    shortCode: "SHABELLE",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Sidama Bank",
+    shortCode: "SIDAMA",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Siinqee Bank",
+    shortCode: "SIINQEE",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Siket Bank",
+    shortCode: "SIKET",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Tsedey Bank",
+    shortCode: "TSEDEY",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Tsehay Bank",
+    shortCode: "TSEHAY",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Wegagen Bank",
+    shortCode: "WEGAGEN",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "ZamZam Bank",
+    shortCode: "ZAMZAM",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Zemen Bank",
+    shortCode: "ZEMEN",
+    institutionType: "BANK",
+  },
+  // Licensed mobile money providers
   {
     institutionName: "Ethio Telecom (Telebirr)",
     shortCode: "TELEBIRR",
@@ -1375,6 +1517,16 @@ const financeInstitutions = [
   {
     institutionName: "Safaricom (M-Pesa)",
     shortCode: "MPESA",
+    institutionType: "MOBILE_MONEY",
+  },
+  {
+    institutionName: "Kacha Digital Financial Services",
+    shortCode: "KACHA",
+    institutionType: "MOBILE_MONEY",
+  },
+  {
+    institutionName: "YaYa Wallet",
+    shortCode: "YAYA",
     institutionType: "MOBILE_MONEY",
   },
 ];
