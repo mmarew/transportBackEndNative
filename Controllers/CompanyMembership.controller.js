@@ -3,6 +3,24 @@ const service = require("../Services/CompanyMembership.service");
 const ServerResponder = require("../Utils/ServerResponder");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 const { HTTP_STATUS } = require("../Utils/Constants");
+const { accountStatus } = require("../Services/Account");
+const { usersRoles, companyRoles } = require("../Utils/ListOfSeedData");
+const logger = require("../Utils/logger");
+
+const refreshDriverStatus = async (driverUserUniqueId) => {
+  if (!driverUserUniqueId) return;
+  try {
+    await accountStatus({
+      ownerUserUniqueId: driverUserUniqueId,
+      body: { roleId: usersRoles.driverRoleId },
+    });
+  } catch (err) {
+    logger.warn("Driver status refresh failed (non-critical)", {
+      driverUserUniqueId,
+      error: err?.message,
+    });
+  }
+};
 
 exports.addMember = async (req, res, next) => {
   try {
@@ -20,6 +38,11 @@ exports.addMember = async (req, res, next) => {
         systemInitiated: false,
       }),
     );
+    // A company admin adding a driver must see the real driver account
+    // status (vehicle, documents, subscription). Re-evaluate it after commit.
+    if (req.body?.companyRoleUniqueId === companyRoles.driverUniqueId) {
+      await refreshDriverStatus(userUniqueId);
+    }
     ServerResponder(res, result, HTTP_STATUS.CREATED);
   } catch (e) {
     next(e);
