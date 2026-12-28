@@ -419,6 +419,240 @@ const runCompanyFinanceLedgerTests = async () => {
     } else {
       report.fail("POST /company-finance/accounts creates a cash account", JSON.stringify(accountRes.data || {}));
     }
+    // ── Institutions list + per-institution account number rule ─────────────
+    const institutionsRes = await axios.get(
+      BASE + "/institutions",
+      authConfig(token),
+    );
+    const institutions = institutionsRes.data?.data || [];
+    const banks = institutions.filter((item) => item.institutionType === "BANK");
+    const mobileProviders = institutions.filter(
+      (item) => item.institutionType === "MOBILE_MONEY",
+    );
+    if (banks.length >= 2 && mobileProviders.length >= 1) {
+      report.pass(
+        "GET /company-finance/institutions returns seeded banks and mobile money providers",
+      );
+    } else {
+      report.fail(
+        "GET /company-finance/institutions returns seeded banks and mobile money providers",
+        `banks=${banks.length} mobile=${mobileProviders.length} (run schema migrations)`,
+      );
+    }
+    const bankOnlyRes = await axios.get(BASE + "/institutions", {
+      ...authConfig(token),
+      params: { type: "BANK" },
+    });
+    const bankOnly = bankOnlyRes.data?.data || [];
+    if (
+      bankOnly.length > 0 &&
+      bankOnly.every((item) => item.institutionType === "BANK")
+    ) {
+      report.pass("GET /company-finance/institutions?type=BANK filters banks only");
+    } else {
+      report.fail(
+        "GET /company-finance/institutions?type=BANK filters banks only",
+        `got ${bankOnly.length} row(s)`,
+      );
+    }
+
+    const institutionNumber = "E2E-" + stamp;
+    try {
+      await axios.post(
+        BASE + "/accounts",
+        {
+          companyUniqueId,
+          accountName: "E2E No Bank " + stamp,
+          accountNumber: institutionNumber,
+          accountType: "BANK",
+        },
+        authConfig(token),
+      );
+      report.fail("POST bank account without a bank is rejected", "expected 400");
+    } catch (err) {
+      if (statusOf(err) === 400) {
+        report.guard("POST bank account without a bank is rejected", 400);
+      } else {
+        report.fail(
+          "POST bank account without a bank is rejected",
+          "expected 400, got " + statusOf(err) + " " + errMsg(err),
+        );
+      }
+    }
+    try {
+      await axios.post(
+        BASE + "/accounts",
+        {
+          companyUniqueId,
+          accountName: "E2E No Number " + stamp,
+          institutionUniqueId: banks[0]?.institutionUniqueId,
+          accountType: "BANK",
+        },
+        authConfig(token),
+      );
+      report.fail("POST bank account without a number is rejected", "expected 400");
+    } catch (err) {
+      if (statusOf(err) === 400) {
+        report.guard("POST bank account without a number is rejected", 400);
+      } else {
+        report.fail(
+          "POST bank account without a number is rejected",
+          "expected 400, got " + statusOf(err) + " " + errMsg(err),
+        );
+      }
+    }
+
+    if (banks.length >= 1) {
+      const firstBankRes = await axios.post(
+        BASE + "/accounts",
+        {
+          companyUniqueId,
+          accountName: "E2E Bank A " + stamp,
+          accountNumber: institutionNumber,
+          institutionUniqueId: banks[0].institutionUniqueId,
+          accountType: "BANK",
+        },
+        authConfig(token),
+      );
+      const firstBank = firstBankRes.data?.data;
+      if (firstBank?.accountUniqueId) {
+        createdAccountIds.push(firstBank.accountUniqueId);
+        if (
+          firstBank.institutionUniqueId === banks[0].institutionUniqueId &&
+          firstBank.institutionName === banks[0].institutionName
+        ) {
+          report.pass("POST /company-finance/accounts stores the bank on a BANK account");
+        } else {
+          report.fail(
+            "POST /company-finance/accounts stores the bank on a BANK account",
+            JSON.stringify(firstBank),
+          );
+        }
+      } else {
+        report.fail(
+          "POST /company-finance/accounts stores the bank on a BANK account",
+          JSON.stringify(firstBankRes.data || {}),
+        );
+      }
+
+      // Same account number in the same bank must be rejected.
+      try {
+        await axios.post(
+          BASE + "/accounts",
+          {
+            companyUniqueId,
+            accountName: "E2E Bank Dup " + stamp,
+            accountNumber: institutionNumber,
+            institutionUniqueId: banks[0].institutionUniqueId,
+            accountType: "BANK",
+          },
+          authConfig(token),
+        );
+        report.fail(
+          "POST duplicate account number in the same bank is rejected",
+          "expected 400",
+        );
+      } catch (err) {
+        if (
+          statusOf(err) === 400 &&
+          errMsg(err).toLowerCase().includes("already exists")
+        ) {
+          report.pass("POST duplicate account number in the same bank is rejected");
+        } else {
+          report.fail(
+            "POST duplicate account number in the same bank is rejected",
+            "expected 400 already exists, got " +
+              statusOf(err) +
+              " " +
+              errMsg(err),
+          );
+        }
+      }
+
+      // Same number in another bank is allowed.
+      if (banks.length >= 2) {
+        const secondBankRes = await axios.post(
+          BASE + "/accounts",
+          {
+            companyUniqueId,
+            accountName: "E2E Bank B " + stamp,
+            accountNumber: institutionNumber,
+            institutionUniqueId: banks[1].institutionUniqueId,
+            accountType: "BANK",
+          },
+          authConfig(token),
+        );
+        const secondBank = secondBankRes.data?.data;
+        if (secondBank?.accountUniqueId) {
+          createdAccountIds.push(secondBank.accountUniqueId);
+          report.pass("POST the same account number in another bank is allowed");
+        } else {
+          report.fail(
+            "POST the same account number in another bank is allowed",
+            JSON.stringify(secondBankRes.data || {}),
+          );
+        }
+      }
+
+      // A mobile money provider cannot be used for a BANK account.
+      if (mobileProviders[0]) {
+        try {
+          await axios.post(
+            BASE + "/accounts",
+            {
+              companyUniqueId,
+              accountName: "E2E Wrong Type " + stamp,
+              accountNumber: "E2E-W-" + stamp,
+              institutionUniqueId: mobileProviders[0].institutionUniqueId,
+              accountType: "BANK",
+            },
+            authConfig(token),
+          );
+          report.fail(
+            "POST bank account with a mobile money provider is rejected",
+            "expected 400",
+          );
+        } catch (err) {
+          if (statusOf(err) === 400) {
+            report.guard(
+              "POST bank account with a mobile money provider is rejected",
+              400,
+            );
+          } else {
+            report.fail(
+              "POST bank account with a mobile money provider is rejected",
+              "expected 400, got " + statusOf(err) + " " + errMsg(err),
+            );
+          }
+        }
+
+        // Same number as a mobile money account is allowed.
+        const mobileRes = await axios.post(
+          BASE + "/accounts",
+          {
+            companyUniqueId,
+            accountName: "E2E Mobile " + stamp,
+            accountNumber: institutionNumber,
+            institutionUniqueId: mobileProviders[0].institutionUniqueId,
+            accountType: "MOBILE_MONEY",
+          },
+          authConfig(token),
+        );
+        const mobileAccount = mobileRes.data?.data;
+        if (mobileAccount?.accountUniqueId) {
+          createdAccountIds.push(mobileAccount.accountUniqueId);
+          report.pass(
+            "POST the same number as a mobile money account is allowed",
+          );
+        } else {
+          report.fail(
+            "POST the same number as a mobile money account is allowed",
+            JSON.stringify(mobileRes.data || {}),
+          );
+        }
+      }
+    }
+
     const transfersRes = await axios.get(BASE + "/transfers", {
       ...authConfig(token),
       params: { companyUniqueId, limit: 5 },
