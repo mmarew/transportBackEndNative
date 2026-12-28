@@ -8,12 +8,26 @@
 // finance audit trail, and period lock controls.
 
 module.exports = `
+CREATE TABLE IF NOT EXISTS FinanceInstitution (
+    financeInstitutionId BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    institutionUniqueId VARCHAR(36) NOT NULL,
+    institutionName VARCHAR(120) NOT NULL,
+    shortCode VARCHAR(30) NOT NULL,
+    institutionType ENUM('BANK','MOBILE_MONEY') NOT NULL,
+    isActive TINYINT(1) NOT NULL DEFAULT 1,
+    createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_finance_institution_unique_id (institutionUniqueId),
+    UNIQUE KEY uk_finance_institution_short_code (shortCode),
+    INDEX idx_finance_institution_type (institutionType, isActive)
+);
+
 CREATE TABLE IF NOT EXISTS CompanyFinanceAccount (
     companyFinanceAccountId BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     accountUniqueId VARCHAR(36) NOT NULL,
     companyUniqueId VARCHAR(36) NOT NULL,
     accountName VARCHAR(100) NOT NULL,
     accountNumber VARCHAR(64) NULL,
+    institutionUniqueId VARCHAR(36) NULL,
     accountType ENUM('CASH','BANK','MOBILE_MONEY','OTHER') NOT NULL DEFAULT 'CASH',
     isActive TINYINT(1) NOT NULL DEFAULT 1,
     createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -21,6 +35,7 @@ CREATE TABLE IF NOT EXISTS CompanyFinanceAccount (
     updatedAt DATETIME NULL,
     UNIQUE KEY uk_company_finance_account_unique_id (accountUniqueId),
     INDEX idx_company_finance_account_company (companyUniqueId, isActive),
+    INDEX idx_company_finance_account_institution (companyUniqueId, institutionUniqueId, accountNumber),
     CONSTRAINT fk_company_finance_account_company FOREIGN KEY (companyUniqueId) REFERENCES TransportCompany(companyUniqueId),
     CONSTRAINT fk_company_finance_account_created_by FOREIGN KEY (createdBy) REFERENCES Users(userUniqueId)
 );

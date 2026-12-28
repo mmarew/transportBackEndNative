@@ -255,6 +255,17 @@ exports.updatePeriodLock = async (req, res, next) => {
   }
 };
 
+exports.listInstitutions = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await companyFinanceAccounts.listInstitutions(req.query),
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.listAccounts = async (req, res, next) => {
   try {
     ServerResponder(

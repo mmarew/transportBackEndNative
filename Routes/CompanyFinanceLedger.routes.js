@@ -125,6 +125,11 @@ router.put(
 );
 
 router.get(
+  EP.ROUTER.LIST_INSTITUTIONS,
+  validator(schema.listInstitutionsQuery, "query"),
+  controller.listInstitutions,
+);
+router.get(
   EP.ROUTER.LIST_ACCOUNTS,
   validator(schema.accountsQuery, "query"),
   controller.listAccounts,

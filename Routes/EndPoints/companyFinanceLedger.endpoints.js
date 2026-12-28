@@ -27,6 +27,7 @@ const COMPANY_FINANCE_LEDGER_ENDPOINTS = {
     LIST_AUDIT_LOGS: "/audit-logs",
     GET_PERIOD_LOCK: "/period-lock",
     UPDATE_PERIOD_LOCK: "/period-lock",
+    LIST_INSTITUTIONS: "/institutions",
     LIST_ACCOUNTS: "/accounts",
     CREATE_ACCOUNT: "/accounts",
     LIST_TRANSFERS: "/transfers",

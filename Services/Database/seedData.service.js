@@ -24,6 +24,7 @@ const {
   TariffRateList,
   listOfVehicleStatusTypes,
   financialInstitutionAccount,
+  financeInstitutions,
   subscriptionPlanLists,
   depositSources,
   shipperDocumentRequirement,
@@ -204,6 +205,8 @@ const installPreDefinedDataForUser = async (user) => {
     failedVehicleStatusTypes = [],
     financialInstitutionAccountSuccess = [],
     financialInstitutionAccountErrors = [],
+    financeInstitutionSuccess = [],
+    financeInstitutionErrors = [],
     subscriptionPlanListsSuccess = [],
     subscriptionPlanListsErrors = [],
     depositSourcesSuccess = [],
@@ -337,6 +340,12 @@ const installPreDefinedDataForUser = async (user) => {
     ...account,
     user
   }), financialInstitutionAccountSuccess, financialInstitutionAccountErrors, "financialInstitutionAccount");
+  try {
+    const { ensureFinanceInstitutions } = require("../CompanyFinance/companyFinanceAccounts.service");
+    financeInstitutionSuccess = await ensureFinanceInstitutions(pool, financeInstitutions);
+  } catch (error) {
+    financeInstitutionErrors.push({ error: error.message });
+  }
   await processDataSequentially(subscriptionPlanLists, plan => createSubscriptionPlan({
     ...plan,
     user
@@ -482,6 +491,10 @@ const installPreDefinedDataForUser = async (user) => {
       financialInstitutionAccount: {
         success: financialInstitutionAccountSuccess,
         errors: financialInstitutionAccountErrors
+      },
+      financeInstitution: {
+        success: financeInstitutionSuccess,
+        errors: financeInstitutionErrors
       },
       depositSources: {
         success: depositSourcesSuccess,

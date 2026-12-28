@@ -214,10 +214,15 @@ exports.accountsQuery = Joi.object({
   companyUniqueId: uuidSchema.optional(),
 });
 
+exports.listInstitutionsQuery = Joi.object({
+  type: Joi.string().valid("BANK", "MOBILE_MONEY").optional(),
+});
+
 exports.createAccount = Joi.object({
   companyUniqueId: uuidSchema.optional(),
   accountName: Joi.string().trim().min(1).max(100).required(),
   accountNumber: Joi.string().trim().max(64).allow("", null).optional(),
+  institutionUniqueId: uuidSchema.allow("", null).optional(),
   accountType: Joi.string()
     .valid("CASH", "BANK", "MOBILE_MONEY", "OTHER")
     .default("CASH"),

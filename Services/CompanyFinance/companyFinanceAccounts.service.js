@@ -14,12 +14,52 @@ const db = () => transactionStorage.getStore() || pool;
 const lazyFinance = () => require("./companyFinance.service");
 
 const ACCOUNT_TYPES = ["CASH", "BANK", "MOBILE_MONEY", "OTHER"];
+const INSTITUTION_ACCOUNT_TYPES = ["BANK", "MOBILE_MONEY"];
+
+const formatInstitution = (row) => ({
+  institutionUniqueId: row.institutionUniqueId,
+  institutionName: row.institutionName,
+  shortCode: row.shortCode || null,
+  institutionType: row.institutionType,
+  isActive: Number(row.isActive) === 1,
+});
+
+/** Insert missing seed institutions. Safe to run many times. */
+const ensureFinanceInstitutions = async (executor = db(), list = []) => {
+  const inserted = [];
+  for (const item of list) {
+    const [existing] = await executor.query(
+      `SELECT institutionUniqueId FROM FinanceInstitution WHERE shortCode = ? LIMIT 1`,
+      [item.shortCode],
+    );
+    if (existing?.length) continue;
+    const institutionUniqueId = uuidv4();
+    await executor.query(
+      `INSERT INTO FinanceInstitution
+         (institutionUniqueId, institutionName, shortCode, institutionType, isActive, createdAt)
+       VALUES (?, ?, ?, ?, 1, ?)`,
+      [
+        institutionUniqueId,
+        String(item.institutionName).trim().slice(0, 120),
+        String(item.shortCode).trim().slice(0, 30),
+        item.institutionType,
+        currentDate(),
+      ],
+    );
+    inserted.push(institutionUniqueId);
+  }
+  return inserted;
+};
 
 const formatAccount = (row) => ({
   accountUniqueId: row.accountUniqueId,
   companyUniqueId: row.companyUniqueId,
   accountName: row.accountName,
   accountNumber: row.accountNumber || null,
+  institutionUniqueId: row.institutionUniqueId || null,
+  institutionName: row.institutionName || null,
+  institutionShortCode: row.institutionShortCode || null,
+  institutionType: row.institutionType || null,
   accountType: row.accountType,
   isActive: Number(row.isActive) === 1,
   balance: roundMoney(row.balance),
@@ -74,6 +114,21 @@ const getAccountBalance = async (accountUniqueId, companyUniqueId, executor = db
   return roundMoney(rows?.[0]?.balance);
 };
 
+const listInstitutions = async (filters = {}) => {
+  const type = filters.type ? String(filters.type).trim().toUpperCase() : null;
+  const params = [];
+  let sql = `SELECT institutionUniqueId, institutionName, shortCode, institutionType, isActive
+               FROM FinanceInstitution
+              WHERE isActive = 1`;
+  if (type) {
+    sql += ` AND institutionType = ?`;
+    params.push(type);
+  }
+  sql += ` ORDER BY FIELD(institutionType, 'BANK', 'MOBILE_MONEY'), institutionName ASC`;
+  const [rows] = await db().query(sql, params);
+  return { message: "success", data: rows.map(formatInstitution) };
+};
+
 const listAccounts = async (filters = {}, user) => {
   const finance = lazyFinance();
   const companyUniqueId = await finance.resolveCompanyUniqueIdForUser(
@@ -83,10 +138,15 @@ const listAccounts = async (filters = {}, user) => {
   await ensureDefaultAccount(companyUniqueId);
   const [rows] = await db().query(
     `SELECT a.*,
+            fi.institutionName AS institutionName,
+            fi.shortCode AS institutionShortCode,
+            fi.institutionType AS institutionType,
             COALESCE((SELECT SUM(p.amount) FROM CompanyBalancePosting p
                        WHERE p.companyUniqueId = a.companyUniqueId
                          AND p.accountUniqueId = a.accountUniqueId), 0) AS balance
        FROM CompanyFinanceAccount a
+       LEFT JOIN FinanceInstitution fi
+         ON fi.institutionUniqueId = a.institutionUniqueId
       WHERE a.companyUniqueId = ? AND a.isActive = 1
       ORDER BY a.companyFinanceAccountId ASC`,
     [companyUniqueId],
@@ -105,13 +165,50 @@ const createAccount = async (body = {}, user) => {
   if (!accountName) {
     throw new AppError("Account name is required", AppError.BAD_REQUEST);
   }
-  const accountNumber = body.accountNumber
-    ? String(body.accountNumber).trim().slice(0, 64)
-    : null;
+  const accountNumberText = body.accountNumber
+    ? String(body.accountNumber).trim().replace(/\s+/g, "").slice(0, 64)
+    : "";
+  const accountNumber = accountNumberText || null;
   const accountType = String(body.accountType || "CASH").toUpperCase();
   if (!ACCOUNT_TYPES.includes(accountType)) {
     throw new AppError("Invalid account type", AppError.BAD_REQUEST);
   }
+
+  let institution = null;
+  if (accountType !== "CASH" && body.institutionUniqueId) {
+    const [instRows] = await db().query(
+      `SELECT * FROM FinanceInstitution
+        WHERE institutionUniqueId = ? AND isActive = 1 LIMIT 1`,
+      [body.institutionUniqueId],
+    );
+    institution = instRows?.[0] || null;
+    if (!institution) {
+      throw new AppError("Institution not found", AppError.BAD_REQUEST);
+    }
+  }
+  if (INSTITUTION_ACCOUNT_TYPES.includes(accountType)) {
+    if (!institution) {
+      throw new AppError(
+        accountType === "BANK"
+          ? "Select a bank for this account"
+          : "Select a mobile money provider for this account",
+        AppError.BAD_REQUEST,
+      );
+    }
+    if (institution.institutionType !== accountType) {
+      throw new AppError(
+        accountType === "BANK"
+          ? "The selected institution is not a bank"
+          : "The selected institution is not a mobile money provider",
+        AppError.BAD_REQUEST,
+      );
+    }
+    if (!accountNumber) {
+      throw new AppError("Account number is required", AppError.BAD_REQUEST);
+    }
+  }
+  const institutionUniqueId = institution ? institution.institutionUniqueId : null;
+
   await ensureDefaultAccount(companyUniqueId);
 
   const [duplicate] = await db().query(
@@ -124,18 +221,35 @@ const createAccount = async (body = {}, user) => {
     throw new AppError("An account with this name already exists", AppError.BAD_REQUEST);
   }
 
+  if (accountNumber && institution) {
+    const [duplicateNumber] = await db().query(
+      `SELECT companyFinanceAccountId FROM CompanyFinanceAccount
+        WHERE companyUniqueId = ? AND institutionUniqueId = ?
+          AND LOWER(accountNumber) = LOWER(?) AND isActive = 1
+        LIMIT 1`,
+      [companyUniqueId, institutionUniqueId, accountNumber],
+    );
+    if (duplicateNumber?.length) {
+      throw new AppError(
+        `Account number ${accountNumber} already exists in ${institution.institutionName}`,
+        AppError.BAD_REQUEST,
+      );
+    }
+  }
+
   const accountUniqueId = uuidv4();
   const now = currentDate();
   await db().query(
     `INSERT INTO CompanyFinanceAccount
-       (accountUniqueId, companyUniqueId, accountName, accountNumber, accountType,
-        isActive, createdBy, createdAt)
-     VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+       (accountUniqueId, companyUniqueId, accountName, accountNumber, institutionUniqueId,
+        accountType, isActive, createdBy, createdAt)
+     VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
     [
       accountUniqueId,
       companyUniqueId,
       accountName.slice(0, 100),
       accountNumber,
+      institutionUniqueId,
       accountType,
       user?.userUniqueId || null,
       now,
@@ -162,12 +276,19 @@ const createAccount = async (body = {}, user) => {
     entityType: "ACCOUNT",
     entityUniqueId: accountUniqueId,
     actorUserUniqueId: user?.userUniqueId,
-    newValues: { accountName, accountNumber, accountType, openingBalance },
+    newValues: { accountName, accountNumber, institutionUniqueId, accountType, openingBalance },
   });
 
   const balance = await getAccountBalance(accountUniqueId, companyUniqueId);
   const [rows] = await db().query(
-    `SELECT * FROM CompanyFinanceAccount WHERE accountUniqueId = ? LIMIT 1`,
+    `SELECT a.*,
+            fi.institutionName AS institutionName,
+            fi.shortCode AS institutionShortCode,
+            fi.institutionType AS institutionType
+       FROM CompanyFinanceAccount a
+       LEFT JOIN FinanceInstitution fi
+         ON fi.institutionUniqueId = a.institutionUniqueId
+      WHERE a.accountUniqueId = ? LIMIT 1`,
     [accountUniqueId],
   );
   return {
@@ -320,6 +441,8 @@ const createTransfer = async (body = {}, user) => {
 
 module.exports = {
   ensureDefaultAccount,
+  ensureFinanceInstitutions,
+  listInstitutions,
   listAccounts,
   createAccount,
   listTransfers,

@@ -1341,6 +1341,43 @@ const financialInstitutionAccount = [
     addedBy: "",
   },
 ];
+const financeInstitutions = [
+  {
+    institutionName: "Commercial Bank of Ethiopia",
+    shortCode: "CBE",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Anbesa Bank",
+    shortCode: "ANB",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Bank of Abyssinia",
+    shortCode: "BOA",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Dashen Bank",
+    shortCode: "DASH",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Awash Bank",
+    shortCode: "AWASH",
+    institutionType: "BANK",
+  },
+  {
+    institutionName: "Ethio Telecom (Telebirr)",
+    shortCode: "TELEBIRR",
+    institutionType: "MOBILE_MONEY",
+  },
+  {
+    institutionName: "Safaricom (M-Pesa)",
+    shortCode: "MPESA",
+    institutionType: "MOBILE_MONEY",
+  },
+];
 const subscriptionPlanLists = [
   // Driver plans (audience not set here; defaults to DRIVER in schema)
   {
@@ -1626,6 +1663,7 @@ module.exports = {
   depositSources,
   subscriptionPlanLists,
   financialInstitutionAccount,
+  financeInstitutions,
   listOfDocumentsTypeAndId,
   activeJourneyStatuses,
   supportingDecisionStatuses,

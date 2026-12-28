@@ -1946,6 +1946,30 @@ const ensureCompanyFinanceExtensions = async (connection) => {
     "VARCHAR(64) NULL",
   );
   await addColumn(
+    "CompanyFinanceAccount",
+    "institutionUniqueId",
+    "VARCHAR(36) NULL",
+  );
+
+  const [accountInstitutionIdx] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.statistics
+      WHERE table_schema = ? AND table_name = 'CompanyFinanceAccount'
+        AND index_name = 'idx_company_finance_account_institution'`,
+    [dbName],
+  );
+  if (Number(accountInstitutionIdx?.[0]?.cnt || 0) === 0) {
+    await connection.query(
+      `ALTER TABLE CompanyFinanceAccount
+         ADD INDEX idx_company_finance_account_institution (companyUniqueId, institutionUniqueId, accountNumber)`,
+    );
+  }
+
+  const { financeInstitutions } = require("../../Utils/ListOfSeedData");
+  const {
+    ensureFinanceInstitutions,
+  } = require("../CompanyFinance/companyFinanceAccounts.service");
+  await ensureFinanceInstitutions(connection, financeInstitutions);
+  await addColumn(
     "CompanyIncome",
     "supporterPayoutStatus",
     "ENUM('PENDING','PAID') NOT NULL DEFAULT 'PENDING'",
