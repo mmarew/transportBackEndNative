@@ -1926,7 +1926,7 @@ async function searchCompanyDriverVehicles(data, user) {
   }
   const [rows] = await db().query(
     `SELECT u.phoneNumber AS driverPhone, u.fullName AS driverName,
-            v.licensePlate AS vehiclePlate
+            MAX(v.licensePlate) AS vehiclePlate
        FROM Users u
        JOIN CompanyMembership cm ON cm.userUniqueId = u.userUniqueId
        JOIN CompanyRoles cr ON cr.companyRoleUniqueId = cm.companyRoleUniqueId
@@ -1952,7 +1952,7 @@ async function searchCompanyDriverVehicles(data, user) {
         AND (cm.membershipEndDate IS NULL OR cm.membershipEndDate >= NOW())
         AND cr.companyRoleName = 'driver'
         AND cr.companyRoleDeletedAt IS NULL
-      GROUP BY u.phoneNumber, u.fullName, v.licensePlate
+      GROUP BY u.phoneNumber, u.fullName
       ORDER BY u.phoneNumber ASC
       LIMIT 20`,
     [companyUniqueId, `%${digits}%`, companyUniqueId],
