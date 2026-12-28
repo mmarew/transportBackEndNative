@@ -162,6 +162,27 @@ exports.listTaxRates = async (req, res, next) => {
   }
 };
 
+exports.getDriverVehiclePlate = async (req, res, next) => {
+  try {
+    const result = await receiptService.getDriverVehiclePlate(req.query, req.user);
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.searchCompanyDriverVehicles = async (req, res, next) => {
+  try {
+    const result = await receiptService.searchCompanyDriverVehicles(
+      req.query,
+      req.user,
+    );
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.getTaxProfile = async (req, res, next) => {
   try {
     const result = await receiptService.getTaxProfileForAdmin(req.user);

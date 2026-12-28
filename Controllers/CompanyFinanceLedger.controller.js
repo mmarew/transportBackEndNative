@@ -288,6 +288,32 @@ exports.createAccount = async (req, res, next) => {
   }
 };
 
+exports.updateAccount = async (req, res, next) => {
+  try {
+    const result = await executeInTransaction(() =>
+      companyFinanceAccounts.updateAccount(
+        req.params.accountUniqueId,
+        req.body,
+        req.user,
+      ),
+    );
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.deleteAccount = async (req, res, next) => {
+  try {
+    const result = await executeInTransaction(() =>
+      companyFinanceAccounts.deleteAccount(req.params.accountUniqueId, req.user),
+    );
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.listTransfers = async (req, res, next) => {
   try {
     ServerResponder(

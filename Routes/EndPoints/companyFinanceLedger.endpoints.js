@@ -30,6 +30,8 @@ const COMPANY_FINANCE_LEDGER_ENDPOINTS = {
     LIST_INSTITUTIONS: "/institutions",
     LIST_ACCOUNTS: "/accounts",
     CREATE_ACCOUNT: "/accounts",
+    UPDATE_ACCOUNT: "/accounts/:accountUniqueId",
+    DELETE_ACCOUNT: "/accounts/:accountUniqueId",
     LIST_TRANSFERS: "/transfers",
     CREATE_TRANSFER: "/transfers",
   },

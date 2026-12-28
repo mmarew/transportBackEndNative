@@ -48,6 +48,13 @@ router.get(
 
 router.get(EP.ROUTER.GET_TAX_RATES, controller.listTaxRates);
 
+router.get(EP.ROUTER.GET_DRIVER_VEHICLE_PLATE, controller.getDriverVehiclePlate);
+
+router.get(
+  EP.ROUTER.SEARCH_DRIVER_VEHICLES,
+  controller.searchCompanyDriverVehicles,
+);
+
 router.get(
   EP.ROUTER.GET_RECEIPT_BY_ID,
   validator(schema.receiptParams, "params"),

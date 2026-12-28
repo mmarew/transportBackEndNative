@@ -99,12 +99,102 @@ const listFinanceAuditLogs = async (filters = {}, user) => {
       LIMIT ? OFFSET ?`,
     [...params, limit, offset],
   );
+
+  // Build a human-readable label for each audited entity so the audit log
+  // does not show raw UUIDs to users.
+  const labelMap = new Map();
+  const byType = new Map();
+  for (const row of rows || []) {
+    if (!row.entityUniqueId || !row.entityType) continue;
+    const key = String(row.entityType).toUpperCase();
+    if (!byType.has(key)) byType.set(key, new Set());
+    byType.get(key).add(String(row.entityUniqueId));
+  }
+
+  const fetchLabels = async (entityType, ids, sql, mapper) => {
+    if (!ids || ids.length === 0) return;
+    const placeholders = ids.map(() => "?").join(",");
+    const [labelRows] = await db().query(sql.replace("__IDS__", placeholders), ids);
+    for (const r of labelRows || []) {
+      const label = mapper(r);
+      if (label) labelMap.set(`${entityType}:${r.entityUniqueId}`, label);
+    }
+  };
+
+  if (byType.has("INCOME")) {
+    const ids = [...byType.get("INCOME")];
+    await fetchLabels(
+      "INCOME",
+      ids,
+      `SELECT ci.companyIncomeUniqueId AS entityUniqueId,
+              COALESCE(cit.incomeTypeName, ci.companyIncomeTypeUniqueId) AS typeName,
+              ci.incomeDate
+         FROM CompanyIncome ci
+         LEFT JOIN CompanyIncomeType cit
+           ON cit.companyIncomeTypeUniqueId = ci.companyIncomeTypeUniqueId
+        WHERE ci.companyIncomeUniqueId IN (__IDS__)`,
+      (r) => {
+        const name = r.typeName || "Income";
+        const date = r.incomeDate ? new Date(r.incomeDate).toISOString().slice(0, 10) : "";
+        return date ? `${name} · ${date}` : name;
+      },
+    );
+  }
+
+  if (byType.has("EXPENSE")) {
+    const ids = [...byType.get("EXPENSE")];
+    await fetchLabels(
+      "EXPENSE",
+      ids,
+      `SELECT ce.companyExpenseUniqueId AS entityUniqueId,
+              COALESCE(cet.expenseTypeName, ce.companyExpenseTypeUniqueId) AS typeName,
+              ce.expenseDate
+         FROM CompanyExpense ce
+         LEFT JOIN CompanyExpenseType cet
+           ON cet.companyExpenseTypeUniqueId = ce.companyExpenseTypeUniqueId
+        WHERE ce.companyExpenseUniqueId IN (__IDS__)`,
+      (r) => {
+        const name = r.typeName || "Expense";
+        const date = r.expenseDate ? new Date(r.expenseDate).toISOString().slice(0, 10) : "";
+        return date ? `${name} · ${date}` : name;
+      },
+    );
+  }
+
+  if (byType.has("ACCOUNT")) {
+    const ids = [...byType.get("ACCOUNT")];
+    await fetchLabels(
+      "ACCOUNT",
+      ids,
+      `SELECT accountUniqueId AS entityUniqueId, accountName
+         FROM CompanyFinanceAccount
+        WHERE accountUniqueId IN (__IDS__)`,
+      (r) => r.accountName || "Account",
+    );
+  }
+
+  if (byType.has("TRANSFER")) {
+    const ids = [...byType.get("TRANSFER")];
+    await fetchLabels(
+      "TRANSFER",
+      ids,
+      `SELECT transferUniqueId AS entityUniqueId
+         FROM CompanyFinanceTransfer
+        WHERE transferUniqueId IN (__IDS__)`,
+      () => "Transfer",
+    );
+  }
+
   return {
     message: "success",
     data: rows.map((row) => ({
       ...row,
       oldValues: parseJsonColumn(row.oldValues),
       newValues: parseJsonColumn(row.newValues),
+      entityLabel:
+        (row.entityUniqueId && row.entityType
+          ? labelMap.get(`${String(row.entityType).toUpperCase()}:${row.entityUniqueId}`)
+          : null) || null,
     })),
     pagination: { page, limit, total: Number(countRows?.[0]?.total || 0) },
   };

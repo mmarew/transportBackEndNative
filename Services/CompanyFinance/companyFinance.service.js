@@ -208,8 +208,15 @@ const resolveFinanceAccountUniqueId = async (
     }
     return rows[0].accountUniqueId;
   }
-  const accountsService = require("./companyFinanceAccounts.service");
-  return accountsService.ensureDefaultAccount(companyUniqueId);
+  // No default account is created automatically. Use an existing active
+  // account when available; otherwise leave postings unlinked.
+  const [rows] = await db().query(
+    `SELECT accountUniqueId FROM CompanyFinanceAccount
+      WHERE companyUniqueId = ? AND isActive = 1
+      ORDER BY companyFinanceAccountId ASC LIMIT 1`,
+    [companyUniqueId],
+  );
+  return rows?.[0]?.accountUniqueId || null;
 };
 
 const createExpense = async (body, user) => {

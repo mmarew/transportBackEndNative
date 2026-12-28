@@ -2049,15 +2049,11 @@ const ensureCompanyFinanceExtensions = async (connection) => {
         ORDER BY companyFinanceAccountId ASC LIMIT 1`,
       [company.companyUniqueId],
     );
-    let accountUniqueId = existing?.[0]?.accountUniqueId;
+    const accountUniqueId = existing?.[0]?.accountUniqueId;
     if (!accountUniqueId) {
-      accountUniqueId = uuidv4();
-      await connection.query(
-        `INSERT INTO CompanyFinanceAccount
-           (accountUniqueId, companyUniqueId, accountName, accountType, isActive, createdAt)
-         VALUES (?, ?, 'Cash', 'CASH', 1, ?)`,
-        [accountUniqueId, company.companyUniqueId, currentDate()],
-      );
+      // No account exists for this company. Leave postings unlinked rather
+      // than create a default "Cash" account.
+      continue;
     }
     await connection.query(
       `UPDATE CompanyBalancePosting SET accountUniqueId = ?

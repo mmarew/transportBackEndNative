@@ -230,6 +230,20 @@ exports.createAccount = Joi.object({
   openingDate: Joi.date().iso().optional(),
 });
 
+exports.accountParams = Joi.object({
+  accountUniqueId: uuidSchema.required(),
+});
+
+exports.updateAccount = Joi.object({
+  accountName: Joi.string().trim().min(1).max(100).optional(),
+  accountNumber: Joi.string().trim().max(64).allow("", null).optional(),
+  institutionUniqueId: uuidSchema.allow("", null).optional(),
+  accountType: Joi.string()
+    .valid("CASH", "BANK", "MOBILE_MONEY", "OTHER")
+    .optional(),
+  isActive: Joi.boolean().optional(),
+}).min(1);
+
 exports.listTransfersQuery = listQuery;
 
 exports.createTransfer = Joi.object({

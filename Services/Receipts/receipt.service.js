@@ -783,6 +783,43 @@ async function getActiveCompanyVehicleByPlate(companyUniqueId, licensePlate) {
   return rows?.[0] || null;
 }
 
+async function getActiveCompanyVehiclePlateByDriverPhone(companyUniqueId, phoneNumber) {
+  const phone = String(phoneNumber || "").trim();
+  const digits = phone.replace(/\D/g, "");
+  if (!phone || digits.length < 5) return null;
+  const [rows] = await db().query(
+    `SELECT v.licensePlate
+       FROM Users u
+       JOIN CompanyMembership cm ON cm.userUniqueId = u.userUniqueId
+       JOIN CompanyRoles cr ON cr.companyRoleUniqueId = cm.companyRoleUniqueId
+       JOIN VehicleDriver vd
+         ON vd.driverUserUniqueId = u.userUniqueId
+        AND vd.driverLinkStatus = 'active'
+        AND vd.vehicleDriverDeletedAt IS NULL
+        AND (vd.assignmentEndDate IS NULL OR vd.assignmentEndDate >= NOW())
+       JOIN Vehicle v ON v.vehicleUniqueId = vd.vehicleUniqueId
+       JOIN CompanyVehicle cv
+         ON cv.vehicleUniqueId = v.vehicleUniqueId
+        AND cv.companyUniqueId = ?
+        AND cv.approvalStatus = 'approved'
+        AND cv.fleetAvailabilityStatus = 'active'
+        AND cv.companyVehicleDeletedAt IS NULL
+        AND (cv.assignmentEndDate IS NULL OR cv.assignmentEndDate >= NOW())
+      WHERE u.phoneNumber LIKE ?
+        AND u.isDeleted = 0
+        AND cm.companyUniqueId = ?
+        AND cm.membershipStatus = 'active'
+        AND cm.membershipDeletedAt IS NULL
+        AND (cm.membershipEndDate IS NULL OR cm.membershipEndDate >= NOW())
+        AND cr.companyRoleName = 'driver'
+        AND cr.companyRoleDeletedAt IS NULL
+        AND v.vehicleDeletedAt IS NULL
+      LIMIT 1`,
+    [companyUniqueId, `%${digits}%`, companyUniqueId],
+  );
+  return rows?.[0]?.licensePlate || null;
+}
+
 async function resolveOrCreateShipperForOffPlatform(data) {
   const shipperPhoneNumber = String(data.shipperPhoneNumber || "").trim();
   if (!shipperPhoneNumber) {
@@ -1863,6 +1900,71 @@ async function voidReceipt(jobReciteUniqueId, reason, user) {
   return { message: "Receipt voided", data: toReceiptResponse(updated) };
 }
 
+async function getDriverVehiclePlate(data, user) {
+  const companyUniqueId = await resolveCompanyUniqueIdForUser(
+    user,
+    data?.companyUniqueId,
+  );
+  await assertCanIssueCompanyReceipt(user, companyUniqueId);
+  const vehiclePlate = await getActiveCompanyVehiclePlateByDriverPhone(
+    companyUniqueId,
+    data?.driverPhone,
+  );
+  return { message: "success", data: { vehiclePlate: vehiclePlate || null } };
+}
+
+async function searchCompanyDriverVehicles(data, user) {
+  const companyUniqueId = await resolveCompanyUniqueIdForUser(
+    user,
+    data?.companyUniqueId,
+  );
+  await assertCanIssueCompanyReceipt(user, companyUniqueId);
+  const phone = String(data?.driverPhone || "").trim();
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length < 5) {
+    return { message: "success", data: [] };
+  }
+  const [rows] = await db().query(
+    `SELECT u.phoneNumber AS driverPhone, u.fullName AS driverName,
+            v.licensePlate AS vehiclePlate
+       FROM Users u
+       JOIN CompanyMembership cm ON cm.userUniqueId = u.userUniqueId
+       JOIN CompanyRoles cr ON cr.companyRoleUniqueId = cm.companyRoleUniqueId
+       LEFT JOIN VehicleDriver vd
+         ON vd.driverUserUniqueId = u.userUniqueId
+        AND vd.driverLinkStatus = 'active'
+        AND vd.vehicleDriverDeletedAt IS NULL
+        AND (vd.assignmentEndDate IS NULL OR vd.assignmentEndDate >= NOW())
+       LEFT JOIN Vehicle v ON v.vehicleUniqueId = vd.vehicleUniqueId
+        AND v.vehicleDeletedAt IS NULL
+       LEFT JOIN CompanyVehicle cv
+         ON cv.vehicleUniqueId = v.vehicleUniqueId
+        AND cv.companyUniqueId = ?
+        AND cv.approvalStatus = 'approved'
+        AND cv.fleetAvailabilityStatus = 'active'
+        AND cv.companyVehicleDeletedAt IS NULL
+        AND (cv.assignmentEndDate IS NULL OR cv.assignmentEndDate >= NOW())
+      WHERE u.phoneNumber LIKE ?
+        AND u.isDeleted = 0
+        AND cm.companyUniqueId = ?
+        AND cm.membershipStatus = 'active'
+        AND cm.membershipDeletedAt IS NULL
+        AND (cm.membershipEndDate IS NULL OR cm.membershipEndDate >= NOW())
+        AND cr.companyRoleName = 'driver'
+        AND cr.companyRoleDeletedAt IS NULL
+      GROUP BY u.phoneNumber, u.fullName, v.licensePlate
+      ORDER BY u.phoneNumber ASC
+      LIMIT 20`,
+    [companyUniqueId, `%${digits}%`, companyUniqueId],
+  );
+  const items = (rows || []).map((r) => ({
+    driverPhone: r.driverPhone,
+    driverName: r.driverName,
+    vehiclePlate: r.vehiclePlate || null,
+  }));
+  return { message: "success", data: items };
+}
+
 module.exports = {
   assertSystemAdmin,
   assertCompanyAccessForUser,
@@ -1872,4 +1974,6 @@ module.exports = {
   getReceipt,
   voidReceipt,
   recordCompletionReceiptTrigger,
+  getDriverVehiclePlate,
+  searchCompanyDriverVehicles,
 };

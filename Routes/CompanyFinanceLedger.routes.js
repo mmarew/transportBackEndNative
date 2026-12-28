@@ -139,6 +139,17 @@ router.post(
   validator(schema.createAccount),
   controller.createAccount,
 );
+router.patch(
+  EP.ROUTER.UPDATE_ACCOUNT,
+  validator(schema.accountParams, "params"),
+  validator(schema.updateAccount),
+  controller.updateAccount,
+);
+router.delete(
+  EP.ROUTER.DELETE_ACCOUNT,
+  validator(schema.accountParams, "params"),
+  controller.deleteAccount,
+);
 router.get(
   EP.ROUTER.LIST_TRANSFERS,
   validator(schema.listTransfersQuery, "query"),

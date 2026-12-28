@@ -68,34 +68,6 @@ const formatAccount = (row) => ({
   currency: "ETB",
 });
 
-/**
- * Ensure the company has at least one active account. Existing unlinked
- * postings are moved into this default "Cash" account.
- */
-const ensureDefaultAccount = async (companyUniqueId, executor = db()) => {
-  const [existing] = await executor.query(
-    `SELECT accountUniqueId FROM CompanyFinanceAccount
-      WHERE companyUniqueId = ? AND isActive = 1
-      ORDER BY companyFinanceAccountId ASC LIMIT 1`,
-    [companyUniqueId],
-  );
-  if (existing?.[0]?.accountUniqueId) return existing[0].accountUniqueId;
-  const accountUniqueId = uuidv4();
-  const now = currentDate();
-  await executor.query(
-    `INSERT INTO CompanyFinanceAccount
-       (accountUniqueId, companyUniqueId, accountName, accountType, isActive, createdAt)
-     VALUES (?, ?, 'Cash', 'CASH', 1, ?)`,
-    [accountUniqueId, companyUniqueId, now],
-  );
-  await executor.query(
-    `UPDATE CompanyBalancePosting SET accountUniqueId = ?
-      WHERE companyUniqueId = ? AND accountUniqueId IS NULL`,
-    [accountUniqueId, companyUniqueId],
-  );
-  return accountUniqueId;
-};
-
 const getAccountRow = async (accountUniqueId, companyUniqueId) => {
   const [rows] = await db().query(
     `SELECT * FROM CompanyFinanceAccount
@@ -135,7 +107,6 @@ const listAccounts = async (filters = {}, user) => {
     user,
     filters.companyUniqueId,
   );
-  await ensureDefaultAccount(companyUniqueId);
   const [rows] = await db().query(
     `SELECT a.*,
             fi.institutionName AS institutionName,
@@ -208,8 +179,6 @@ const createAccount = async (body = {}, user) => {
     }
   }
   const institutionUniqueId = institution ? institution.institutionUniqueId : null;
-
-  await ensureDefaultAccount(companyUniqueId);
 
   const [duplicate] = await db().query(
     `SELECT companyFinanceAccountId FROM CompanyFinanceAccount
@@ -439,12 +408,253 @@ const createTransfer = async (body = {}, user) => {
   };
 };
 
+const loadAccountForManager = async (accountUniqueId, user) => {
+  const [rows] = await db().query(
+    `SELECT * FROM CompanyFinanceAccount
+      WHERE accountUniqueId = ? LIMIT 1`,
+    [accountUniqueId],
+  );
+  const row = rows?.[0] || null;
+  if (!row) {
+    throw new AppError("Finance account not found", AppError.NOT_FOUND);
+  }
+  const finance = lazyFinance();
+  await finance.resolveCompanyUniqueIdForUser(user, row.companyUniqueId, {
+    requireManager: true,
+  });
+  return row;
+};
+
+const assertCanDeactivateAccount = async () => {
+  // Accounts are optional. A company may have zero accounts.
+};
+
+const updateAccount = async (accountUniqueId, body = {}, user) => {
+  const existing = await loadAccountForManager(accountUniqueId, user);
+  const companyUniqueId = existing.companyUniqueId;
+
+  const accountName =
+    body.accountName !== undefined
+      ? String(body.accountName || "").trim()
+      : existing.accountName;
+  if (!accountName) {
+    throw new AppError("Account name is required", AppError.BAD_REQUEST);
+  }
+  const accountType =
+    body.accountType !== undefined
+      ? String(body.accountType || "").toUpperCase()
+      : existing.accountType;
+  if (!ACCOUNT_TYPES.includes(accountType)) {
+    throw new AppError("Invalid account type", AppError.BAD_REQUEST);
+  }
+  if (accountType !== existing.accountType) {
+    const [postings] = await db().query(
+      `SELECT COUNT(*) AS cnt FROM CompanyBalancePosting
+        WHERE companyUniqueId = ? AND accountUniqueId = ?`,
+      [companyUniqueId, accountUniqueId],
+    );
+    if (Number(postings?.[0]?.cnt || 0) > 0) {
+      throw new AppError(
+        "This account has postings. Its type cannot be changed. Deactivate it and create a new account instead.",
+        AppError.BAD_REQUEST,
+      );
+    }
+  }
+
+  let accountNumber;
+  if (body.accountNumber !== undefined) {
+    const text = body.accountNumber
+      ? String(body.accountNumber).trim().replace(/\s+/g, "").slice(0, 64)
+      : "";
+    accountNumber = text || null;
+  } else {
+    accountNumber = existing.accountNumber || null;
+  }
+
+  let institutionUniqueId = existing.institutionUniqueId || null;
+  if (accountType === "CASH") {
+    institutionUniqueId = null;
+    accountNumber = null;
+  } else if (body.institutionUniqueId !== undefined) {
+    const requested = body.institutionUniqueId
+      ? String(body.institutionUniqueId).trim()
+      : "";
+    institutionUniqueId = requested || null;
+  }
+
+  let institution = null;
+  if (institutionUniqueId) {
+    const [instRows] = await db().query(
+      `SELECT * FROM FinanceInstitution
+        WHERE institutionUniqueId = ? AND isActive = 1 LIMIT 1`,
+      [institutionUniqueId],
+    );
+    institution = instRows?.[0] || null;
+    if (!institution) {
+      throw new AppError("Institution not found", AppError.BAD_REQUEST);
+    }
+  }
+  if (INSTITUTION_ACCOUNT_TYPES.includes(accountType)) {
+    if (!institution) {
+      throw new AppError(
+        accountType === "BANK"
+          ? "Select a bank for this account"
+          : "Select a mobile money provider for this account",
+        AppError.BAD_REQUEST,
+      );
+    }
+    if (institution.institutionType !== accountType) {
+      throw new AppError(
+        accountType === "BANK"
+          ? "The selected institution is not a bank"
+          : "The selected institution is not a mobile money provider",
+        AppError.BAD_REQUEST,
+      );
+    }
+    if (!accountNumber) {
+      throw new AppError("Account number is required", AppError.BAD_REQUEST);
+    }
+  }
+  institutionUniqueId = institution ? institution.institutionUniqueId : null;
+
+  const [duplicateName] = await db().query(
+    `SELECT companyFinanceAccountId FROM CompanyFinanceAccount
+      WHERE companyUniqueId = ? AND LOWER(accountName) = LOWER(?)
+        AND accountUniqueId <> ? AND isActive = 1
+      LIMIT 1`,
+    [companyUniqueId, accountName, accountUniqueId],
+  );
+  if (duplicateName?.length) {
+    throw new AppError("An account with this name already exists", AppError.BAD_REQUEST);
+  }
+  if (accountNumber && institution) {
+    const [duplicateNumber] = await db().query(
+      `SELECT companyFinanceAccountId FROM CompanyFinanceAccount
+        WHERE companyUniqueId = ? AND institutionUniqueId = ?
+          AND LOWER(accountNumber) = LOWER(?)
+          AND accountUniqueId <> ? AND isActive = 1
+        LIMIT 1`,
+      [companyUniqueId, institutionUniqueId, accountNumber, accountUniqueId],
+    );
+    if (duplicateNumber?.length) {
+      throw new AppError(
+        `Account number ${accountNumber} already exists in ${institution.institutionName}`,
+        AppError.BAD_REQUEST,
+      );
+    }
+  }
+
+  const isActive =
+    body.isActive !== undefined ? (body.isActive ? 1 : 0) : existing.isActive;
+  if (Number(existing.isActive) === 1 && isActive === 0) {
+    await assertCanDeactivateAccount(accountUniqueId, companyUniqueId);
+  }
+
+  await db().query(
+    `UPDATE CompanyFinanceAccount
+        SET accountName = ?, accountNumber = ?, institutionUniqueId = ?,
+            accountType = ?, isActive = ?, updatedAt = ?
+      WHERE accountUniqueId = ? AND companyUniqueId = ?`,
+    [
+      accountName.slice(0, 100),
+      accountNumber,
+      institutionUniqueId,
+      accountType,
+      isActive,
+      currentDate(),
+      accountUniqueId,
+      companyUniqueId,
+    ],
+  );
+
+  await logFinanceAudit({
+    companyUniqueId,
+    action: "ACCOUNT_UPDATED",
+    entityType: "ACCOUNT",
+    entityUniqueId: accountUniqueId,
+    actorUserUniqueId: user?.userUniqueId,
+    oldValues: {
+      accountName: existing.accountName,
+      accountNumber: existing.accountNumber || null,
+      institutionUniqueId: existing.institutionUniqueId || null,
+      accountType: existing.accountType,
+      isActive: Number(existing.isActive) === 1,
+    },
+    newValues: {
+      accountName,
+      accountNumber,
+      institutionUniqueId,
+      accountType,
+      isActive: isActive === 1,
+    },
+  });
+
+  const balance = await getAccountBalance(accountUniqueId, companyUniqueId);
+  const [rows] = await db().query(
+    `SELECT a.*,
+            fi.institutionName AS institutionName,
+            fi.shortCode AS institutionShortCode,
+            fi.institutionType AS institutionType
+       FROM CompanyFinanceAccount a
+       LEFT JOIN FinanceInstitution fi
+         ON fi.institutionUniqueId = a.institutionUniqueId
+      WHERE a.accountUniqueId = ? LIMIT 1`,
+    [accountUniqueId],
+  );
+  return {
+    message: "Finance account updated",
+    data: formatAccount({ ...(rows?.[0] || {}), balance }),
+  };
+};
+
+const deleteAccount = async (accountUniqueId, user) => {
+  const existing = await loadAccountForManager(accountUniqueId, user);
+  const companyUniqueId = existing.companyUniqueId;
+  const [postings] = await db().query(
+    `SELECT COUNT(*) AS cnt FROM CompanyBalancePosting
+      WHERE companyUniqueId = ? AND accountUniqueId = ?`,
+    [companyUniqueId, accountUniqueId],
+  );
+  if (Number(postings?.[0]?.cnt || 0) > 0) {
+    throw new AppError(
+      "This account has postings. Deactivate it instead of deleting it.",
+      AppError.BAD_REQUEST,
+    );
+  }
+  if (Number(existing.isActive) === 1) {
+    await assertCanDeactivateAccount(accountUniqueId, companyUniqueId);
+  }
+  await db().query(
+    `DELETE FROM CompanyFinanceAccount
+      WHERE accountUniqueId = ? AND companyUniqueId = ?`,
+    [accountUniqueId, companyUniqueId],
+  );
+  await logFinanceAudit({
+    companyUniqueId,
+    action: "ACCOUNT_DELETED",
+    entityType: "ACCOUNT",
+    entityUniqueId: accountUniqueId,
+    actorUserUniqueId: user?.userUniqueId,
+    oldValues: {
+      accountName: existing.accountName,
+      accountNumber: existing.accountNumber || null,
+      institutionUniqueId: existing.institutionUniqueId || null,
+      accountType: existing.accountType,
+    },
+  });
+  return {
+    message: "Finance account deleted",
+    data: { accountUniqueId },
+  };
+};
+
 module.exports = {
-  ensureDefaultAccount,
   ensureFinanceInstitutions,
   listInstitutions,
   listAccounts,
   createAccount,
+  updateAccount,
+  deleteAccount,
   listTransfers,
   createTransfer,
 };
