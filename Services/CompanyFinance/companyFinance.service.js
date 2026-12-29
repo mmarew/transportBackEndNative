@@ -953,7 +953,19 @@ const computeCompanyIncome = async ({
   const companyAssigned = assignmentCompanyUniqueId === companyUniqueId;
   const jobSource = companyAssigned ? "COMPANY_ASSIGNED" : "SUPPORTER_DIRECT";
   if (isOwn) {
-    // Company-owned vehicles always stay fixed at 100%.
+    // Company-owned vehicles always stay fixed at 100%. A different rate in
+    // the request is rejected, so the receipt never shows a rate the income
+    // does not use.
+    const ownOverride =
+      commissionRatePercent === undefined || commissionRatePercent === null
+        ? null
+        : Number(commissionRatePercent);
+    if (ownOverride !== null && ownOverride !== 100) {
+      throw new AppError(
+        "This vehicle belongs to the company. The commission rate is fixed at 100%.",
+        AppError.BAD_REQUEST,
+      );
+    }
     return {
       vehicleRelation: "OWN",
       jobSource,

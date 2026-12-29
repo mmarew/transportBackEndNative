@@ -148,6 +148,30 @@ describe("computeCompanyIncome — internal settlement only", () => {
     expect(pool.query).not.toHaveBeenCalled();
   });
 
+  test("company-owned vehicle rejects a commission rate other than 100", async () => {
+    await expect(
+      computeCompanyIncome({
+        grossAmount: 1000,
+        companyUniqueId: companyId,
+        ownership: { roleId: usersRoles.companyRoleId, ownerUniqueId: companyId },
+        fleetCompanyUniqueId: companyId,
+        assignmentCompanyUniqueId: null,
+        commissionRatePercent: 3,
+      }),
+    ).rejects.toThrow(/fixed at 100%/);
+    await expect(
+      computeCompanyIncome({
+        grossAmount: 1000,
+        companyUniqueId: companyId,
+        ownership: { roleId: usersRoles.companyRoleId, ownerUniqueId: companyId },
+        fleetCompanyUniqueId: companyId,
+        assignmentCompanyUniqueId: null,
+        commissionRatePercent: 100,
+      }),
+    ).resolves.toMatchObject({ vehicleRelation: "OWN", commissionRatePercent: 100 });
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+
   test("no configured rule yields 0% company share and the full amount to the supporter", async () => {
     pool.query.mockResolvedValueOnce([[]]); // no configured rate
     await expect(

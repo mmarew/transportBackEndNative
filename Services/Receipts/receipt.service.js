@@ -2221,7 +2221,9 @@ async function searchCompanyDriverVehicles(data, user) {
   }
   const [rows] = await db().query(
     `SELECT u.phoneNumber AS driverPhone, u.fullName AS driverName,
-            MAX(v.licensePlate) AS vehiclePlate
+            MAX(v.licensePlate) AS vehiclePlate,
+            MAX(CASE WHEN vo.roleId = 8 AND vo.ownerUniqueId = cm.companyUniqueId
+                     THEN 1 ELSE 0 END) AS companyOwnedVehicle
        FROM Users u
        JOIN CompanyMembership cm ON cm.userUniqueId = u.userUniqueId
        JOIN CompanyRoles cr ON cr.companyRoleUniqueId = cm.companyRoleUniqueId
@@ -2232,6 +2234,14 @@ async function searchCompanyDriverVehicles(data, user) {
         AND (vd.assignmentEndDate IS NULL OR vd.assignmentEndDate >= NOW())
        LEFT JOIN Vehicle v ON v.vehicleUniqueId = vd.vehicleUniqueId
         AND v.vehicleDeletedAt IS NULL
+       LEFT JOIN VehicleOwnership vo
+         ON vo.ownershipId = (
+           SELECT MAX(vo2.ownershipId)
+             FROM VehicleOwnership vo2
+            WHERE vo2.vehicleUniqueId = v.vehicleUniqueId
+              AND vo2.ownershipEndDate IS NULL
+              AND vo2.vehicleOwnershipDeletedAt IS NULL
+         )
        LEFT JOIN CompanyVehicle cv
          ON cv.vehicleUniqueId = v.vehicleUniqueId
         AND cv.companyUniqueId = ?
@@ -2256,6 +2266,8 @@ async function searchCompanyDriverVehicles(data, user) {
     driverPhone: r.driverPhone,
     driverName: r.driverName,
     vehiclePlate: r.vehiclePlate || null,
+    // Company-owned vehicles always use a 100% commission rate.
+    companyOwnedVehicle: Number(r.companyOwnedVehicle) === 1,
   }));
   return { message: "success", data: items };
 }
