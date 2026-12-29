@@ -36,9 +36,10 @@ const { currentDate } = require("./Utils/CurrentDate.js");
  * localhost connections.
  *
  * The blocked switches (dev/staging only, never on production):
- *   1. USE_TEST_OTP=true        -> every login uses fixed OTP "101010"
- *   2. ENABLE_LOCAL_DEV_ORIGINS=true -> localhost/dev.* origins are allowed
- *   3. EXTRA_ALLOWED_ORIGINS that contain localhost / 127.0.0.1 / dev.*
+ *   1. USE_TEST_OTP=true        -> every login uses the configured fixed test OTP
+ *   2. TEST_OTP=...             -> a static test OTP is present in prod env
+ *   3. ENABLE_LOCAL_DEV_ORIGINS=true -> localhost/dev.* origins are allowed
+ *   4. EXTRA_ALLOWED_ORIGINS that contain localhost / 127.0.0.1 / dev.*
  */
 const assertProductionSafety = () => {
   if (Config.NODE_ENV !== "production") return;
@@ -47,8 +48,12 @@ const assertProductionSafety = () => {
 
   if (Config.USE_TEST_OTP) {
     violations.push(
-      "USE_TEST_OTP=true (every login uses the fixed test OTP '101010')",
+      "USE_TEST_OTP=true (every login uses the configured fixed test OTP)",
     );
+  }
+
+  if (Config.TEST.OTP) {
+    violations.push("TEST_OTP is set (remove any static test OTP from prod env)");
   }
 
   if (process.env.ENABLE_LOCAL_DEV_ORIGINS === "true") {

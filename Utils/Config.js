@@ -179,16 +179,18 @@ const Config = {
     FROM: process.env.SMTP_FROM,
   },
 
-  // TEST/DEV ONLY: When true, the fixed test OTP (TEST_OTP) is accepted instead
-  // of provider-issued random codes. MUST be false (or unset) in production so a
-  // static code can never be used to bypass OTP authentication.
+  // TEST/DEV ONLY: When true and NODE_ENV !== "production", the configured
+  // TEST_OTP is accepted instead of provider-issued random codes. MUST be false
+  // (or unset) in production so a static code can never bypass OTP auth.
   USE_TEST_OTP: process.env.USE_TEST_OTP === "true",
 
   // A single source of truth for "is the static test OTP acceptable?":
-  //  - non-production environments default it ON (dev/E2E rely on 101010);
-  //  - production requires an EXPLICIT USE_TEST_OTP=true opt-in, never a default.
+  //  - NEVER enabled by default, even when NODE_ENV is unset/development.
+  //  - requires BOTH an explicit USE_TEST_OTP=true opt-in AND a non-production
+  //    NODE_ENV, so a misconfigured prod can never accept a hardcoded OTP.
+  //  - dev/E2E .env files set USE_TEST_OTP=true + TEST_OTP=101010 explicitly.
   TEST_OTP_ENABLED:
-    process.env.NODE_ENV !== "production" ||
+    process.env.NODE_ENV !== "production" &&
     process.env.USE_TEST_OTP === "true",
 
   // Testing (CI/CD)

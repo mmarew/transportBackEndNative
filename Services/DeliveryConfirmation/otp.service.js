@@ -23,13 +23,14 @@ const OTP_MAX_ATTEMPTS = 5;
 const OTP_HOURLY_CAP = 5; // per-phone requests per rolling hour
 const OTP_WINDOW_MINUTES = 60;
 
-// TEST/DEV OTP bypass: when the SMS gateway isn't configured/paid (dev), use the
-// configured test code (default 101010) instead of the provider so the Tier-A
-// flow stays testable offline. Enabled whenever not production, or explicitly via
-// USE_TEST_OTP=true. Mirrors the login OTP fallback (Services/User/auth/otp.service.js).
+// TEST/DEV OTP bypass: when the SMS gateway isn't configured/paid (dev), use
+// the explicitly configured TEST_OTP instead of the provider so the Tier-A
+// flow stays testable offline. Requires USE_TEST_OTP=true outside production;
+// never falls back to a hardcoded code (Services/User/auth/otp.service.js).
 const isTestOtpEnabled = () =>
-  Config.TEST_OTP_ENABLED;
-const testOtp = () => String(Config.TEST.OTP || "101010");
+  Config.TEST_OTP_ENABLED && Boolean(Config.TEST.OTP);
+const testOtp = () =>
+  isTestOtpEnabled() ? String(Config.TEST.OTP) : null;
 
 
 const otpExpiry = (now) => {
@@ -160,8 +161,8 @@ exports.requestSignOtp = async (deliveryConfirmationUniqueId) => {
   }
 
   const useTestOtp = isTestOtpEnabled();
-  // DEV stage: SMS gateway isn't configured/paid — use the fixed test code instead
-  // of hitting the provider (send + accept both use 101010).
+  // DEV stage: SMS gateway isn't configured/paid — use the configured test code
+  // instead of hitting the provider (send + accept both use TEST_OTP).
   const otp = useTestOtp
     ? testOtp()
     : String(crypto.randomInt(0, 1000000)).padStart(6, "0");

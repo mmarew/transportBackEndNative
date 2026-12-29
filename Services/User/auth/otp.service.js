@@ -338,7 +338,8 @@ const verifyUserByOTP = async (req) => {
 
   const isTestOtp =
     Config.TEST_OTP_ENABLED &&
-    String(OTP) === String(Config.TEST.OTP || "101010");
+    Boolean(Config.TEST.OTP) &&
+    String(OTP) === String(Config.TEST.OTP);
   if (!isTestOtp) {
     const lockedUntil = toEatDatetimeString(credential.loginOtpLockedUntil);
     if (lockedUntil && lockedUntil > now) {
