@@ -32,10 +32,10 @@ const sendSms = async (
       CALLBACK: callback,
       OTP_TEMPLATE: otpTemplate,
     } = Config.SMS;
-    console.log("🚀 ~ sendSms ~ Config.SMS:", Config.SMS);
-
-    logger.info("SMS Configuration Details:", {
-      config: Config.SMS,
+    // Never log Config.SMS: it contains the API bearer token.
+    logger.info("SMS dispatch requested", {
+      baseUrl,
+      sender,
       receiverPhoneNumber,
     });
     // Validate required fields
@@ -124,20 +124,29 @@ const sendSms = async (
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
     };
-    console.log("🚀 ~ sendSms ~ baseUrl, postfields:", baseUrl, postfields);
+    // Never log `postfields.message`: it contains the plaintext OTP.
+    logger.info("SMS dispatch to gateway", {
+      baseUrl,
+      sender,
+      receiverPhoneNumber,
+    });
     let apiResponse = null;
     try {
       apiResponse = await axios.post(baseUrl, postfields, {
         headers,
         timeout: 30000,
       });
-      console.log("🚀 ~ sendSms ~ apiResponse:", apiResponse.data);
     } catch (error) {
-      console.log("🚀 ~ sendSms ~ error:", error);
+      if (!error.response) {
+        logger.warn("SMS gateway transport error", {
+          message: error.message,
+          receiverPhoneNumber,
+        });
+      }
     }
-    logger.info("SMS API Raw Response:", {
-      status: apiResponse.status,
-      data: apiResponse.data,
+    logger.info("SMS API response", {
+      status: apiResponse?.status,
+      acknowledge: apiResponse?.data?.acknowledge,
       receiverPhoneNumber,
     });
     const { status, data } = apiResponse;

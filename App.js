@@ -115,6 +115,22 @@ const onStartUp = async () => {
     } = require("./Middleware/QueryPerformance");
     initializeQueryMonitoring();
 
+    // Ensure schema + seed core lookup data BEFORE starting any background
+    // sweeper. On a fresh database those services run immediately (runImmediately:
+    // true) and would otherwise flood the logs with ER_NO_SUCH_TABLE while the
+    // DDL batch is still executing. Idempotent on existing databases.
+    try {
+      const {
+        createTable,
+      } = require("./Services/Database/tableManage.service");
+      await createTable();
+      logger.info("Database schema + super admin seeding ensured at startup");
+    } catch (createTableError) {
+      logger.error("Startup createTable failed", {
+        message: createTableError.message,
+      });
+    }
+
     // Start Automatic Timeout Detection Service
     // This service automatically detects when drivers don't respond within the timeout period
     // and processes the timeout automatically (updates status, creates new request, sends notifications)
@@ -195,19 +211,6 @@ const onStartUp = async () => {
     } catch (migrationError) {
       logger.warn("DeliveryConfirmations schema migration failed", {
         error: migrationError.message,
-      });
-    }
-
-    // Ensure schema + seed super admin users run at startup (idempotent).
-    try {
-      const {
-        createTable,
-      } = require("./Services/Database/tableManage.service");
-      await createTable();
-      logger.info("Database schema + super admin seeding ensured at startup");
-    } catch (createTableError) {
-      logger.error("Startup createTable failed", {
-        message: createTableError.message,
       });
     }
 
