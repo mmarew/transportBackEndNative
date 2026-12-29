@@ -638,6 +638,55 @@ async function markJourneyReceiptIssued(conn, journeyUniqueId, issued) {
   );
 }
 
+/**
+ * One job, one receipt. An off-platform receipt creates its own completed
+ * journey, but stores the ShipperRequest id in `jobUniqueId`. Match that
+ * receipt through the journey income link and the service snapshot so the
+ * platform path cannot issue the same job a second time.
+ */
+async function assertJourneyHasNoOtherReceipt(
+  conn,
+  journeyUniqueId,
+  currentReceiptUniqueId,
+) {
+  if (!journeyUniqueId) return;
+  const [incomeRows] = await conn.query(
+    `SELECT companyIncomeUniqueId
+       FROM CompanyIncome
+      WHERE journeyUniqueId = ? AND deletedAt IS NULL
+      ORDER BY companyIncomeId DESC LIMIT 1`,
+    [journeyUniqueId],
+  );
+  const companyIncomeUniqueId =
+    incomeRows?.[0]?.companyIncomeUniqueId || null;
+  const [rows] = await conn.query(
+    `SELECT jobReciteUniqueId, receiptNumber, jobSource
+       FROM JobRecite
+      WHERE jobType = 'TRANSPORT_JOURNEY'
+        AND transactionType = 'JOB_COMPLETION'
+        AND receiptStatus <> 'voided'
+        AND jobReciteUniqueId <> ?
+        AND (
+          (? IS NOT NULL AND companyIncomeUniqueId = ?)
+          OR JSON_UNQUOTE(JSON_EXTRACT(serviceSnapshot, '$.journeyUniqueId')) = ?
+        )
+      LIMIT 1`,
+    [
+      currentReceiptUniqueId || "",
+      companyIncomeUniqueId,
+      companyIncomeUniqueId,
+      journeyUniqueId,
+    ],
+  );
+  const other = rows?.[0];
+  if (other) {
+    throw new AppError(
+      `This job already has receipt ${other.receiptNumber || other.jobReciteUniqueId}. Void it before you issue a new receipt.`,
+      AppError.CONFLICT,
+    );
+  }
+}
+
 async function resolveReceiptAccountUniqueId(companyUniqueId, requested) {
   const requestedId = String(requested || "").trim();
   if (!requestedId) return null;
@@ -703,6 +752,13 @@ async function generatePlatformReceipt(data, user, conn) {
     preferredJobReciteUniqueId: initialExisting?.jobReciteUniqueId,
     user,
   });
+  // An off-platform receipt already covers this job when its journey shows up
+  // here. Refuse the second receipt even if the journey flag is still 0.
+  await assertJourneyHasNoOtherReceipt(
+    conn,
+    journey.journeyUniqueId,
+    existing?.jobReciteUniqueId || initialExisting?.jobReciteUniqueId || null,
+  );
   // An issued row stays as it is. Any other status (`awaiting_company`,
   // `pending_fiscal`, `fiscal_failed`, `draft`) can be issued now. A voided
   // row can be issued again because the void set the journey flag back to 0
@@ -1417,6 +1473,9 @@ async function generateOffPlatformReceipt(data, user, conn) {
   }
 
   if (offPlatform.journeyUniqueId) {
+    // The receipt exists already, so mark the synthetic journey as receipted.
+    // The company pending list must never show an off-platform job twice.
+    await markJourneyReceiptIssued(conn, offPlatform.journeyUniqueId, true);
     const incomeResult = await recordJourneyIncomeOnIssue(
       offPlatform.journeyUniqueId,
       user,
@@ -1916,6 +1975,14 @@ async function listPendingJourneyReceipts(filters, user) {
      WHERE j.journeyStatusId = ?
        AND j.journeyReceiptIssued = 0
        AND j.journeyDeletedAt IS NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM JobRecite off_jr
+          WHERE off_jr.jobType = 'TRANSPORT_JOURNEY'
+            AND off_jr.jobSource = 'OFF_PLATFORM'
+            AND off_jr.transactionType = 'JOB_COMPLETION'
+            AND off_jr.receiptStatus <> 'voided'
+            AND JSON_UNQUOTE(JSON_EXTRACT(off_jr.serviceSnapshot, '$.journeyUniqueId')) = j.journeyUniqueId
+       )
        AND (
          sr.targetCompanyUniqueId = ?
          OR srb.targetCompanyUniqueId = ?
@@ -2070,22 +2137,40 @@ async function voidReceipt(jobReciteUniqueId, reason, user) {
 
   // A voided platform receipt returns the completed journey to the company's
   // pending list (journeyReceiptIssued = 0). Journey status never changes.
+  // Off-platform receipts keep the flag set: that job is issued again from the
+  // Generate receipt form, never from the pending list, so it must not come
+  // back as a platform job with new fields.
   if (row.jobType === "TRANSPORT_JOURNEY" && row.jobSource === "PLATFORM_JOURNEY" && row.jobUniqueId) {
     await markJourneyReceiptIssued(db(), row.jobUniqueId, false);
   }
 
-  // Voiding a platform receipt reverses the company income accrued at issue
-  // (best-effort: a failure is logged and never blocks the void).
-  if (row.jobType === "TRANSPORT_JOURNEY" && row.jobUniqueId) {
+  // Voiding a receipt reverses the company income accrued at issue
+  // (best-effort: a failure is logged and never blocks the void). An
+  // off-platform receipt stores the ShipperRequest id in jobUniqueId, so its
+  // income is found through the receipt's own income link.
+  if (row.jobType === "TRANSPORT_JOURNEY") {
     try {
-      const [incomeRows] = await db().query(
-        `SELECT companyIncomeUniqueId, settlementStatus
-           FROM CompanyIncome
-          WHERE journeyUniqueId = ? AND companyUniqueId = ? AND deletedAt IS NULL
-          ORDER BY companyIncomeId DESC LIMIT 1`,
-        [row.jobUniqueId, row.companyUniqueId],
-      );
-      const income = incomeRows?.[0];
+      let income = null;
+      if (row.companyIncomeUniqueId) {
+        const [linkedRows] = await db().query(
+          `SELECT companyIncomeUniqueId, settlementStatus
+             FROM CompanyIncome
+            WHERE companyIncomeUniqueId = ? AND deletedAt IS NULL
+            LIMIT 1`,
+          [row.companyIncomeUniqueId],
+        );
+        income = linkedRows?.[0] || null;
+      }
+      if (!income && row.jobSource === "PLATFORM_JOURNEY" && row.jobUniqueId) {
+        const [incomeRows] = await db().query(
+          `SELECT companyIncomeUniqueId, settlementStatus
+             FROM CompanyIncome
+            WHERE journeyUniqueId = ? AND companyUniqueId = ? AND deletedAt IS NULL
+            ORDER BY companyIncomeId DESC LIMIT 1`,
+          [row.jobUniqueId, row.companyUniqueId],
+        );
+        income = incomeRows?.[0] || null;
+      }
       if (income && income.settlementStatus !== "REVERSED") {
         const {
           reverseCompanyIncome,

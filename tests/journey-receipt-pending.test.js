@@ -217,6 +217,27 @@ describe("journey pending receipt flag", () => {
     expect(source).toContain('return `JR-${companyTag || "X"}-${companyJobId}`');
   });
 
+  test("off-platform receipt marks its journey and blocks a second issue", () => {
+    const source = readSource("Services/Receipts/receipt.service.js");
+    expect(source).toContain(
+      "markJourneyReceiptIssued(conn, offPlatform.journeyUniqueId, true)",
+    );
+    expect(source).toContain("assertJourneyHasNoOtherReceipt");
+    expect(source).toContain("This job already has receipt");
+    // The pending list also skips journeys that an off-platform receipt owns.
+    expect(source).toContain("JSON_UNQUOTE(JSON_EXTRACT(off_jr.serviceSnapshot, '$.journeyUniqueId')) = j.journeyUniqueId");
+    // Void reverses the linked income and keeps the off-platform flag set.
+    expect(source).toContain("if (row.companyIncomeUniqueId) {");
+    expect(source).toContain('row.jobSource === "PLATFORM_JOURNEY" && row.jobUniqueId');
+  });
+
+  test("startup backfills off-platform journeys as receipted", () => {
+    const source = readSource("Services/Database/tableManage.service.js");
+    expect(source).toContain("backfillOffPlatformJourneyReceipts(adminConnection)");
+    expect(source).toContain("jr.jobSource = 'OFF_PLATFORM'");
+    expect(source).toContain("SET j.journeyReceiptIssued = 1");
+  });
+
   test("pending journeys endpoint and query validation are wired", () => {
     expect(RECEIPTS_ENDPOINTS.GET_PENDING_JOURNEY_RECEIPTS).toBe(
       "/api/transportCompany/receipts/pending-journeys",

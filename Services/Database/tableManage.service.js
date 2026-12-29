@@ -1639,6 +1639,40 @@ const ensureJourneyReceiptIssuedColumn = async (connection) => {
 };
 
 /**
+ * Idempotent backfill for off-platform receipts. An off-platform receipt
+ * creates its own completed journey and stores that journey id in
+ * `serviceSnapshot`. Mark those journeys as receipted so they never come back
+ * in the company pending journeys list. Runs at every start and touches only
+ * rows still flagged 0.
+ */
+const backfillOffPlatformJourneyReceipts = async (connection) => {
+  const dbName = dbConfig.database;
+  const [tableRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.tables
+     WHERE table_schema = ? AND table_name = 'JobRecite'`,
+    [dbName],
+  );
+  if (Number(tableRows[0].cnt) === 0) return;
+
+  const [result] = await connection.query(
+    `UPDATE Journey j
+       JOIN JobRecite jr
+         ON jr.jobType = 'TRANSPORT_JOURNEY'
+        AND jr.jobSource = 'OFF_PLATFORM'
+        AND jr.transactionType = 'JOB_COMPLETION'
+        AND jr.receiptStatus <> 'voided'
+        AND JSON_UNQUOTE(JSON_EXTRACT(jr.serviceSnapshot, '$.journeyUniqueId')) = j.journeyUniqueId
+        SET j.journeyReceiptIssued = 1
+      WHERE j.journeyReceiptIssued = 0`,
+  );
+  if (result?.affectedRows > 0) {
+    logger.info(
+      `Migration: marked ${result.affectedRows} off-platform journeys as receipted`,
+    );
+  }
+};
+
+/**
  * Idempotent EIMS fiscal traceability migration for JobRecite plus the
  * JobReciteEvent audit table. Fresh databases get these from
  * Database/schema/24_receipts.js; existing deployments get the missing
@@ -1677,30 +1711,46 @@ const ensureJobReciteIncomeLinkColumn = async (connection) => {
     logger.info("Migration: added MANUAL_INCOME to JobRecite.jobSource");
   }
 
-  // Backfill old journey receipts from the journey income row.
-  await connection.query(
-    `UPDATE JobRecite jr
-       JOIN CompanyIncome ci
-         ON ci.companyUniqueId = jr.companyUniqueId
-        AND ci.journeyUniqueId = jr.jobUniqueId
-        AND ci.deletedAt IS NULL
-        SET jr.companyIncomeUniqueId = ci.companyIncomeUniqueId
+  // Backfill old journey receipts from the journey income row. A voided row
+  // never takes the link, and an income that another receipt already holds is
+  // skipped: one job keeps one live receipt, and the unique key never clashes.
+  const [unlinkedReceipts] = await connection.query(
+    `SELECT jr.jobReciteUniqueId, jr.companyUniqueId, jr.jobSource,
+            jr.jobUniqueId,
+            JSON_UNQUOTE(JSON_EXTRACT(jr.serviceSnapshot, '$.journeyUniqueId')) AS snapshotJourneyId
+       FROM JobRecite jr
       WHERE jr.companyIncomeUniqueId IS NULL
         AND jr.jobType = 'TRANSPORT_JOURNEY'
-        AND jr.jobSource = 'PLATFORM_JOURNEY'`,
+        AND jr.receiptStatus <> 'voided'
+        AND jr.jobSource IN ('PLATFORM_JOURNEY', 'OFF_PLATFORM')`,
   );
-  await connection.query(
-    `UPDATE JobRecite jr
-       JOIN CompanyIncome ci
-         ON ci.companyUniqueId = jr.companyUniqueId
-        AND ci.journeyUniqueId =
-              JSON_UNQUOTE(JSON_EXTRACT(jr.serviceSnapshot, '$.journeyUniqueId'))
-        AND ci.deletedAt IS NULL
-        SET jr.companyIncomeUniqueId = ci.companyIncomeUniqueId
-      WHERE jr.companyIncomeUniqueId IS NULL
-        AND jr.jobSource = 'OFF_PLATFORM'
-        AND JSON_UNQUOTE(JSON_EXTRACT(jr.serviceSnapshot, '$.journeyUniqueId')) IS NOT NULL`,
-  );
+  for (const receipt of unlinkedReceipts || []) {
+    const journeyId =
+      receipt.jobSource === "OFF_PLATFORM"
+        ? receipt.snapshotJourneyId
+        : receipt.jobUniqueId;
+    if (!journeyId) continue;
+    const [incomeRows] = await connection.query(
+      `SELECT companyIncomeUniqueId
+         FROM CompanyIncome
+        WHERE companyUniqueId = ? AND journeyUniqueId = ? AND deletedAt IS NULL
+        ORDER BY companyIncomeId DESC LIMIT 1`,
+      [receipt.companyUniqueId, journeyId],
+    );
+    const incomeId = incomeRows?.[0]?.companyIncomeUniqueId;
+    if (!incomeId) continue;
+    const [linkedRows] = await connection.query(
+      `SELECT COUNT(*) AS cnt FROM JobRecite WHERE companyIncomeUniqueId = ?`,
+      [incomeId],
+    );
+    if (Number(linkedRows?.[0]?.cnt || 0) > 0) continue;
+    await connection.query(
+      `UPDATE JobRecite
+          SET companyIncomeUniqueId = ?
+        WHERE jobReciteUniqueId = ? AND companyIncomeUniqueId IS NULL`,
+      [incomeId, receipt.jobReciteUniqueId],
+    );
+  }
 
   const [idxRows] = await connection.query(
     `SELECT COUNT(*) AS cnt FROM information_schema.statistics
@@ -2130,6 +2180,7 @@ const runSchemaMigrations = async () => {
     await ensureCompanyStatusTables(adminConnection);
     await ensureJobReciteEimsColumns(adminConnection);
     await ensureJourneyReceiptIssuedColumn(adminConnection);
+    await backfillOffPlatformJourneyReceipts(adminConnection);
     await ensureJobReciteIncomeLinkColumn(adminConnection);
     await ensureCompanyFinanceTables(adminConnection);
     await ensureCompanyIncomeCommissionTable(adminConnection);
