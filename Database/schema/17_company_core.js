@@ -148,7 +148,10 @@ CREATE TABLE IF NOT EXISTS CompanyMembership (
     membershipUpdatedBy VARCHAR(36) NULL,
     membershipDeletedAt DATETIME NULL,
     membershipDeletedBy VARCHAR(36) NULL,
-    UNIQUE KEY uq_company_user (companyUniqueId, userUniqueId),  -- One active membership per user per company
+    activeRoleGuard VARCHAR(36) GENERATED ALWAYS AS (
+        IF(membershipDeletedAt IS NULL, companyRoleUniqueId, NULL)
+    ) STORED,
+    UNIQUE KEY uq_company_user_role (companyUniqueId, userUniqueId, activeRoleGuard),  -- One active membership per user per company per role
     INDEX idx_membership_companyUniqueId (companyUniqueId),
     INDEX idx_membership_userUniqueId (userUniqueId),
     INDEX idx_membership_role (companyRoleUniqueId),

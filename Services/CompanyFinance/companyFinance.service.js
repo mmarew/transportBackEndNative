@@ -59,14 +59,16 @@ async function assertCompanyAccessForUser(user, companyUniqueId, options = {}) {
   const [rows] = await db().query(
     `SELECT companyRoleUniqueId FROM CompanyMembership
       WHERE userUniqueId = ? AND companyUniqueId = ?
-        AND membershipStatus = 'active' AND membershipDeletedAt IS NULL
-      LIMIT 1`,
+        AND membershipStatus = 'active' AND membershipDeletedAt IS NULL`,
     [user?.userUniqueId, companyUniqueId],
   );
   const allowedRoleIds = allowedRoleIdsForOptions(options);
+  const hasAllowedRole = (rows || []).some(
+    (row) => !allowedRoleIds || allowedRoleIds.includes(row.companyRoleUniqueId),
+  );
   if (
     !rows?.length ||
-    (allowedRoleIds && !allowedRoleIds.includes(rows[0].companyRoleUniqueId))
+    (allowedRoleIds && !hasAllowedRole)
   ) {
     throw new AppError("Access denied for this company", AppError.FORBIDDEN);
   }
@@ -89,7 +91,7 @@ async function resolveCompanyUniqueIdForUser(user, requestedCompanyUniqueId, opt
   const eligible = rows.filter(
     (r) => !allowedRoleIds || allowedRoleIds.includes(r.companyRoleUniqueId),
   );
-  const ids = eligible.map((r) => r.companyUniqueId).filter(Boolean);
+  const ids = [...new Set(eligible.map((r) => r.companyUniqueId).filter(Boolean))];
   if (!ids.length) throw new AppError("No active company membership", AppError.FORBIDDEN);
   if (ids.length > 1) {
     throw new AppError(

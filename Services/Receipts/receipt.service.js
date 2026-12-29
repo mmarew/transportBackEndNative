@@ -91,13 +91,15 @@ async function assertCanIssueCompanyReceipt(user, companyUniqueId) {
   const [rows] = await db().query(
     `SELECT companyRoleUniqueId FROM CompanyMembership
       WHERE userUniqueId = ? AND companyUniqueId = ?
-        AND membershipStatus = 'active' AND membershipDeletedAt IS NULL
-      LIMIT 1`,
+        AND membershipStatus = 'active' AND membershipDeletedAt IS NULL`,
     [user?.userUniqueId, companyUniqueId],
+  );
+  const hasManagerRole = (rows || []).some((row) =>
+    MANAGER_COMPANY_ROLE_IDS.includes(row.companyRoleUniqueId),
   );
   if (
     !rows?.length ||
-    !MANAGER_COMPANY_ROLE_IDS.includes(rows[0].companyRoleUniqueId)
+    !hasManagerRole
   ) {
     throw new AppError("Access denied for this company", AppError.FORBIDDEN);
   }
@@ -119,7 +121,7 @@ async function resolveCompanyUniqueIdForUser(user, requestedCompanyUniqueId) {
       WHERE userUniqueId = ? AND membershipStatus = 'active' AND membershipDeletedAt IS NULL`,
     [user?.userUniqueId],
   );
-  const companyIds = rows.map((r) => r.companyUniqueId).filter(Boolean);
+  const companyIds = [...new Set(rows.map((r) => r.companyUniqueId).filter(Boolean))];
   if (!companyIds.length) {
     throw new AppError("No active company membership", AppError.FORBIDDEN);
   }

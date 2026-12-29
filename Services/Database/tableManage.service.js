@@ -536,6 +536,52 @@ const ensureVehicleOwnershipOwnerModel = async (connection) => {
   }
 };
 
+const ensureCompanyMembershipMultiRole = async (connection) => {
+  const dbName = dbConfig.database;
+
+  // 1. Add the generated guard column if missing.
+  const [colRows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.columns
+     WHERE table_schema = ? AND table_name = 'CompanyMembership' AND column_name = 'activeRoleGuard'`,
+    [dbName],
+  );
+  if (Number(colRows[0].cnt) === 0) {
+    await connection.query(
+      `ALTER TABLE CompanyMembership
+       ADD COLUMN activeRoleGuard VARCHAR(36) GENERATED ALWAYS AS (
+         IF(membershipDeletedAt IS NULL, companyRoleUniqueId, NULL)
+       ) STORED`,
+    );
+    logger.info("Migration: added CompanyMembership.activeRoleGuard column");
+  }
+
+  // 2. Drop legacy unique key on (company, user) if present.
+  const [legacyIdx] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.statistics
+     WHERE table_schema = ? AND table_name = 'CompanyMembership' AND index_name = 'uq_company_user'`,
+    [dbName],
+  );
+  if (Number(legacyIdx[0].cnt) > 0) {
+    await connection.query(
+      `ALTER TABLE CompanyMembership DROP INDEX uq_company_user`,
+    );
+    logger.info("Migration: dropped CompanyMembership.uq_company_user index");
+  }
+
+  // 3. Add new unique key on (company, user, activeRoleGuard) if missing.
+  const [newIdx] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.statistics
+     WHERE table_schema = ? AND table_name = 'CompanyMembership' AND index_name = 'uq_company_user_role'`,
+    [dbName],
+  );
+  if (Number(newIdx[0].cnt) === 0) {
+    await connection.query(
+      `ALTER TABLE CompanyMembership ADD UNIQUE KEY uq_company_user_role (companyUniqueId, userUniqueId, activeRoleGuard)`,
+    );
+    logger.info("Migration: added CompanyMembership.uq_company_user_role index");
+  }
+};
+
 const ensureCompanyMembershipStatusColumn = async (connection) => {
   const dbName = dbConfig.database;
 
@@ -2159,6 +2205,7 @@ const runSchemaMigrations = async () => {
     await ensureCompanyVehicleApprovalColumns(adminConnection);
     await ensureVehicleOwnershipOwnerModel(adminConnection);
     await ensureCompanyMembershipStatusColumn(adminConnection);
+    await ensureCompanyMembershipMultiRole(adminConnection);
     await ensureQueueOrgReferences(adminConnection);
     await ensureBatchCreatedByColumn(adminConnection);
     await ensureDriverQueueNoUniqueVehicleDay(adminConnection);
@@ -2568,6 +2615,7 @@ module.exports = {
   ensureAssignmentStatusColumnRenames,
   ensureCompanyVehicleApprovalColumns,
   ensureCompanyMembershipStatusColumn,
+  ensureCompanyMembershipMultiRole,
   ensureDeliveryConfirmationColumns,
   ensureDeliveryConfirmationPhotoAttachedBy,
   ensureCompanyBidRequestBatchColumn,

@@ -623,8 +623,9 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
       }
       resolvedCompanyUniqueId = filters.companyUniqueId;
     } else {
-      if (membership.length === 1) {
-        resolvedCompanyUniqueId = membership[0].companyUniqueId;
+      const distinctCompanies = [...new Set(membership.map((m) => m.companyUniqueId).filter(Boolean))];
+      if (distinctCompanies.length === 1) {
+        resolvedCompanyUniqueId = distinctCompanies[0];
       } else {
         throw new AppError(
           "You belong to multiple companies. Please provide companyUniqueId in your query to specify which company you are fetching data for.",

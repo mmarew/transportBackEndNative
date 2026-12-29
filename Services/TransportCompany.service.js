@@ -550,8 +550,7 @@ const assertCompanyEditableBy = async (companyUniqueId, user) => {
      WHERE userUniqueId = ?
        AND companyUniqueId = ?
        AND membershipStatus = 'active'
-       AND membershipDeletedAt IS NULL
-     LIMIT 1`,
+       AND membershipDeletedAt IS NULL`,
     [user.userUniqueId, companyUniqueId],
   );
 
@@ -568,7 +567,10 @@ const assertCompanyEditableBy = async (companyUniqueId, user) => {
     companyRoles.dispatcherUniqueId,
   ]);
 
-  if (!editableCompanyRoles.has(membershipRows[0].companyRoleUniqueId)) {
+  const hasEditableRole = (membershipRows || []).some((row) =>
+    editableCompanyRoles.has(row.companyRoleUniqueId),
+  );
+  if (!hasEditableRole) {
     throw new AppError(
       "Forbidden: your company role does not permit editing company details.",
       AppError.FORBIDDEN,

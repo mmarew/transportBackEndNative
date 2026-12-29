@@ -71,8 +71,8 @@ exports.addMember = async (data) => {
   }
 
   const [existing] = await db().query(
-    "SELECT membershipUniqueId, membershipDeletedAt FROM CompanyMembership WHERE companyUniqueId = ? AND userUniqueId = ?",
-    [companyUniqueId, userUniqueId],
+    "SELECT membershipUniqueId, membershipDeletedAt FROM CompanyMembership WHERE companyUniqueId = ? AND userUniqueId = ? AND companyRoleUniqueId = ?",
+    [companyUniqueId, userUniqueId, companyRoleUniqueId],
   );
   if (existing.length > 0) {
     return { message: "Member already exists", data: { membershipUniqueId: existing[0].membershipUniqueId } };
@@ -288,6 +288,26 @@ exports.updateMember = async (membershipUniqueId, changes = {}, user = {}) => {
 
   const nextCompanyRoleUniqueId =
     changes.companyRoleUniqueId || existing[0].companyRoleUniqueId;
+  if (
+    changes.companyRoleUniqueId &&
+    changes.companyRoleUniqueId !== existing[0].companyRoleUniqueId
+  ) {
+    const [dup] = await db().query(
+      `SELECT membershipUniqueId FROM CompanyMembership
+       WHERE companyUniqueId = ? AND userUniqueId = ?
+         AND companyRoleUniqueId = ? AND membershipUniqueId <> ?
+         AND membershipDeletedAt IS NULL`,
+      [
+        existing[0].companyUniqueId,
+        existing[0].userUniqueId,
+        changes.companyRoleUniqueId,
+        membershipUniqueId,
+      ],
+    );
+    if (dup.length > 0) {
+      throw new AppError("Member already has this role in the company", AppError.CONFLICT);
+    }
+  }
   if (
     nextCompanyRoleUniqueId === companyRoles.driverUniqueId &&
     existing[0].membershipStatus === "active" &&

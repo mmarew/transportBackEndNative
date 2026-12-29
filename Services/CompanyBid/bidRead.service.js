@@ -557,8 +557,9 @@ const getBids = async (filters = {}, userUniqueId = null, roleId = null) => {
       resolvedCompanyUniqueId = filters?.companyUniqueId;
     } else {
       //if filters.companyUniqueId is not provided, check if the user is a member of only one company
-      if (membership?.length === 1) {
-        resolvedCompanyUniqueId = membership?.[0]?.companyUniqueId;
+      const distinctBidCompanies = [...new Set(membership.map((m) => m?.companyUniqueId).filter(Boolean))];
+      if (distinctBidCompanies.length === 1) {
+        resolvedCompanyUniqueId = distinctBidCompanies[0];
       } else {
         //if the user is a member of multiple companies, throw an error
         throw new AppError(

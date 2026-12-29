@@ -145,15 +145,18 @@ async function assertCompanyManageAccess(
   const [rows] = await db().query(
     `SELECT companyRoleUniqueId FROM CompanyMembership
      WHERE userUniqueId = ? AND companyUniqueId = ?
-       AND membershipStatus = 'active' AND membershipDeletedAt IS NULL
-     LIMIT 1`,
+       AND membershipStatus = 'active' AND membershipDeletedAt IS NULL`,
     [user?.userUniqueId, companyUniqueId],
+  );
+
+  const hasAllowedRole = (rows || []).some((row) =>
+    allowedCompanyRoleIds.includes(row.companyRoleUniqueId),
   );
 
   if (
     !rows ||
     rows.length === 0 ||
-    !allowedCompanyRoleIds.includes(rows[0].companyRoleUniqueId)
+    !hasAllowedRole
   ) {
     throw new AppError(
       "Access Denied: your company role does not permit this action",
