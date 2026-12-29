@@ -80,9 +80,11 @@ async function assertCompanyAccessForUser(user, companyUniqueId) {
 const MANAGER_COMPANY_ROLE_IDS = [
   companyRoles.ownerUniqueId,
   companyRoles.managerUniqueId,
+  companyRoles.financeOfficerUniqueId,
+  companyRoles.cashierUniqueId,
 ];
 
-/** Only a platform admin or an owner/manager company member can issue receipts. */
+/** Platform admins, owners/managers, finance officers, and cashiers can issue receipts. */
 async function assertCanIssueCompanyReceipt(user, companyUniqueId) {
   await assertCompanyAccessForUser(user, companyUniqueId);
   if (isAdmin(user)) return;
@@ -259,10 +261,17 @@ function formatReceiptNumber(company, companyJobId) {
   return `JR-${companyTag || "X"}-${companyJobId}`;
 }
 
-async function assertReceiptNumberAvailable(conn, receiptNumber, ignoreJobReciteUniqueId) {
+async function assertReceiptNumberAvailable(
+  conn,
+  receiptNumber,
+  ignoreJobReciteUniqueId,
+  companyUniqueId,
+) {
+  // Receipt numbers are per company: each company starts its own book at 1.
   const [rows] = await conn.query(
-    `SELECT jobReciteUniqueId FROM JobRecite WHERE receiptNumber = ? LIMIT 1`,
-    [receiptNumber],
+    `SELECT jobReciteUniqueId FROM JobRecite
+      WHERE companyUniqueId = ? AND receiptNumber = ? LIMIT 1`,
+    [companyUniqueId, receiptNumber],
   );
   const owner = rows?.[0]?.jobReciteUniqueId;
   if (owner && owner !== ignoreJobReciteUniqueId) {
@@ -271,6 +280,103 @@ async function assertReceiptNumberAvailable(conn, receiptNumber, ignoreJobRecite
       AppError.CONFLICT,
     );
   }
+}
+
+const DUPLICATE_RECEIPT_VOID_REASON =
+  "Duplicate receipt voided automatically during receipt generation";
+
+/**
+ * Void a legacy/duplicate JobRecite row and release the nullable unique keys
+ * it holds so the canonical receipt can be issued. The row stays as an audit
+ * record with receiptStatus = 'voided'.
+ */
+async function voidDuplicateReceipt(conn, row, user = null, reason = DUPLICATE_RECEIPT_VOID_REASON) {
+  if (!row?.jobReciteUniqueId || row.receiptStatus === "voided") return;
+  const now = currentDate();
+  await conn.query(
+    `UPDATE JobRecite
+        SET receiptStatus = 'voided',
+            voidedAt = ?,
+            voidedByUserUniqueId = ?,
+            voidReason = ?,
+            receiptNumber = NULL,
+            companyIncomeUniqueId = NULL,
+            fiscalIdempotencyKey = NULL,
+            idempotencyKey = NULL,
+            updatedAt = ?,
+            updatedBy = ?
+      WHERE jobReciteUniqueId = ? AND receiptStatus <> 'voided'`,
+    [
+      now,
+      user?.userUniqueId || null,
+      String(reason).slice(0, 255),
+      now,
+      user?.userUniqueId || null,
+      row.jobReciteUniqueId,
+    ],
+  );
+  logger.warn("Voided duplicate JobRecite row", {
+    jobReciteUniqueId: row.jobReciteUniqueId,
+    jobUniqueId: row.jobUniqueId,
+    companyUniqueId: row.companyUniqueId,
+    receiptNumber: row.receiptNumber,
+  });
+}
+
+/**
+ * Legacy data can contain multiple JobRecite rows for the same journey /
+ * fiscal idempotency key (created before completion stopped issuing receipts).
+ * Pick one canonical row and void the duplicates (releasing their unique keys)
+ * so issuing the receipt is idempotent instead of failing with ER_DUP_ENTRY.
+ */
+async function healJourneyReceiptDuplicates(
+  conn,
+  {
+    companyUniqueId,
+    journeyUniqueId,
+    fiscalIdempotencyKey,
+    receiptNumber = null,
+    preferredJobReciteUniqueId,
+    user = null,
+  },
+) {
+  const [rows] = await conn.query(
+    `SELECT * FROM JobRecite
+      WHERE (companyUniqueId = ?
+             AND jobType = 'TRANSPORT_JOURNEY'
+             AND jobUniqueId = ?
+             AND transactionType = 'JOB_COMPLETION')
+         OR fiscalIdempotencyKey = ?
+         OR (receiptNumber = ?
+             AND (jobUniqueId = ? OR fiscalIdempotencyKey = ?))
+      ORDER BY jobReciteId ASC`,
+    [
+      companyUniqueId,
+      journeyUniqueId,
+      fiscalIdempotencyKey,
+      receiptNumber,
+      journeyUniqueId,
+      fiscalIdempotencyKey,
+    ],
+  );
+  if (!rows?.length) return null;
+
+  const canonical =
+    rows.find(
+      (r) =>
+        r.jobReciteUniqueId === preferredJobReciteUniqueId &&
+        r.receiptStatus !== "voided",
+    ) ||
+    rows.find((r) => r.receiptStatus === "issued") ||
+    rows.find((r) => r.receiptStatus !== "voided") ||
+    rows[0];
+
+  for (const row of rows) {
+    if (row.jobReciteUniqueId !== canonical.jobReciteUniqueId) {
+      await voidDuplicateReceipt(conn, row, user);
+    }
+  }
+  return canonical;
 }
 
 async function nextCompanyJobId(companyUniqueId, conn) {
@@ -410,12 +516,21 @@ async function getIncomeForReceipt(companyIncomeUniqueId) {
 async function linkReceiptToIncome(conn, jobReciteUniqueId, incomeResult) {
   const companyIncomeUniqueId = incomeResult?.data?.companyIncomeUniqueId;
   if (!jobReciteUniqueId || !companyIncomeUniqueId) return;
+  // Self-heal legacy rows that already hold this journey's income link (the
+  // companyIncomeUniqueId unique key would otherwise fail with ER_DUP_ENTRY).
+  const [ownerRows] = await conn.query(
+    `SELECT * FROM JobRecite WHERE companyIncomeUniqueId = ? LIMIT 1`,
+    [companyIncomeUniqueId],
+  );
+  const owner = ownerRows?.[0];
+  if (owner && owner.jobReciteUniqueId !== jobReciteUniqueId) {
+    await voidDuplicateReceipt(conn, owner, null);
+  }
   await conn.query(
     `UPDATE JobRecite
         SET companyIncomeUniqueId = ?
-      WHERE jobReciteUniqueId = ?
-        AND (companyIncomeUniqueId IS NULL OR companyIncomeUniqueId = ?)`,
-    [companyIncomeUniqueId, jobReciteUniqueId, companyIncomeUniqueId],
+      WHERE jobReciteUniqueId = ?`,
+    [companyIncomeUniqueId, jobReciteUniqueId],
   );
 }
 
@@ -549,23 +664,9 @@ async function generatePlatformReceipt(data, user, conn) {
     );
   }
 
-  const existing = await getReceiptByJob("TRANSPORT_JOURNEY", journey.journeyUniqueId);
-  if (existing) {
-    await assertCompanyAccessForUser(user, existing.companyUniqueId);
-    // An issued row stays as it is. Any other status (`awaiting_company`,
-    // `pending_fiscal`, `fiscal_failed`, `draft`) can be issued now. A voided
-    // row can be issued again because the void set the journey flag back to 0
-    // (no receipt).
-    if (
-      !["awaiting_company", "pending_fiscal", "fiscal_failed", "draft", "voided"].includes(
-        existing.receiptStatus,
-      )
-    ) {
-      return { message: "Receipt already exists", data: toReceiptResponse(existing) };
-    }
-  }
-
-  const companyUniqueId = existing?.companyUniqueId || resolveCompanyUniqueId(journey);
+  const fiscalIdempotencyKey = `job:${journey.journeyUniqueId}:JOB_COMPLETION`;
+  const initialExisting = await getReceiptByJob("TRANSPORT_JOURNEY", journey.journeyUniqueId);
+  const companyUniqueId = initialExisting?.companyUniqueId || resolveCompanyUniqueId(journey);
   if (!companyUniqueId) {
     throw new AppError(
       "Company could not be resolved for this journey",
@@ -573,17 +674,55 @@ async function generatePlatformReceipt(data, user, conn) {
     );
   }
   await assertCanIssueCompanyReceipt(user, companyUniqueId);
+
+  // Self-heal legacy duplicate receipt rows for this journey before issuing.
+  const existing = await healJourneyReceiptDuplicates(conn, {
+    companyUniqueId,
+    journeyUniqueId: journey.journeyUniqueId,
+    fiscalIdempotencyKey,
+    receiptNumber,
+    preferredJobReciteUniqueId: initialExisting?.jobReciteUniqueId,
+    user,
+  });
+  // An issued row stays as it is. Any other status (`awaiting_company`,
+  // `pending_fiscal`, `fiscal_failed`, `draft`) can be issued now. A voided
+  // row can be issued again because the void set the journey flag back to 0
+  // (no receipt).
+  if (
+    existing &&
+    !["awaiting_company", "pending_fiscal", "fiscal_failed", "draft", "voided"].includes(
+      existing.receiptStatus,
+    )
+  ) {
+    return { message: "Receipt already exists", data: toReceiptResponse(existing) };
+  }
+
   const company = await getCompany(companyUniqueId);
   if (!company) throw new AppError("Company not found", AppError.NOT_FOUND);
 
   // The company keeps the number from its manual receipt book, so the number
   // comes from the user instead of being generated.
   const receiptNumber = String(data.receiptNumber || "").trim();
-  await assertReceiptNumberAvailable(
-    conn,
-    receiptNumber,
-    existing?.jobReciteUniqueId,
+  const [numberOwnerRows] = await conn.query(
+    `SELECT * FROM JobRecite
+      WHERE companyUniqueId = ? AND receiptNumber = ? LIMIT 1`,
+    [companyUniqueId, receiptNumber],
   );
+  const numberOwner = numberOwnerRows?.[0];
+  if (numberOwner && numberOwner.jobReciteUniqueId !== existing?.jobReciteUniqueId) {
+    // Only a legacy duplicate of this same journey can be voided to reclaim
+    // its number; a number used by another job stays a real conflict.
+    const sameJourneyDuplicate =
+      numberOwner.jobUniqueId === journey.journeyUniqueId ||
+      numberOwner.fiscalIdempotencyKey === fiscalIdempotencyKey;
+    if (!sameJourneyDuplicate) {
+      throw new AppError(
+        "This receipt number is already used by another receipt",
+        AppError.CONFLICT,
+      );
+    }
+    await voidDuplicateReceipt(conn, numberOwner, user);
+  }
 
   const amount = journey.shippingCostByDriver ?? journey.shippingCost;
   if (amount === null || amount === undefined || Number(amount) <= 0) {
@@ -609,60 +748,83 @@ async function generatePlatformReceipt(data, user, conn) {
     now;
 
   if (existing) {
-    const [result] = await conn.query(
-      `UPDATE JobRecite
-          SET receiptNumber = ?,
-              receiptSource = 'MANUAL_GENERATE',
-              generatedByUserUniqueId = ?,
-              vatRate = ?, vatMode = ?, netAmount = ?, vatAmount = ?, totalAmount = ?, currency = ?,
-              customerSnapshot = ?, serviceSnapshot = ?, issuerSnapshot = ?,
-              fiscalIdempotencyKey = ?, fiscalStatus = ?,
-              jobCompletedAt = ?,
-              receiptStatus = ?, issuedAt = ?, issuedByUserUniqueId = ?,
-              voidedAt = NULL, voidedByUserUniqueId = NULL, voidReason = NULL,
-              updatedAt = ?, updatedBy = ?
-        WHERE jobReciteUniqueId = ? AND receiptStatus <> 'issued'`,
-      [
-        receiptNumber,
-        user?.userUniqueId || null,
-        issue.vatRate,
-        issue.vatMode,
-        issue.amounts.netAmount,
-        issue.amounts.vatAmount,
-        issue.amounts.totalAmount,
-        issue.currency,
-        issue.customerSnapshot,
-        issue.serviceSnapshot,
-        issue.issuerSnapshot,
-        `job:${journey.journeyUniqueId}:JOB_COMPLETION`,
-        fiscalStatusValue(),
-        jobCompletedAt,
-        issueStatusValue(),
-        issuedAtValue(now),
-        issuedByValue(user),
+    const issueExistingReceipt = async () => {
+      const [result] = await conn.query(
+        `UPDATE JobRecite
+            SET receiptNumber = ?,
+                receiptSource = 'MANUAL_GENERATE',
+                generatedByUserUniqueId = ?,
+                vatRate = ?, vatMode = ?, netAmount = ?, vatAmount = ?, totalAmount = ?, currency = ?,
+                customerSnapshot = ?, serviceSnapshot = ?, issuerSnapshot = ?,
+                fiscalIdempotencyKey = ?, fiscalStatus = ?,
+                jobCompletedAt = ?,
+                receiptStatus = ?, issuedAt = ?, issuedByUserUniqueId = ?,
+                voidedAt = NULL, voidedByUserUniqueId = NULL, voidReason = NULL,
+                updatedAt = ?, updatedBy = ?
+          WHERE jobReciteUniqueId = ? AND receiptStatus <> 'issued'`,
+        [
+          receiptNumber,
+          user?.userUniqueId || null,
+          issue.vatRate,
+          issue.vatMode,
+          issue.amounts.netAmount,
+          issue.amounts.vatAmount,
+          issue.amounts.totalAmount,
+          issue.currency,
+          issue.customerSnapshot,
+          issue.serviceSnapshot,
+          issue.issuerSnapshot,
+          fiscalIdempotencyKey,
+          fiscalStatusValue(),
+          jobCompletedAt,
+          issueStatusValue(),
+          issuedAtValue(now),
+          issuedByValue(user),
+          now,
+          user?.userUniqueId || null,
+          existing.jobReciteUniqueId,
+        ],
+      );
+      const finalRow = await getReceiptByUniqueId(existing.jobReciteUniqueId);
+      if (result?.affectedRows === 0) {
+        return { message: "Receipt already exists", data: toReceiptResponse(finalRow) };
+      }
+      await markJourneyReceiptIssued(conn, journey.journeyUniqueId, true);
+      const incomeResult = await recordJourneyIncomeOnIssue(
+        journey.journeyUniqueId,
+        user,
         now,
-        user?.userUniqueId || null,
+        data.commissionRatePercent,
+      );
+      await linkReceiptToIncome(
+        conn,
         existing.jobReciteUniqueId,
-      ],
-    );
-    const finalRow = await getReceiptByUniqueId(existing.jobReciteUniqueId);
-    if (result?.affectedRows === 0) {
-      return { message: "Receipt already exists", data: toReceiptResponse(finalRow) };
+        incomeResult,
+      );
+      const linkedRow = await getReceiptByUniqueId(existing.jobReciteUniqueId);
+      return { message: "Receipt generated", data: toReceiptResponse(linkedRow || finalRow) };
+    };
+
+    try {
+      return await issueExistingReceipt();
+    } catch (error) {
+      if (error?.code !== "ER_DUP_ENTRY") throw error;
+      logger.warn("Receipt issue hit duplicate key; self-healing and retrying", {
+        journeyUniqueId: journey.journeyUniqueId,
+        companyUniqueId,
+        sqlMessage: error.sqlMessage,
+      });
+      // A concurrent/legacy row may have taken the fiscal key or the income
+      // link between our checks and the UPDATE; void duplicates and retry once.
+      await healJourneyReceiptDuplicates(conn, {
+        companyUniqueId,
+        journeyUniqueId: journey.journeyUniqueId,
+        fiscalIdempotencyKey,
+        preferredJobReciteUniqueId: existing.jobReciteUniqueId,
+        user,
+      });
+      return await issueExistingReceipt();
     }
-    await markJourneyReceiptIssued(conn, journey.journeyUniqueId, true);
-    const incomeResult = await recordJourneyIncomeOnIssue(
-      journey.journeyUniqueId,
-      user,
-      now,
-      data.commissionRatePercent,
-    );
-    await linkReceiptToIncome(
-      conn,
-      existing.jobReciteUniqueId,
-      incomeResult,
-    );
-    const linkedRow = await getReceiptByUniqueId(existing.jobReciteUniqueId);
-    return { message: "Receipt generated", data: toReceiptResponse(linkedRow || finalRow) };
   }
 
   const companyJobId = await nextCompanyJobId(companyUniqueId, conn);
@@ -694,7 +856,7 @@ async function generatePlatformReceipt(data, user, conn) {
     issuerSnapshot: issue.issuerSnapshot,
     fiscalProvider: null,
     fiscalEnvironment: null,
-    fiscalIdempotencyKey: `job:${journey.journeyUniqueId}:JOB_COMPLETION`,
+    fiscalIdempotencyKey,
     fiscalRequestPayload: null,
     fiscalResponsePayload: null,
     fiscalReceiptId: null,
@@ -718,19 +880,30 @@ async function generatePlatformReceipt(data, user, conn) {
     await conn.query(`INSERT INTO JobRecite SET ?`, [row]);
   } catch (error) {
     if (error?.code === "ER_DUP_ENTRY") {
-      const existingAfter = await getReceiptByJob(
-        "TRANSPORT_JOURNEY",
-        journey.journeyUniqueId,
-      );
-      if (existingAfter) {
-        await assertCompanyAccessForUser(user, existingAfter.companyUniqueId);
+      logger.warn("Receipt insert hit duplicate key; self-healing", {
+        journeyUniqueId: journey.journeyUniqueId,
+        companyUniqueId,
+        sqlMessage: error.sqlMessage,
+      });
+      const healed = await healJourneyReceiptDuplicates(conn, {
+        companyUniqueId,
+        journeyUniqueId: journey.journeyUniqueId,
+        fiscalIdempotencyKey,
+        user,
+      });
+      if (healed) {
+        await assertCompanyAccessForUser(user, healed.companyUniqueId);
         return {
           message: "Receipt already exists",
-          data: toReceiptResponse(existingAfter),
+          data: toReceiptResponse(healed),
         };
       }
+      // A duplicate row may have held the receipt number or fiscal key;
+      // healing released it, so retry once before surfacing the conflict.
+      await conn.query(`INSERT INTO JobRecite SET ?`, [row]);
+    } else {
+      throw error;
     }
-    throw error;
   }
 
   await markJourneyReceiptIssued(conn, journey.journeyUniqueId, true);
@@ -1070,7 +1243,7 @@ async function generateOffPlatformReceipt(data, user, conn) {
   }
   // Check the unique receipt number only after the idempotency lookup, so a
   // retry with the same key returns the original receipt instead of 409.
-  await assertReceiptNumberAvailable(conn, receiptNumber, null);
+  await assertReceiptNumberAvailable(conn, receiptNumber, null, companyUniqueId);
 
   const tax = await getPlatformTaxProfile();
   const vatRate = await resolveReceiptVatRate(data, tax);
@@ -1248,6 +1421,7 @@ async function generateIncomeReceipt(data, user, conn) {
     conn,
     receiptNumber,
     existing?.jobReciteUniqueId,
+    income.companyUniqueId,
   );
 
   const amount = Number(income.grossAmount);

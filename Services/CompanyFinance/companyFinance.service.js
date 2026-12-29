@@ -4,7 +4,7 @@ const { v4: uuidv4 } = require("uuid");
 const { pool } = require("../../Middleware/Database.config");
 const { transactionStorage } = require("../../Utils/TransactionContext");
 const { insertData } = require("../../CRUD/Create/CreateData");
-const { currentDate } = require("../../Utils/CurrentDate");
+const { currentDate, formatDateTime } = require("../../Utils/CurrentDate");
 const { roundMoney } = require("./companyFinance.math");
 const {
   applyCompanyBalancePosting,
@@ -36,12 +36,24 @@ function isPlatformAdmin(user) {
   );
 }
 
-const MANAGER_COMPANY_ROLE_IDS = [
+// Finance officers manage all finance records (accounts, expenses, incomes,
+// commissions, reports). Cashiers can only record incomes and issue receipts.
+const FINANCE_MANAGER_COMPANY_ROLE_IDS = [
   companyRoles.ownerUniqueId,
   companyRoles.managerUniqueId,
+  companyRoles.financeOfficerUniqueId,
+];
+const CASHIER_COMPANY_ROLE_IDS = [
+  ...FINANCE_MANAGER_COMPANY_ROLE_IDS,
+  companyRoles.cashierUniqueId,
 ];
 
-async function assertCompanyAccessForUser(user, companyUniqueId, { requireManager = false } = {}) {
+const allowedRoleIdsForOptions = ({ requireManager = false, allowCashier = false } = {}) => {
+  if (!requireManager) return null;
+  return allowCashier ? CASHIER_COMPANY_ROLE_IDS : FINANCE_MANAGER_COMPANY_ROLE_IDS;
+};
+
+async function assertCompanyAccessForUser(user, companyUniqueId, options = {}) {
   if (!companyUniqueId) throw new AppError("Company not found", AppError.NOT_FOUND);
   if (isPlatformAdmin(user)) return companyUniqueId;
   const [rows] = await db().query(
@@ -51,9 +63,10 @@ async function assertCompanyAccessForUser(user, companyUniqueId, { requireManage
       LIMIT 1`,
     [user?.userUniqueId, companyUniqueId],
   );
+  const allowedRoleIds = allowedRoleIdsForOptions(options);
   if (
     !rows?.length ||
-    (requireManager && !MANAGER_COMPANY_ROLE_IDS.includes(rows[0].companyRoleUniqueId))
+    (allowedRoleIds && !allowedRoleIds.includes(rows[0].companyRoleUniqueId))
   ) {
     throw new AppError("Access denied for this company", AppError.FORBIDDEN);
   }
@@ -72,8 +85,9 @@ async function resolveCompanyUniqueIdForUser(user, requestedCompanyUniqueId, opt
       WHERE userUniqueId = ? AND membershipStatus = 'active' AND membershipDeletedAt IS NULL`,
     [user?.userUniqueId],
   );
+  const allowedRoleIds = allowedRoleIdsForOptions(options);
   const eligible = rows.filter(
-    (r) => !options.requireManager || MANAGER_COMPANY_ROLE_IDS.includes(r.companyRoleUniqueId),
+    (r) => !allowedRoleIds || allowedRoleIds.includes(r.companyRoleUniqueId),
   );
   const ids = eligible.map((r) => r.companyUniqueId).filter(Boolean);
   if (!ids.length) throw new AppError("No active company membership", AppError.FORBIDDEN);
@@ -386,6 +400,7 @@ const listExpenses = async (filters, user) => {
 const createManualIncome = async (body, user) => {
   const companyUniqueId = await resolveCompanyUniqueIdForUser(user, body.companyUniqueId, {
     requireManager: true,
+    allowCashier: true,
   });
   const incomeDate = body.incomeDate ? new Date(body.incomeDate) : new Date();
   await assertPeriodOpen(companyUniqueId, incomeDate, "Income");
@@ -1198,6 +1213,7 @@ const settleCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
   if (!row) throw new AppError("Company income not found", AppError.NOT_FOUND);
   await assertCompanyAccessForUser(user, row.companyUniqueId, {
     requireManager: true,
+    allowCashier: true,
   });
   const settleAccountUniqueId = row.accountUniqueId
     ? row.accountUniqueId
@@ -1377,6 +1393,7 @@ const markSupporterPayoutPaid = async (companyIncomeUniqueId, body = {}, user) =
   if (!row) throw new AppError("Company income not found", AppError.NOT_FOUND);
   await assertCompanyAccessForUser(user, row.companyUniqueId, {
     requireManager: true,
+    allowCashier: true,
   });
   if (row.settlementStatus === "REVERSED") {
     throw new AppError("Cannot pay a reversed company income", AppError.BAD_REQUEST);
@@ -1431,6 +1448,7 @@ const updateManualIncome = async (companyIncomeUniqueId, body, user) => {
   if (!row) throw new AppError("Company income not found", AppError.NOT_FOUND);
   await assertCompanyAccessForUser(user, row.companyUniqueId, {
     requireManager: true,
+    allowCashier: true,
   });
   if (row.sourceType !== "MANUAL") {
     throw new AppError(
@@ -1575,6 +1593,7 @@ const reverseCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
   if (!row) throw new AppError("Company income not found", AppError.NOT_FOUND);
   await assertCompanyAccessForUser(user, row.companyUniqueId, {
     requireManager: true,
+    allowCashier: true,
   });
 
   if (row.settlementStatus === "REVERSED") {
@@ -1669,7 +1688,30 @@ const createCommissionRate = async (body, user) => {
     );
   }
   const now = currentDate();
-  const effectiveFrom = body.effectiveFrom ? new Date(body.effectiveFrom) : now;
+  let effectiveFrom;
+  if (body.effectiveFrom) {
+    effectiveFrom = new Date(body.effectiveFrom);
+  } else {
+    // DATETIME has second precision. If a rule was saved in this same second,
+    // start the new version one second after the latest rule so it is not
+    // rejected as having the same effective date.
+    const [latestRows] = await db().query(
+      `SELECT MAX(effectiveFrom) AS latestEffectiveFrom FROM companyIncomeCommission
+        WHERE companyUniqueId = ? AND jobSource = ? AND deletedAt IS NULL`,
+      [companyUniqueId, jobSource],
+    );
+    const latest = latestRows?.[0]?.latestEffectiveFrom;
+    const base = new Date(`${now.replace(" ", "T")}Z`);
+    const latestDate = latest
+      ? latest instanceof Date
+        ? latest
+        : new Date(`${String(latest).replace(" ", "T")}Z`)
+      : null;
+    if (latestDate && latestDate.getTime() >= base.getTime()) {
+      base.setTime(latestDate.getTime() + 1000);
+    }
+    effectiveFrom = formatDateTime(base);
+  }
 
   // Reject a rule that would overlap an already scheduled later rule.
   const [later] = await db().query(

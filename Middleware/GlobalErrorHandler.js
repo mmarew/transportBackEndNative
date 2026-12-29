@@ -63,7 +63,32 @@ const MYSQL_CLIENT_ERRORS = {
   ER_CHECK_CONSTRAINT_VIOLATED: "A submitted value is not allowed.",
 };
 
+// Known unique-key collisions that are business conflicts rather than generic
+// bad input. Never expose raw SQL or colliding values to the client.
+const DUPLICATE_KEY_MESSAGES = {
+  uk_job_recite_company_number:
+    "This receipt number is already used by another receipt",
+  uk_job_recite_job_tx: "A receipt for this journey already exists",
+  uk_job_recite_fiscal_idempotency:
+    "A receipt for this journey already exists",
+  uk_job_recite_company_income:
+    "This income is already linked to another receipt",
+};
+
 const handleDatabaseError = (err) => {
+  if (err.code === "ER_DUP_ENTRY") {
+    logger.warn("Database duplicate key", {
+      code: err.code,
+      sqlMessage: err.sqlMessage,
+      sqlState: err.sqlState,
+    });
+    const keyName = Object.keys(DUPLICATE_KEY_MESSAGES).find((key) =>
+      String(err.sqlMessage || "").includes(key),
+    );
+    if (keyName) {
+      return new AppError(DUPLICATE_KEY_MESSAGES[keyName], AppError.CONFLICT);
+    }
+  }
   const message =
     MYSQL_CLIENT_ERRORS[err.code] || "The submitted data is invalid.";
   return new AppError(message, AppError.BAD_REQUEST);

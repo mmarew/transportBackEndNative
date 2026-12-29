@@ -1715,6 +1715,34 @@ const ensureJobReciteIncomeLinkColumn = async (connection) => {
     );
     logger.info("Migration: added JobRecite.uk_job_recite_company_income index");
   }
+
+  // Receipt numbers are unique per company, not globally. Replace the old
+  // global unique index with a (companyUniqueId, receiptNumber) unique index.
+  const [oldNumberIdx] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.statistics
+     WHERE table_schema = ? AND table_name = 'JobRecite'
+       AND index_name = 'uk_job_recite_number'`,
+    [dbName],
+  );
+  if (Number(oldNumberIdx[0].cnt) > 0) {
+    await connection.query(
+      `ALTER TABLE JobRecite DROP INDEX uk_job_recite_number`,
+    );
+    logger.info("Migration: dropped global JobRecite.uk_job_recite_number index");
+  }
+  const [newNumberIdx] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.statistics
+     WHERE table_schema = ? AND table_name = 'JobRecite'
+       AND index_name = 'uk_job_recite_company_number'`,
+    [dbName],
+  );
+  if (Number(newNumberIdx[0].cnt) === 0) {
+    await connection.query(
+      `ALTER TABLE JobRecite
+         ADD UNIQUE INDEX uk_job_recite_company_number (companyUniqueId, receiptNumber)`,
+    );
+    logger.info("Migration: added JobRecite.uk_job_recite_company_number index");
+  }
 };
 
 const ensureJobReciteEimsColumns = async (connection) => {

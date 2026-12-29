@@ -337,6 +337,8 @@ const companyRoles = {
   managerUniqueId: "57e8b851-dceb-4423-99e0-eb9b2b4f9d81",
   dispatcherUniqueId: "750858d6-e816-45b0-a088-9dfe6b4d80ff",
   driverUniqueId: "b7ab7faa-0c76-45e2-a973-ecf4478e9ece",
+  financeOfficerUniqueId: "a9f0c001-1d2e-4f5a-8b6c-7d8e9f0a1b2c",
+  cashierUniqueId: "b8e1d002-2e3f-4a6b-9c7d-8e9f0a1b2c3d",
 };
 
 const companyRoleList = [
@@ -359,6 +361,17 @@ const companyRoleList = [
     companyRoleUniqueId: companyRoles.driverUniqueId,
     companyRoleName: "driver",
     companyRoleDescription: "Associated driver member of the company.",
+  },
+  {
+    companyRoleUniqueId: companyRoles.financeOfficerUniqueId,
+    companyRoleName: "finance officer",
+    companyRoleDescription:
+      "Manages company accounts, expenses, incomes, commissions, and reports.",
+  },
+  {
+    companyRoleUniqueId: companyRoles.cashierUniqueId,
+    companyRoleName: "cashier",
+    companyRoleDescription: "Records incomes and issues receipts.",
   },
 ];
 

@@ -247,15 +247,13 @@ exports.getCompanies = async (filters = {}, user = {}) => {
             WHERE userUniqueId = ?
               AND membershipDeletedAt IS NULL
               AND membershipStatus = 'active'
-              AND companyRoleUniqueId IN (?, ?, ?)
+              AND companyRoleUniqueId <> ?
           ))`,
       );
       params.push(
         user.userUniqueId,
         user.userUniqueId,
-        companyRoles.ownerUniqueId,
-        companyRoles.managerUniqueId,
-        companyRoles.dispatcherUniqueId,
+        companyRoles.driverUniqueId,
       );
     } else {
       clauses.push(

@@ -309,6 +309,7 @@ describe("company commission rate rules", () => {
   test("createCommissionRate closes the prior open rule and inserts the new version", async () => {
     pool.query
       .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.managerUniqueId }]])
+      .mockResolvedValueOnce([[{ latestEffectiveFrom: null }]]) // latest rule
       .mockResolvedValueOnce([[]]) // no later rule
       .mockResolvedValueOnce([{ affectedRows: 1 }]) // close prior rule
       .mockResolvedValueOnce([{ affectedRows: 1 }]); // insert
@@ -333,17 +334,18 @@ describe("company commission rate rules", () => {
       createdBy: "u-1",
     });
     expect(result.data.effectiveFrom).toBeTruthy();
-    const closeSql = pool.query.mock.calls[2][0];
+    const closeSql = pool.query.mock.calls[3][0];
     expect(closeSql).toContain("UPDATE companyIncomeCommission");
     expect(closeSql).toContain("SET effectiveTo = ?");
     expect(closeSql).toContain("effectiveTo IS NULL");
-    const insertSql = pool.query.mock.calls[3][0];
+    const insertSql = pool.query.mock.calls[4][0];
     expect(insertSql).toContain("INSERT INTO companyIncomeCommission");
   });
 
   test("createCommissionRate rejects a rule that overlaps a later scheduled rule", async () => {
     pool.query
       .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.managerUniqueId }]])
+      .mockResolvedValueOnce([[{ latestEffectiveFrom: "2999-01-01 00:00:00" }]])
       .mockResolvedValueOnce([[{ companyIncomeCommissionUniqueId: "later-1" }]]);
     await expect(
       createCommissionRate(
@@ -351,6 +353,20 @@ describe("company commission rate rules", () => {
         manager,
       ),
     ).rejects.toThrow("later effective date already exists");
+  });
+
+  test("createCommissionRate bumps effectiveFrom after a rule saved in the same second", async () => {
+    pool.query
+      .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.managerUniqueId }]])
+      .mockResolvedValueOnce([[{ latestEffectiveFrom: "2099-01-01 00:00:00" }]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([{ affectedRows: 1 }])
+      .mockResolvedValueOnce([{ affectedRows: 1 }]);
+    const result = await createCommissionRate(
+      { companyUniqueId: "co-1", jobSource: "COMPANY_ASSIGNED", commissionRatePercent: 6 },
+      manager,
+    );
+    expect(result.data.effectiveFrom).toBe("2099-01-01 00:00:01");
   });
 
   test("updateCommissionRate edits the rate immediately", async () => {

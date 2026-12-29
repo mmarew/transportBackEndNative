@@ -113,7 +113,7 @@ CREATE TABLE IF NOT EXISTS JobRecite (
     UNIQUE KEY uk_job_recite_company_job (companyUniqueId, companyJobId),
     UNIQUE KEY uk_job_recite_company_income (companyIncomeUniqueId),
     UNIQUE KEY uk_job_recite_job_tx (jobType, jobUniqueId, transactionType),
-    UNIQUE KEY uk_job_recite_number (receiptNumber),
+    UNIQUE KEY uk_job_recite_company_number (companyUniqueId, receiptNumber),
     UNIQUE KEY uk_job_recite_fiscal_idempotency (fiscalIdempotencyKey),
     UNIQUE KEY uk_job_recite_company_idempotency (companyUniqueId, idempotencyKey),
     KEY idx_job_recite_status (receiptStatus),
