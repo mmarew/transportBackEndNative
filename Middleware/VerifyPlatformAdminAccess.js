@@ -116,6 +116,24 @@ const requireAdminSession = (req, res, next) => {
   });
 };
 
+const isCompanyAdminDriverSearch = (method, path, query) => {
+  if (method !== "GET" || path !== "/getUserByFilterDetailed") return false;
+  const roleId = query?.roleId;
+  const roleIds = Array.isArray(roleId) ? roleId : [roleId];
+  return roleIds.map(String).includes("2");
+};
+
+const requireDriverSearchAccess = (req, res, next) => {
+  verifyTokenOfAxios(req, res, (tokenError) => {
+    if (tokenError) return next(tokenError);
+    const roleId = Number(req?.user?.roleId);
+    if (roleId === 3 || roleId === 6 || roleId === 7) return next();
+    return next(
+      new AppError("You do not have permission to perform this action.", AppError.FORBIDDEN),
+    );
+  });
+};
+
 const verifyPlatformAdminAccess = (req, res, next) => {
   const method = String(req.method || "").toUpperCase();
   const path = normalizePath(mountedPath(req));
@@ -151,6 +169,11 @@ const verifyPlatformAdminAccess = (req, res, next) => {
   // closed even if that route-level guard is accidentally dropped.
   if (isAuthenticatedRead(method, path)) {
     return verifyTokenOfAxios(req, res, next);
+  }
+
+  // Company admins may search driver accounts (roleId=2) for vehicle assignment.
+  if (isCompanyAdminDriverSearch(method, path, req.query)) {
+    return requireDriverSearchAccess(req, res, next);
   }
 
   // Default for every other /api/admin/* path.
