@@ -151,7 +151,10 @@ function createReceiptStore(initialRows = []) {
   function assertUnique(candidate, ignoreId = null) {
     for (const key of UNIQUE_KEYS) {
       const candidateValues = key.values(candidate);
-      if (key.nullable && candidateValues.some((v) => v === null || v === undefined)) {
+      if (
+        key.nullable &&
+        candidateValues.some((v) => v === null || v === undefined)
+      ) {
         continue;
       }
       const conflict = rows.find(
@@ -174,7 +177,10 @@ function createReceiptStore(initialRows = []) {
   function query(sql, params = []) {
     const normalized = sql.replace(/\s+/g, " ").trim();
 
-    if (normalized.startsWith("SELECT") && normalized.includes("FROM Journey j")) {
+    if (
+      normalized.startsWith("SELECT") &&
+      normalized.includes("FROM Journey j")
+    ) {
       return Promise.resolve([[journeyRow]]);
     }
     if (normalized.includes("FROM CompanyMembership")) {
@@ -208,7 +214,14 @@ function createReceiptStore(initialRows = []) {
       } else if (normalized.includes("WHERE companyIncomeUniqueId = ?")) {
         matched = matched.filter((r) => r.companyIncomeUniqueId === params[0]);
       } else if (normalized.includes("ORDER BY jobReciteId ASC")) {
-        const [companyUniqueId, journeyUniqueId, fiscalKey, receiptNumber, jId, fKey] = params;
+        const [
+          companyUniqueId,
+          journeyUniqueId,
+          fiscalKey,
+          receiptNumber,
+          jId,
+          fKey,
+        ] = params;
         matched = matched.filter(
           (r) =>
             (r.companyUniqueId === companyUniqueId &&
@@ -219,9 +232,12 @@ function createReceiptStore(initialRows = []) {
             (r.receiptNumber === receiptNumber &&
               (r.jobUniqueId === jId || r.fiscalIdempotencyKey === fKey)),
         );
-      } else if (normalized.includes("WHERE companyUniqueId = ? AND receiptNumber = ?")) {
+      } else if (
+        normalized.includes("WHERE companyUniqueId = ? AND receiptNumber = ?")
+      ) {
         matched = matched.filter(
-          (r) => r.companyUniqueId === params[0] && r.receiptNumber === params[1],
+          (r) =>
+            r.companyUniqueId === params[0] && r.receiptNumber === params[1],
         );
       }
       return Promise.resolve([matched]);
@@ -237,16 +253,21 @@ function createReceiptStore(initialRows = []) {
     if (normalized.startsWith("UPDATE JobRecite")) {
       const setClause = normalized.split("SET")[1].split("WHERE")[0];
       const whereClause = normalized.split("WHERE")[1];
-      const targetId =
-        whereClause.includes("jobReciteUniqueId = ?")
-          ? params[params.length - 1]
-          : null;
+      const targetId = whereClause.includes("jobReciteUniqueId = ?")
+        ? params[params.length - 1]
+        : null;
       const target = rows.find((r) => r.jobReciteUniqueId === targetId);
       if (!target) return Promise.resolve([{ affectedRows: 0 }]);
-      if (whereClause.includes("receiptStatus <> 'issued'") && target.receiptStatus === "issued") {
+      if (
+        whereClause.includes("receiptStatus <> 'issued'") &&
+        target.receiptStatus === "issued"
+      ) {
         return Promise.resolve([{ affectedRows: 0 }]);
       }
-      if (whereClause.includes("receiptStatus <> 'voided'") && target.receiptStatus === "voided") {
+      if (
+        whereClause.includes("receiptStatus <> 'voided'") &&
+        target.receiptStatus === "voided"
+      ) {
         return Promise.resolve([{ affectedRows: 0 }]);
       }
       // Map SET columns to bind parameter positions; literal assignments such
@@ -287,13 +308,15 @@ function installStore(store) {
 }
 
 beforeEach(() => {
-  require("../Services/Receipts/taxProfile.service").getPlatformTaxProfile.mockResolvedValue({
-    vatRate: 0,
-    vatMode: "exclusive",
-    defaultCurrency: "ETB",
-    issuerTin: "123456789012345",
-    issuerName: "Platform",
-  });
+  require("../Services/Receipts/taxProfile.service").getPlatformTaxProfile.mockResolvedValue(
+    {
+      vatRate: 0,
+      vatMode: "exclusive",
+      defaultCurrency: "ETB",
+      issuerTin: "123456789012345",
+      issuerName: "Platform",
+    },
+  );
   jest.spyOn(require("../Utils/logger"), "warn").mockImplementation(() => {});
 });
 
@@ -339,7 +362,9 @@ describe("POST /api/transportCompany/receipts/generate duplicate self-healing", 
     expect(result.message).toBe("Receipt generated");
     expect(result.data.receiptNumber).toBe("R-001");
     expect(result.data.receiptStatus).toBe("issued");
-    expect(store.rows.filter((r) => r.receiptStatus === "voided")).toHaveLength(1);
+    expect(store.rows.filter((r) => r.receiptStatus === "voided")).toHaveLength(
+      1,
+    );
     expect(
       store.rows.find((r) => r.jobReciteUniqueId === "legacy-1").receiptStatus,
     ).toBe("issued");
@@ -370,7 +395,8 @@ describe("POST /api/transportCompany/receipts/generate duplicate self-healing", 
     expect(result.message).toBe("Receipt generated");
     expect(result.data.receiptNumber).toBe("001");
     expect(
-      store.rows.find((r) => r.jobReciteUniqueId === "legacy-number").receiptStatus,
+      store.rows.find((r) => r.jobReciteUniqueId === "legacy-number")
+        .receiptStatus,
     ).toBe("issued");
   });
 
@@ -433,7 +459,9 @@ describe("POST /api/transportCompany/receipts/generate duplicate self-healing", 
   });
 
   test("GlobalErrorHandler maps known JobRecite duplicate keys to specific 409s and never leaks SQL", () => {
-    const err = new Error("Duplicate entry '001' for key 'JobRecite.uk_job_recite_number'");
+    const err = new Error(
+      "Duplicate entry '001' for key 'JobRecite.uk_job_recite_number'",
+    );
     err.code = "ER_DUP_ENTRY";
     err.sqlMessage = err.message;
     err.sqlState = "23000";
@@ -442,7 +470,9 @@ describe("POST /api/transportCompany/receipts/generate duplicate self-healing", 
     globalErrorHandler(err, {}, res, jest.fn());
     expect(res.status).toHaveBeenCalledWith(409);
     const payload = res.json.mock.calls[0][0];
-    expect(payload.error).toBe("This receipt number is already used by another receipt");
+    expect(payload.error).toBe(
+      "This receipt number is already used by another receipt",
+    );
     expect(payload.error).not.toContain("Duplicate entry");
   });
 });

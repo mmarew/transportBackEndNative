@@ -154,6 +154,7 @@ exports.settleIncome = Joi.object({
   settledAt: Joi.date().iso().optional(),
   settlementReference: Joi.string().trim().max(120).allow("", null).optional(),
   amount: Joi.number().positive().precision(2).optional(),
+  accountUniqueId: uuidSchema.allow(null, "").optional(),
 });
 
 exports.supporterPayout = Joi.object({

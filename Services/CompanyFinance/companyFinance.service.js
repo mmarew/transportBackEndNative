@@ -1014,7 +1014,7 @@ const computeCompanyIncome = async ({
  */
 async function recordJourneyCompanyIncome(
   journeyUniqueId,
-  { actorUserUniqueId, at, commissionRatePercent } = {},
+  { actorUserUniqueId, at, commissionRatePercent, accountUniqueId } = {},
 ) {
   if (!journeyUniqueId) return { message: "No journeyUniqueId", data: null };
   await ensureCompanyFinanceLookups().catch(() => null);
@@ -1039,9 +1039,12 @@ async function recordJourneyCompanyIncome(
   const grossAmount = roundMoney(
     ctx.shippingCostByDriver ?? ctx.shipperShippingCost ?? ctx.fare ?? 0,
   );
-  const journeyAccountUniqueId = companyUniqueId
-    ? await resolveFinanceAccountUniqueId(companyUniqueId, null)
+  const selectedAccountUniqueId = accountUniqueId
+    ? await resolveFinanceAccountUniqueId(companyUniqueId, accountUniqueId)
     : null;
+  const journeyAccountUniqueId =
+    selectedAccountUniqueId ||
+    (await resolveFinanceAccountUniqueId(companyUniqueId, null));
   if (!(grossAmount > 0)) {
     logger.warn("Journey company income skipped: no gross amount", { journeyUniqueId });
     return { message: "No gross amount for journey", data: null };
@@ -1078,7 +1081,7 @@ async function recordJourneyCompanyIncome(
                 supporterPayoutAmount = ?, commissionRatePercent = ?,
                 vehicleRelation = ?, jobSource = ?,
                 incomeDate = ?, note = ?, updatedAt = ?,
-                accountUniqueId = COALESCE(accountUniqueId, ?),
+                accountUniqueId = COALESCE(?, accountUniqueId, ?),
                 paymentUniqueId = NULL, settledAt = NULL, settlementReference = NULL
           WHERE companyIncomeUniqueId = ?`,
         [
@@ -1092,6 +1095,7 @@ async function recordJourneyCompanyIncome(
           ctx.journeyCompletedAt || new Date(),
           `Re-accrued on receipt re-issue (${computed.vehicleRelation}, ${computed.jobSource})`,
           currentDate(),
+          selectedAccountUniqueId,
           journeyAccountUniqueId,
           existing[0].companyIncomeUniqueId,
         ],
@@ -1215,9 +1219,11 @@ const settleCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
     requireManager: true,
     allowCashier: true,
   });
-  const settleAccountUniqueId = row.accountUniqueId
-    ? row.accountUniqueId
-    : await resolveFinanceAccountUniqueId(row.companyUniqueId, null);
+  const settleAccountUniqueId = body.accountUniqueId
+    ? await resolveFinanceAccountUniqueId(row.companyUniqueId, body.accountUniqueId)
+    : row.accountUniqueId
+      ? row.accountUniqueId
+      : await resolveFinanceAccountUniqueId(row.companyUniqueId, null);
 
   if (row.settlementStatus === "SETTLED") {
     return { message: "Company income already settled", data: row };
@@ -1277,21 +1283,25 @@ const settleCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
                 paymentUniqueId = ?,
                 settledAt = ?,
                 settlementReference = ?,
+                accountUniqueId = COALESCE(?, accountUniqueId),
                 updatedAt = ?
           WHERE companyIncomeUniqueId = ? AND settlementStatus = 'ACCRUED'`,
         [
           paymentUniqueId,
           settledAt,
           settlementReference || null,
+          settleAccountUniqueId,
           now,
           companyIncomeUniqueId,
         ],
       );
     } else {
       await db().query(
-        `UPDATE CompanyIncome SET updatedAt = ?
+        `UPDATE CompanyIncome
+            SET updatedAt = ?,
+                accountUniqueId = COALESCE(?, accountUniqueId)
           WHERE companyIncomeUniqueId = ? AND settlementStatus = 'ACCRUED'`,
-        [now, companyIncomeUniqueId],
+        [now, settleAccountUniqueId, companyIncomeUniqueId],
       );
     }
     await applyCompanyBalancePosting({
@@ -1335,9 +1345,16 @@ const settleCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
   if (remaining <= 0) {
     await db().query(
       `UPDATE CompanyIncome
-          SET settlementStatus = 'SETTLED', paymentUniqueId = ?, settledAt = ?, updatedAt = ?
+          SET settlementStatus = 'SETTLED', paymentUniqueId = ?, settledAt = ?,
+              accountUniqueId = COALESCE(?, accountUniqueId), updatedAt = ?
         WHERE companyIncomeUniqueId = ? AND settlementStatus = 'ACCRUED'`,
-      [paymentUniqueId, settledAt, currentDate(), companyIncomeUniqueId],
+      [
+        paymentUniqueId,
+        settledAt,
+        settleAccountUniqueId,
+        currentDate(),
+        companyIncomeUniqueId,
+      ],
     );
     const current = await getCompanyIncomeRow(companyIncomeUniqueId);
     return { message: "Company income settled", data: current };
@@ -1349,12 +1366,14 @@ const settleCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
             paymentUniqueId = ?,
             settledAt = ?,
             settlementReference = ?,
+            accountUniqueId = COALESCE(?, accountUniqueId),
             updatedAt = ?
       WHERE companyIncomeUniqueId = ? AND settlementStatus = 'ACCRUED'`,
     [
       paymentUniqueId,
       settledAt,
       settlementReference || null,
+      settleAccountUniqueId,
       currentDate(),
       companyIncomeUniqueId,
     ],

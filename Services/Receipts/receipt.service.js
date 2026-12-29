@@ -638,11 +638,26 @@ async function markJourneyReceiptIssued(conn, journeyUniqueId, issued) {
   );
 }
 
+async function resolveReceiptAccountUniqueId(companyUniqueId, requested) {
+  const requestedId = String(requested || "").trim();
+  if (!requestedId) return null;
+  const [rows] = await db().query(
+    `SELECT accountUniqueId FROM CompanyFinanceAccount
+      WHERE accountUniqueId = ? AND companyUniqueId = ? AND isActive = 1 LIMIT 1`,
+    [requestedId, companyUniqueId],
+  );
+  if (!rows?.length) {
+    throw new AppError("Finance account not found", AppError.BAD_REQUEST);
+  }
+  return requestedId;
+}
+
 async function recordJourneyIncomeOnIssue(
   journeyUniqueId,
   user,
   issuedAt,
   commissionRatePercent,
+  accountUniqueId,
 ) {
   const {
     recordJourneyCompanyIncome,
@@ -651,6 +666,7 @@ async function recordJourneyIncomeOnIssue(
     actorUserUniqueId: user?.userUniqueId || null,
     at: issuedAt || currentDate(),
     commissionRatePercent,
+    accountUniqueId: accountUniqueId || undefined,
   });
 }
 
@@ -702,6 +718,10 @@ async function generatePlatformReceipt(data, user, conn) {
 
   const company = await getCompany(companyUniqueId);
   if (!company) throw new AppError("Company not found", AppError.NOT_FOUND);
+  const selectedAccountUniqueId = await resolveReceiptAccountUniqueId(
+    companyUniqueId,
+    data.accountUniqueId,
+  );
 
   const [numberOwnerRows] = await conn.query(
     `SELECT * FROM JobRecite
@@ -795,6 +815,7 @@ async function generatePlatformReceipt(data, user, conn) {
         user,
         now,
         data.commissionRatePercent,
+        selectedAccountUniqueId,
       );
       await linkReceiptToIncome(
         conn,
@@ -926,6 +947,7 @@ async function generatePlatformReceipt(data, user, conn) {
     user,
     now,
     data.commissionRatePercent,
+    selectedAccountUniqueId,
   );
   await linkReceiptToIncome(conn, receiptUniqueId, incomeResult);
   const saved = await getReceiptByUniqueId(receiptUniqueId);

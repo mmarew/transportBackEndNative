@@ -106,6 +106,7 @@ exports.generateReceipt = Joi.object({
   }),
   commissionRatePercent: Joi.number().min(0).max(100).precision(2).optional(),
   vatRate: Joi.number().min(0).max(100).precision(2).optional(),
+  accountUniqueId: uuidSchema.allow(null, "").optional(),
   receiptNumber: Joi.string().trim().min(1).max(60).required().messages({
     "any.required": "Receipt number is required",
     "string.empty": "Receipt number is required",
