@@ -57,7 +57,14 @@ const getActiveCompanyAssociations = async (driverUserUniqueId, executor = db())
     [driverUserUniqueId],
   );
 
-  return [...memberships, ...fleetAssociations];
+  const seenCompanies = new Set();
+  const merged = [];
+  for (const row of [...memberships, ...fleetAssociations]) {
+    if (seenCompanies.has(row.companyUniqueId)) continue;
+    seenCompanies.add(row.companyUniqueId);
+    merged.push(row);
+  }
+  return merged;
 };
 
 /**

@@ -210,21 +210,49 @@ const getFinanceReports = async (filters = {}, user) => {
   );
   const [incomeByJourney] = await db().query(
     `SELECT i.journeyUniqueId AS id,
-            CONCAT(i.journeyUniqueId, '') AS label,
+            CASE
+              WHEN srb.batchId IS NOT NULL AND sr.shipperRequestId IS NOT NULL
+                THEN CONCAT(srb.batchId, '/', sr.shipperRequestId)
+              WHEN srb.batchId IS NOT NULL THEN CAST(srb.batchId AS CHAR)
+              WHEN sr.shipperRequestId IS NOT NULL THEN CAST(sr.shipperRequestId AS CHAR)
+              ELSE CONCAT(i.journeyUniqueId, '')
+            END AS label,
             COALESCE(SUM(i.companyIncomeAmount), 0) AS amount
        FROM CompanyIncome i
+       LEFT JOIN Journey j ON j.journeyUniqueId = i.journeyUniqueId
+         AND j.journeyDeletedAt IS NULL
+       LEFT JOIN JourneyDecisions jd
+         ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
+       LEFT JOIN ShipperRequest sr
+         ON sr.shipperRequestId = jd.shipperRequestId
+       LEFT JOIN ShipperRequestBatch srb
+         ON srb.batchUniqueId = sr.shipperRequestBatchUniqueId
       WHERE ${incomeWhere} AND i.settlementStatus = 'SETTLED'
         AND i.journeyUniqueId IS NOT NULL
-      GROUP BY i.journeyUniqueId`,
+      GROUP BY i.journeyUniqueId, srb.batchId, sr.shipperRequestId`,
     incomeParams,
   );
   const [expenseByJourney] = await db().query(
     `SELECT e.journeyUniqueId AS id,
-            CONCAT(e.journeyUniqueId, '') AS label,
+            CASE
+              WHEN srb.batchId IS NOT NULL AND sr.shipperRequestId IS NOT NULL
+                THEN CONCAT(srb.batchId, '/', sr.shipperRequestId)
+              WHEN srb.batchId IS NOT NULL THEN CAST(srb.batchId AS CHAR)
+              WHEN sr.shipperRequestId IS NOT NULL THEN CAST(sr.shipperRequestId AS CHAR)
+              ELSE CONCAT(e.journeyUniqueId, '')
+            END AS label,
             COALESCE(SUM(e.amount), 0) AS amount
        FROM CompanyExpense e
+       LEFT JOIN Journey j ON j.journeyUniqueId = e.journeyUniqueId
+         AND j.journeyDeletedAt IS NULL
+       LEFT JOIN JourneyDecisions jd
+         ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
+       LEFT JOIN ShipperRequest sr
+         ON sr.shipperRequestId = jd.shipperRequestId
+       LEFT JOIN ShipperRequestBatch srb
+         ON srb.batchUniqueId = sr.shipperRequestBatchUniqueId
       WHERE ${expenseWhere} AND e.journeyUniqueId IS NOT NULL
-      GROUP BY e.journeyUniqueId`,
+      GROUP BY e.journeyUniqueId, srb.batchId, sr.shipperRequestId`,
     expenseParams,
   );
 
