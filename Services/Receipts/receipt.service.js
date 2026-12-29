@@ -665,6 +665,9 @@ async function generatePlatformReceipt(data, user, conn) {
   }
 
   const fiscalIdempotencyKey = `job:${journey.journeyUniqueId}:JOB_COMPLETION`;
+  // The company keeps the number from its manual receipt book, so the number
+  // comes from the user instead of being generated.
+  const receiptNumber = String(data.receiptNumber || "").trim();
   const initialExisting = await getReceiptByJob("TRANSPORT_JOURNEY", journey.journeyUniqueId);
   const companyUniqueId = initialExisting?.companyUniqueId || resolveCompanyUniqueId(journey);
   if (!companyUniqueId) {
@@ -700,9 +703,6 @@ async function generatePlatformReceipt(data, user, conn) {
   const company = await getCompany(companyUniqueId);
   if (!company) throw new AppError("Company not found", AppError.NOT_FOUND);
 
-  // The company keeps the number from its manual receipt book, so the number
-  // comes from the user instead of being generated.
-  const receiptNumber = String(data.receiptNumber || "").trim();
   const [numberOwnerRows] = await conn.query(
     `SELECT * FROM JobRecite
       WHERE companyUniqueId = ? AND receiptNumber = ? LIMIT 1`,
@@ -820,9 +820,16 @@ async function generatePlatformReceipt(data, user, conn) {
         companyUniqueId,
         journeyUniqueId: journey.journeyUniqueId,
         fiscalIdempotencyKey,
+        receiptNumber,
         preferredJobReciteUniqueId: existing.jobReciteUniqueId,
         user,
       });
+      if (String(error.sqlMessage || "").includes("uk_job_recite_number")) {
+        throw new AppError(
+          "This receipt number is already used by another receipt",
+          AppError.CONFLICT,
+        );
+      }
       return await issueExistingReceipt();
     }
   }
@@ -889,6 +896,7 @@ async function generatePlatformReceipt(data, user, conn) {
         companyUniqueId,
         journeyUniqueId: journey.journeyUniqueId,
         fiscalIdempotencyKey,
+        receiptNumber,
         user,
       });
       if (healed) {
@@ -898,8 +906,14 @@ async function generatePlatformReceipt(data, user, conn) {
           data: toReceiptResponse(healed),
         };
       }
-      // A duplicate row may have held the receipt number or fiscal key;
-      // healing released it, so retry once before surfacing the conflict.
+      if (String(error.sqlMessage || "").includes("uk_job_recite_number")) {
+        throw new AppError(
+          "This receipt number is already used by another receipt",
+          AppError.CONFLICT,
+        );
+      }
+      // A duplicate row may have held the fiscal key; healing released it, so
+      // retry once before surfacing the conflict.
       await conn.query(`INSERT INTO JobRecite SET ?`, [row]);
     } else {
       throw error;

@@ -68,6 +68,8 @@ const MYSQL_CLIENT_ERRORS = {
 const DUPLICATE_KEY_MESSAGES = {
   uk_job_recite_company_number:
     "This receipt number is already used by another receipt",
+  uk_job_recite_number:
+    "This receipt number is already used by another receipt",
   uk_job_recite_job_tx: "A receipt for this journey already exists",
   uk_job_recite_fiscal_idempotency:
     "A receipt for this journey already exists",
