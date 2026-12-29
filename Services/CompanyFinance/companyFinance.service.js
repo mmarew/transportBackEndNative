@@ -1732,21 +1732,56 @@ const createCommissionRate = async (body, user) => {
     effectiveFrom = formatDateTime(base);
   }
 
+  // Reject a duplicate rate amount for the same job source. The rate amount
+  // is checked against all existing rules (open or closed), so a new date
+  // alone does not create another rule with the same percentage. A rule that
+  // has the same effective date is the row handled below and is not counted.
+  const [duplicateRate] = await db().query(
+    `SELECT companyIncomeCommissionUniqueId FROM companyIncomeCommission
+      WHERE companyUniqueId = ? AND jobSource = ? AND deletedAt IS NULL
+        AND commissionRatePercent = ? AND effectiveFrom <> ?
+      LIMIT 1`,
+    [
+      companyUniqueId,
+      jobSource,
+      roundMoney(body.commissionRatePercent),
+      effectiveFrom,
+    ],
+  );
+  if (duplicateRate?.length) {
+    throw new AppError(
+      "A rule with the same rate already exists for this job source",
+      AppError.BAD_REQUEST,
+    );
+  }
+
   // Reject a rule that would overlap an already scheduled later rule.
   const [later] = await db().query(
     `SELECT companyIncomeCommissionUniqueId FROM companyIncomeCommission
       WHERE companyUniqueId = ? AND jobSource = ? AND deletedAt IS NULL
-        AND effectiveFrom >= ?
+        AND effectiveFrom > ?
         AND (effectiveTo IS NULL OR effectiveTo > ?)
       LIMIT 1`,
     [companyUniqueId, jobSource, effectiveFrom, effectiveFrom],
   );
   if (later?.length) {
     throw new AppError(
-      "A rule with the same or a later effective date already exists for this job source",
+      "A rule with a later effective date already exists for this job source",
       AppError.BAD_REQUEST,
     );
   }
+
+  // A rule with the same effective date is replaced in place, so saving the
+  // same date again updates the rate instead of failing or duplicating it.
+  const [same] = await db().query(
+    `SELECT companyIncomeCommissionUniqueId, createdBy, createdAt
+       FROM companyIncomeCommission
+      WHERE companyUniqueId = ? AND jobSource = ? AND deletedAt IS NULL
+        AND effectiveFrom = ?
+      ORDER BY (effectiveTo IS NULL) DESC, companyIncomeCommissionId DESC
+      LIMIT 1`,
+    [companyUniqueId, jobSource, effectiveFrom],
+  );
 
   await db().query(
     `UPDATE companyIncomeCommission
@@ -1755,6 +1790,34 @@ const createCommissionRate = async (body, user) => {
         AND effectiveTo IS NULL AND isActive = 1 AND effectiveFrom < ?`,
     [effectiveFrom, now, companyUniqueId, jobSource, effectiveFrom],
   );
+
+  if (same?.length) {
+    const existing = same[0];
+    const rate = roundMoney(body.commissionRatePercent);
+    await db().query(
+      `UPDATE companyIncomeCommission
+          SET commissionRatePercent = ?, effectiveTo = NULL, isActive = 1,
+              note = ?, updatedAt = ?
+        WHERE companyIncomeCommissionUniqueId = ? AND deletedAt IS NULL`,
+      [rate, body.note || null, now, existing.companyIncomeCommissionUniqueId],
+    );
+    return {
+      message: "Commission rate created",
+      data: {
+        companyIncomeCommissionUniqueId: existing.companyIncomeCommissionUniqueId,
+        companyUniqueId,
+        jobSource,
+        commissionRatePercent: rate,
+        effectiveFrom,
+        effectiveTo: null,
+        isActive: 1,
+        note: body.note || null,
+        createdBy: existing.createdBy || null,
+        createdAt: existing.createdAt || now,
+        updatedAt: now,
+      },
+    };
+  }
 
   const record = {
     companyIncomeCommissionUniqueId: uuidv4(),

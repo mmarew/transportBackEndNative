@@ -310,7 +310,9 @@ describe("company commission rate rules", () => {
     pool.query
       .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.managerUniqueId }]])
       .mockResolvedValueOnce([[{ latestEffectiveFrom: null }]]) // latest rule
+      .mockResolvedValueOnce([[]]) // no duplicate rate
       .mockResolvedValueOnce([[]]) // no later rule
+      .mockResolvedValueOnce([[]]) // no same-date rule
       .mockResolvedValueOnce([{ affectedRows: 1 }]) // close prior rule
       .mockResolvedValueOnce([{ affectedRows: 1 }]); // insert
     const before = Date.now();
@@ -334,11 +336,11 @@ describe("company commission rate rules", () => {
       createdBy: "u-1",
     });
     expect(result.data.effectiveFrom).toBeTruthy();
-    const closeSql = pool.query.mock.calls[3][0];
+    const closeSql = pool.query.mock.calls[5][0];
     expect(closeSql).toContain("UPDATE companyIncomeCommission");
     expect(closeSql).toContain("SET effectiveTo = ?");
     expect(closeSql).toContain("effectiveTo IS NULL");
-    const insertSql = pool.query.mock.calls[4][0];
+    const insertSql = pool.query.mock.calls[6][0];
     expect(insertSql).toContain("INSERT INTO companyIncomeCommission");
   });
 
@@ -346,6 +348,7 @@ describe("company commission rate rules", () => {
     pool.query
       .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.managerUniqueId }]])
       .mockResolvedValueOnce([[{ latestEffectiveFrom: "2999-01-01 00:00:00" }]])
+      .mockResolvedValueOnce([[]]) // no duplicate rate
       .mockResolvedValueOnce([[{ companyIncomeCommissionUniqueId: "later-1" }]]);
     await expect(
       createCommissionRate(
@@ -355,11 +358,84 @@ describe("company commission rate rules", () => {
     ).rejects.toThrow("later effective date already exists");
   });
 
+  test("createCommissionRate rejects the same rate on a different effective date", async () => {
+    pool.query
+      .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.managerUniqueId }]])
+      .mockResolvedValueOnce([[{ companyIncomeCommissionUniqueId: "open-rule" }]]);
+    await expect(
+      createCommissionRate(
+        {
+          companyUniqueId: "co-1",
+          jobSource: "COMPANY_ASSIGNED",
+          commissionRatePercent: 4,
+          effectiveFrom: "2026-12-29T09:33:00.000Z",
+        },
+        manager,
+      ),
+    ).rejects.toThrow("same rate already exists");
+  });
+
+  test("createCommissionRate rejects a rate amount used by an older closed rule", async () => {
+    pool.query
+      .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.managerUniqueId }]])
+      .mockResolvedValueOnce([[{ companyIncomeCommissionUniqueId: "old-rule" }]]);
+    await expect(
+      createCommissionRate(
+        {
+          companyUniqueId: "co-1",
+          jobSource: "COMPANY_ASSIGNED",
+          commissionRatePercent: 4,
+          effectiveFrom: "2026-12-30T09:33:00.000Z",
+        },
+        manager,
+      ),
+    ).rejects.toThrow("same rate already exists");
+  });
+
+  test("createCommissionRate replaces an existing rule with the same effective date", async () => {
+    pool.query
+      .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.managerUniqueId }]])
+      .mockResolvedValueOnce([[]]) // no duplicate rate
+      .mockResolvedValueOnce([[]]) // no strictly later rule
+      .mockResolvedValueOnce([
+        [
+          {
+            companyIncomeCommissionUniqueId: "rule-same",
+            createdBy: "u-1",
+            createdAt: "2026-12-29 12:20:00",
+          },
+        ],
+      ]) // same-date rule found
+      .mockResolvedValueOnce([{ affectedRows: 1 }]) // close prior rule
+      .mockResolvedValueOnce([{ affectedRows: 1 }]); // update same rule
+    const result = await createCommissionRate(
+      {
+        companyUniqueId: "co-1",
+        jobSource: "SUPPORTER_DIRECT",
+        commissionRatePercent: 1.5,
+        effectiveFrom: "2026-12-29T09:25:00.000Z",
+      },
+      manager,
+    );
+    expect(result.message).toBe("Commission rate created");
+    expect(result.data).toMatchObject({
+      companyIncomeCommissionUniqueId: "rule-same",
+      commissionRatePercent: 1.5,
+      effectiveTo: null,
+      isActive: 1,
+    });
+    const updateSql = pool.query.mock.calls[5][0];
+    expect(updateSql).toContain("UPDATE companyIncomeCommission");
+    expect(updateSql).toContain("commissionRatePercent = ?");
+  });
+
   test("createCommissionRate bumps effectiveFrom after a rule saved in the same second", async () => {
     pool.query
       .mockResolvedValueOnce([[{ companyRoleUniqueId: companyRoles.managerUniqueId }]])
       .mockResolvedValueOnce([[{ latestEffectiveFrom: "2099-01-01 00:00:00" }]])
-      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[]]) // no duplicate rate
+      .mockResolvedValueOnce([[]]) // no later rule
+      .mockResolvedValueOnce([[]]) // no same-date rule
       .mockResolvedValueOnce([{ affectedRows: 1 }])
       .mockResolvedValueOnce([{ affectedRows: 1 }]);
     const result = await createCommissionRate(
