@@ -6,13 +6,7 @@ jest.mock("../Middleware/Database.config", () => ({
 }));
 
 jest.mock("../Services/Receipts/taxProfile.service", () => ({
-  getPlatformTaxProfile: jest.fn(async () => ({
-    vatRate: 0,
-    vatMode: "exclusive",
-    defaultCurrency: "ETB",
-    issuerTin: "123456789012345",
-    issuerName: "Platform",
-  })),
+  getPlatformTaxProfile: jest.fn(),
 }));
 
 jest.mock("../Services/Receipts/taxRate.service", () => ({
@@ -255,13 +249,22 @@ function createReceiptStore(initialRows = []) {
       if (whereClause.includes("receiptStatus <> 'voided'") && target.receiptStatus === "voided") {
         return Promise.resolve([{ affectedRows: 0 }]);
       }
-      // Map SET columns to bind parameter positions (all SET params come first).
-      const columns = setClause
+      // Map SET columns to bind parameter positions; literal assignments such
+      // as `receiptNumber = NULL` consume no bind parameter.
+      const assignments = setClause
         .split(",")
-        .map((part) => part.trim().split("=")[0].trim());
+        .map((part) => part.trim().match(/^(\w+)\s*=\s*(.+)$/))
+        .filter(Boolean);
       const updated = { ...target };
-      columns.forEach((col, index) => {
-        updated[col] = params[index];
+      let paramIndex = 0;
+      assignments.forEach(([, col, valueExpr]) => {
+        if (valueExpr === "?") {
+          updated[col] = params[paramIndex++];
+        } else if (valueExpr === "NULL") {
+          updated[col] = null;
+        } else {
+          updated[col] = valueExpr.replace(/^'(.*)'$/, "$1");
+        }
       });
       assertUnique(updated, target.jobReciteUniqueId);
       Object.assign(target, updated);
@@ -284,6 +287,13 @@ function installStore(store) {
 }
 
 beforeEach(() => {
+  require("../Services/Receipts/taxProfile.service").getPlatformTaxProfile.mockResolvedValue({
+    vatRate: 0,
+    vatMode: "exclusive",
+    defaultCurrency: "ETB",
+    issuerTin: "123456789012345",
+    issuerName: "Platform",
+  });
   jest.spyOn(require("../Utils/logger"), "warn").mockImplementation(() => {});
 });
 
@@ -296,6 +306,7 @@ describe("POST /api/transportCompany/receipts/generate duplicate self-healing", 
     const store = createReceiptStore([
       makeReceipt({
         jobReciteUniqueId: "legacy-1",
+        companyJobId: 1,
         receiptNumber: "AUTO-1",
         receiptStatus: "awaiting_company",
         receiptSource: "AUTO_COMPLETION",
@@ -304,6 +315,9 @@ describe("POST /api/transportCompany/receipts/generate duplicate self-healing", 
       }),
       makeReceipt({
         jobReciteUniqueId: "legacy-2",
+        companyJobId: 2,
+        jobType: "OTHER",
+        jobUniqueId: "income-legacy-2",
         receiptNumber: "AUTO-2",
         receiptStatus: "awaiting_company",
         receiptSource: "AUTO_COMPLETION",
@@ -331,7 +345,7 @@ describe("POST /api/transportCompany/receipts/generate duplicate self-healing", 
     ).toBe("issued");
   });
 
-  test("voids a legacy duplicate holding the requested number from a previous job", async () => {
+  test("reuses and issues a legacy row that already holds the requested number", async () => {
     const store = createReceiptStore([
       makeReceipt({
         jobReciteUniqueId: "legacy-number",
@@ -357,7 +371,7 @@ describe("POST /api/transportCompany/receipts/generate duplicate self-healing", 
     expect(result.data.receiptNumber).toBe("001");
     expect(
       store.rows.find((r) => r.jobReciteUniqueId === "legacy-number").receiptStatus,
-    ).toBe("voided");
+    ).toBe("issued");
   });
 
   test("returns existing receipt idempotently when the row is already issued", async () => {
