@@ -758,7 +758,7 @@ const companyDocumentRequirement = [
     documentTypeId: 10,
     documentTypeName: "Tax Registration (TIN) Certificate",
     isDocumentMandatory: true,
-    isExpirationDateRequired: true,
+    isExpirationDateRequired: false,
     isFileNumberRequired: true,
   },
   {
