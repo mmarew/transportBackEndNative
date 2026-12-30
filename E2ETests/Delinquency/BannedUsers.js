@@ -4,6 +4,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 const { apiVerifyUserByOTP } = require("../Auth/authApi");
 
@@ -52,8 +54,11 @@ const testGetBannedUsers = async ({ user } = {}) => {
     const token = user?.token;
     if (!token) throw new Error("token not found");
 
-    const result = await axios.get(backendURL + BASE_URL, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + BASE_URL, {
       headers: { Authorization: "Bearer " + token },
+    }),
     });
    
     //save bans data to variable for use in other tests
@@ -110,8 +115,11 @@ const testBanUser = async ({ user, userRoleUniqueId }) => {
       banDuration: 7,
     };
 
-    const result = await axios.post(backendURL + BASE_URL, payload, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + BASE_URL, payload, {
       headers: { Authorization: "Bearer " + token },
+    }),
     });
     console.log(
       "✅ User banned:",
@@ -147,8 +155,11 @@ const testUpdateBan = async ({ user, banUniqueId }) => {
         "Updated ban reason — additional violations discovered during review.",
     };
 
-    const result = await axios.put(backendURL + BASE_URL + "/" + id, payload, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(backendURL + BASE_URL + "/" + id, payload, {
       headers: { Authorization: "Bearer " + token },
+    }),
     });
     console.log("✅ Ban updated:", id);
     return result.data;
@@ -170,11 +181,14 @@ const testDeactivateBan = async ({ user, banUniqueId }) => {
     const id = banUniqueId || bans.data?.[0]?.banUniqueId;
     if (!id) throw new Error("No banUniqueId found to deactivate");
 
-    const result = await axios.patch(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(
       backendURL + BASE_URL + "/" + id + "/deactivate",
       {},
       { headers: { Authorization: "Bearer " + token } },
-    );
+    ),
+    });
     console.log("✅ Ban deactivated:", id);
     return result.data;
   } catch (error) {
@@ -203,9 +217,12 @@ const testUnbanUser = async ({
     const id = banUniqueId || bans.data?.[0]?.banUniqueId;
     if (!id) throw new Error("No banUniqueId found to unban");
 
-    const result = await axios.delete(backendURL + BASE_URL, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(backendURL + BASE_URL, {
       headers: { Authorization: "Bearer " + token },
       params: { banUniqueId: id, phoneNumber, roleId, newStatusId },
+    }),
     });
     console.log("✅ User unbanned:", id);
     return result.data;

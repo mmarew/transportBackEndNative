@@ -1,6 +1,8 @@
 const axios = require("axios");
 const { backendURL, shipperRequestStatusData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const getStatusCounts = async (token) => {
   const config = {
@@ -8,10 +10,13 @@ const getStatusCounts = async (token) => {
   };
 
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/api/shipperRequest/statusCounts?page=1&pageSize=10",
       config,
-    );
+    ),
+    });
 
     // Store in constants for future steps
     shipperRequestStatusData.data = res.data;

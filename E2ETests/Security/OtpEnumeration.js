@@ -8,9 +8,10 @@
 // same status and message; the role is resolved only after the OTP is proven.
 
 const axios = require("axios");
+const { assert } = require("../Assert");
+const { armExpect, disarmExpect } = require("../Expect");
 const { backendURL, usersData, usersRoles } = require("../constants");
 const { report } = require("../Reporter");
-const { armExpect, disarmExpect } = require("../Expect");
 
 const GENERIC_OTP_FAILURE =
   "Invalid OTP. Please check the OTP and try again.";

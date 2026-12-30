@@ -1,6 +1,8 @@
 "use strict";
 
 const axios = require("axios");
+const { assert } = require("./Assert");
+const { expectSuccess } = require("./Expect");
 const { io } = require("socket.io-client");
 const { backendURL, usersData, journeyStatusMap } = require("./constants");
 const { authConfig } = require("./Utils");
@@ -99,10 +101,13 @@ const MAX_REJECT_ATTEMPTS = 15;
 
 const createIndividualShipperRequest = async () => {
   const { shipper } = usersData;
-  const vtRes = await axios.get(
+  const vtRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + "/api/admin/vehicleTypes",
     authConfig(shipper.token),
-  );
+  ),
+    });
   const vehicleTypeUniqueId = vtRes.data.data[0].vehicleTypeUniqueId;
 
   const shippingDate = new Date();
@@ -135,10 +140,13 @@ const createIndividualShipperRequest = async () => {
 
 const createCompanyShipperRequest = async () => {
   const { shipper } = usersData;
-  const vtRes = await axios.get(
+  const vtRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + "/api/admin/vehicleTypes",
     authConfig(shipper.token),
-  );
+  ),
+    });
   const vehicleTypeUniqueId = vtRes.data.data[0].vehicleTypeUniqueId;
 
   const shippingDate = new Date();
@@ -174,10 +182,13 @@ const createCompanyShipperRequest = async () => {
 
 const createBatchShipperRequest = async (numberOfVehicles) => {
   const { shipper } = usersData;
-  const vtRes = await axios.get(
+  const vtRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + "/api/admin/vehicleTypes",
     authConfig(shipper.token),
-  );
+  ),
+    });
   const vehicleTypeUniqueId = vtRes.data.data[0].vehicleTypeUniqueId;
 
   const shippingDate = new Date();
@@ -211,11 +222,14 @@ const createBatchShipperRequest = async (numberOfVehicles) => {
 // ── Helper: create a driver request at an explicit location ───────────────────
 
 const createDriverRequestAt = async ({ latitude, longitude, description }) => {
-  const res = await axios.post(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + DRIVER_REQUEST_ENDPOINTS.DRIVER_REQUEST,
     { currentLocation: { latitude, longitude, description } },
     authConfig(usersData.driver.token),
-  );
+  ),
+    });
   return res.data;
 };
 
@@ -323,11 +337,14 @@ const testIndividualDriverRejection = async () => {
 
     // 5. Create driver request (auto-matches to the shipper)
     console.log("── Creating driver request (auto-match) ──");
-    const drRes = await axios.post(
+    const drRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + DRIVER_REQUEST_ENDPOINTS.DRIVER_REQUEST,
       { currentLocation: { latitude: 9.03, longitude: 38.74, description: "Addis Ababa, Ethiopia" } },
       authConfig(driver.token),
-    );
+    ),
+    });
     if (!drRes.data || !drRes.data.shipper) {
       throw new Error("Driver request did not match any shipper request");
     }
@@ -377,11 +394,14 @@ const testIndividualDriverRejection = async () => {
     //     The core assertion — status is not waiting after pre-accept reject — already passed.
     console.log("── Trying driver new request after rejection (may not match same shipper) ──");
     try {
-      const newDrRes = await axios.post(
+      const newDrRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
         backendURL + DRIVER_REQUEST_ENDPOINTS.DRIVER_REQUEST,
         { currentLocation: { latitude: 9.03, longitude: 38.74, description: "Addis Ababa, Ethiopia" } },
         authConfig(driver.token),
-      );
+      ),
+    });
       if (newDrRes.data && newDrRes.data.shipper) {
         report.pass("individualReject: canMatchNewShipper");
       } else {
@@ -439,11 +459,14 @@ const testCompanyAssignmentRejection = async () => {
 
     // 5. Assign vehicle + driver
     await assignVehicleToCompany({});
-    const assignRes = await axios.post(
+    const assignRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + COMPANY_ASSIGNMENT_ENDPOINTS.AUTO_ASSIGN,
       { companyBidRequestUniqueId },
       authConfig(companyAdmin.token),
-    );
+    ),
+    });
     if (!assignRes.data?.data) {
       throw new Error("Auto-assign returned no data");
     }
@@ -480,11 +503,14 @@ const testCompanyAssignmentRejection = async () => {
     report.pass("companyReject: driverRejected");
 
     // 10. Verify assignment status is now "rejected_by_driver" via direct API check
-    const assignCheck = await axios.get(
+    const assignCheck = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + COMPANY_ASSIGNMENT_ENDPOINTS.GET_ASSIGNMENTS +
         `?assignmentUniqueId=${assignmentUniqueId}`,
       authConfig(companyAdmin.token),
-    );
+    ),
+    });
     const updatedAssignment = Array.isArray(assignCheck.data?.data)
       ? assignCheck.data.data[0]
       : assignCheck.data?.data;

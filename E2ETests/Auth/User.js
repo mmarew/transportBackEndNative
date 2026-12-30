@@ -1,6 +1,8 @@
 const { backendURL, usersData } = require("../constants");
 const axios = require("axios");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 
 const errMsg = (err) => {
@@ -38,11 +40,14 @@ const testUpdateUserWithFileUpload = async () => {
   form.append("ProfilePhotoDescription", "E2E test profile photo");
 
   try {
-    const response = await axios.put(
+    const response = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       backendURL + "/api/user/updateUser/self",
       form,
       { headers: { Authorization: `Bearer ${token}` } },
-    );
+    ),
+    });
     console.log(`✅ updateUser/self: ${response.data?.message || "success"}`);
   } catch (error) {
     console.error(
@@ -135,7 +140,10 @@ const testReportWrongEmail = async () => {
     return report.skip("GET /api/user/report-wrong-email", "no email verification token returned");
   }
   try {
-    const res = await axios.get(backendURL + "/api/user/report-wrong-email?token=" + links.emailVerificationToken);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/user/report-wrong-email?token=" + links.emailVerificationToken),
+    });
     report.pass(`GET /api/user/report-wrong-email — link revoked (status ${res.status})`);
   } catch (err) {
     report.fail("GET /api/user/report-wrong-email", errMsg(err));
@@ -160,7 +168,10 @@ const testVerifyEmail = async () => {
     return report.skip("GET /api/user/verify-email", "no email verification token returned");
   }
   try {
-    const res = await axios.get(backendURL + "/api/user/verify-email?token=" + links.emailVerificationToken);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/user/verify-email?token=" + links.emailVerificationToken),
+    });
     if (res.status === 200) {
       report.pass("GET /api/user/verify-email — email verified via real link");
     } else {
@@ -189,8 +200,11 @@ const testVerifyPhoneGet = async () => {
     return report.skip("GET /api/user/verify-phone", "no phone verification token returned");
   }
   try {
-    const res = await axios.get(backendURL + "/api/user/verify-phone?token=" + links.phoneVerificationToken, {
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/user/verify-phone?token=" + links.phoneVerificationToken, {
       headers: { Accept: "application/json" },
+    }),
     });
     if (res.status === 200 && res.data?.data?.isPhoneVerified === true) {
       report.pass("GET /api/user/verify-phone — phone verified via real link");
@@ -220,8 +234,11 @@ const testVerifyPhonePost = async () => {
     return report.skip("POST /api/user/verify-phone", "no phone verification token returned");
   }
   try {
-    const res = await axios.post(backendURL + "/api/user/verify-phone", {
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + "/api/user/verify-phone", {
       token: links.phoneVerificationToken,
+    }),
     });
     if (res.status === 200 && res.data?.data?.isPhoneVerified === true) {
       report.pass("POST /api/user/verify-phone — phone verified via real link");

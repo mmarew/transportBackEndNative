@@ -11,13 +11,14 @@ const axios = require("axios");
 const { v4: uuidv4 } = require("uuid");
 const { backendURL, usersData, usersRoles, runId } = require("../constants");
 const { authConfig, getUserUniqueIdByPhone } = require("../Utils");
+const { assert } = require("../Assert");
+const { armExpect, disarmExpect, expectSuccess } = require("../Expect");
 const { ensureUser } = require("../Auth/ensureUser");
 const {
   getCompanies,
   createCompanies,
 } = require("../Company/CompanyProfileManagement");
 const { report, stats } = require("../Reporter");
-const { armExpect, disarmExpect } = require("../Expect");
 const { pool } = require("../../Middleware/Database.config");
 
 const NO_DRIVER = "no-driver-is-assigned-yet";
@@ -373,10 +374,13 @@ const runVehicleRegistrationTargetTests = async ({
     sentinelFleetId = companyVehicleUniqueId;
     const originalRawStatus = fleetRow.fleetAvailabilityStatus;
 
-    const listByCanonical = await axios.get(
+    const listByCanonical = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       `${fleetUrl}?companyUniqueId=${companyUniqueId}&vehicleUniqueId=${sentinelVehicleId}&fleetAvailabilityStatus=${originalRawStatus}`,
       auth,
-    );
+    ),
+    });
     const item = listByCanonical.data?.data?.[0];
     if (!item) {
       throw new Error("Canonical fleetAvailabilityStatus query did not find the vehicle");
@@ -408,19 +412,25 @@ const runVehicleRegistrationTargetTests = async ({
       throw new Error(`Fleet response is missing: ${missingStatusFields.join(", ")}`);
     }
 
-    const listByLegacy = await axios.get(
+    const listByLegacy = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       `${fleetUrl}?companyUniqueId=${companyUniqueId}&vehicleUniqueId=${sentinelVehicleId}&assignmentStatus=${originalRawStatus}`,
       auth,
-    );
+    ),
+    });
     if (!listByLegacy.data?.data?.length) {
       throw new Error("Legacy assignmentStatus fleet query did not find the vehicle");
     }
 
-    const patchedByLegacy = await axios.patch(
+    const patchedByLegacy = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(
       `${fleetUrl}/${companyVehicleUniqueId}`,
       { assignmentStatus: "inactive" },
       auth,
-    );
+    ),
+    });
     if (
       patchedByLegacy.data?.data?.fleetAvailabilityStatus !== "inactive" ||
       patchedByLegacy.data?.data?.assignmentStatus !== "inactive"

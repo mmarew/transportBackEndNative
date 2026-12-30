@@ -10,9 +10,10 @@ const path = require("path");
 const axios = require("axios");
 const { backendURL, usersData, runId } = require("../constants");
 const { authConfig, findUserByPhone } = require("../Utils");
+const { assert } = require("../Assert");
+const { armExpect, disarmExpect, expectSuccess } = require("../Expect");
 const { pool } = require("../../Middleware/Database.config");
 const { report } = require("../Reporter");
-const { armExpect, disarmExpect } = require("../Expect");
 
 const BASE_URL = "/api/deliveryConfirmations";
 const cache = { data: null };
@@ -64,7 +65,10 @@ const testCreateDeliveryConfirmation = async ({ user, payload = {} } = {}) => {
   if (photo) form.append("photo", photo, "receiver_photo.png");
 
   try {
-    const result = await axios.post(backendURL + BASE_URL, form, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + BASE_URL, form, authConfig(token)),
+    });
     console.log(
       "✅ DeliveryConfirmation created:",
       result.data.data?.deliveryConfirmationUniqueId,
@@ -112,7 +116,10 @@ const testGetDeliveryConfirmations = async ({ user, filters = {}, skipDefaultFil
   const url = query ? `${BASE_URL}?${query}` : BASE_URL;
 
   try {
-    const result = await axios.get(backendURL + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
     const data = result.data.data;
     const count = Array.isArray(data) ? data.length : data ? 1 : 0;
     console.log("✅ DeliveryConfirmations fetched:", count);
@@ -139,11 +146,14 @@ const testUpdateDeliveryConfirmation = async ({ user, id, payload = {} } = {}) =
   if (photo) form.append("photo", photo, "receiver_photo.png");
 
   try {
-    const result = await axios.put(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       `${backendURL}${BASE_URL}/${confirmationId}`,
       form,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ DeliveryConfirmation updated:", confirmationId);
     return result.data;
   } catch (error) {
@@ -161,10 +171,13 @@ const testDeleteDeliveryConfirmation = async ({ user, id } = {}) => {
   if (!confirmationId) throw new Error("No deliveryConfirmationUniqueId found to delete");
 
   try {
-    const result = await axios.delete(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
       `${backendURL}${BASE_URL}/${confirmationId}`,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ DeliveryConfirmation deleted:", confirmationId);
     return result.data;
   } catch (error) {

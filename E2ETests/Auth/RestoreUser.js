@@ -18,6 +18,8 @@
 const axios = require("axios");
 const { backendURL, usersData, usersRoles, runId } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 const { AUTH_ENDPOINTS } = require("../../Routes/EndPoints/auth.endpoints");
 const { USER_ENDPOINTS } = require("../../Routes/EndPoints/user.endpoints");
@@ -71,10 +73,13 @@ const findUserByPhone = async (adminToken, phoneNumber, roleId) => {
 };
 
 const loginAttempt = async (phoneNumber, roleId) => {
-  const res = await axios.post(backendURL + AUTH_ENDPOINTS.LOGIN_USER, {
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + AUTH_ENDPOINTS.LOGIN_USER, {
     phoneNumber,
     roleId,
-  });
+  }),
+    });
   return res.data;
 };
 

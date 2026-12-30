@@ -2,6 +2,8 @@ const axios = require("axios");
 const { v4: uuidv4 } = require("uuid");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 const { pool } = require("../../Middleware/Database.config");
 
@@ -319,20 +321,26 @@ const testFreeSubscriptionPostponesPaidPlans = async () => {
     const runId = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
     const phoneNumber = `+25199${runId.slice(-7)}`;
     const email = `freeschedule+${runId}@test.com`;
-    const created = await axios.post(`${backendURL}/api/user/createUser`, {
+    const created = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(`${backendURL}/api/user/createUser`, {
       phoneNumber,
       fullName: "Free Schedule E2E Driver",
       email,
       roleId: 2,
+    }),
     });
     driverUniqueId = created.data?.data?.userUniqueId;
     if (!driverUniqueId) {
       throw new Error("Driver creation did not return userUniqueId.");
     }
-    const verified = await axios.post(
+    const verified = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       `${backendURL}/api/user/verifyUserByOTP`,
       { phoneNumber, OTP: 101010, roleId: 2 },
-    );
+    ),
+    });
     const token = verified.data?.token || verified.data?.data?.token;
     if (!token) throw new Error("Driver verification did not return a token.");
 

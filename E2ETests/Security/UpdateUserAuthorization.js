@@ -14,8 +14,9 @@
 const axios = require("axios");
 const { backendURL, usersData, usersRoles } = require("../constants");
 const { authConfig, findUserByPhone } = require("../Utils");
+const { assert } = require("../Assert");
+const { armExpect, disarmExpect, expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
-const { armExpect, disarmExpect } = require("../Expect");
 
 const UPDATE_PATH = (userUniqueId) => `/api/user/updateUser/${userUniqueId}`;
 
@@ -53,11 +54,14 @@ const callUpdate = async ({ targetId, token, data, expectStatus }) => {
     urlIncludes: "/api/user/updateUser/",
   });
   try {
-    const res = await axios.put(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       backendURL + UPDATE_PATH(targetId),
       data,
       authConfig(token),
-    );
+    ),
+    });
     if (!expectStatus.includes(res.status)) {
       throw new Error(
         `expected ${expectStatus.join("/")}, got success (${res.status})`,

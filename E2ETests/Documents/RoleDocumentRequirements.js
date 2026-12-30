@@ -4,6 +4,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const BASE_URL = "/api/RoleDocumentRequirements";
 const cache = { data: null };
@@ -14,7 +16,10 @@ const testGetRoleDocumentRequirements = async ({ user, roleId } = {}) => {
     const token = user?.token || usersData.admin?.token;
     if (!token) throw new Error("token not found");
     const query = roleId ? `?roleId=${roleId}` : "";
-    const result = await axios.get(backendURL + BASE_URL + query, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + BASE_URL + query, authConfig(token)),
+    });
     console.log("✅ RoleDocumentRequirements fetched:", result.data.data?.length ?? 0);
     cache.data = result.data.data;
     return result.data;
@@ -40,7 +45,10 @@ const testCreateRoleDocumentRequirement = async ({ user, payload } = {}) => {
       isFileNumberRequired: false,
       ...payload,
     };
-    const result = await axios.post(backendURL + BASE_URL, defaultPayload, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + BASE_URL, defaultPayload, authConfig(token)),
+    });
     console.log("✅ RoleDocumentRequirement created:", result.data.roleDocumentRequirementUniqueId || result.data.data?.roleDocumentRequirementUniqueId);
     return result.data;
   } catch (error) {
@@ -57,7 +65,10 @@ const testUpdateRoleDocumentRequirement = async ({ user, roleDocumentRequirement
     const id = roleDocumentRequirementUniqueId || cache.data?.[0]?.roleDocumentRequirementUniqueId;
     if (!id) throw new Error("No roleDocumentRequirementUniqueId found to update");
     const defaultPayload = { isDocumentMandatory: false, ...payload };
-    const result = await axios.put(`${backendURL}${BASE_URL}/${id}`, defaultPayload, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(`${backendURL}${BASE_URL}/${id}`, defaultPayload, authConfig(token)),
+    });
     console.log("✅ RoleDocumentRequirement updated:", id);
     return result.data;
   } catch (error) {
@@ -73,7 +84,10 @@ const testDeleteRoleDocumentRequirement = async ({ user, roleDocumentRequirement
     if (!token) throw new Error("token not found");
     const id = roleDocumentRequirementUniqueId || cache.data?.[0]?.roleDocumentRequirementUniqueId;
     if (!id) throw new Error("No roleDocumentRequirementUniqueId found to delete");
-    const result = await axios.delete(`${backendURL}${BASE_URL}/${id}`, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(`${backendURL}${BASE_URL}/${id}`, authConfig(token)),
+    });
     console.log("✅ RoleDocumentRequirement deleted:", id);
     return result.data;
   } catch (error) {

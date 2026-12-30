@@ -2,6 +2,8 @@
 // Driver submits a dispute response to an existing delinquency
 
 const axios = require("axios");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { backendURL, usersData } = require("../constants");
 const { testCreateDelinquency } = require("./Delinquency");
 
@@ -17,8 +19,11 @@ const testGetDelinquencyResponses = async ({ user, userDelinquencyUniqueId }) =>
     const query = userDelinquencyUniqueId
       ? `?userDelinquencyUniqueId=${userDelinquencyUniqueId}`
       : "";
-    const result = await axios.get(backendURL + BASE_URL + "/response" + query, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + BASE_URL + "/response" + query, {
       headers: { Authorization: "Bearer " + token },
+    }),
     });
     console.log("✅ Delinquency responses fetched:", result.data.data?.length ?? 0);
     responses.data = result.data.data;
@@ -42,8 +47,11 @@ const testCreateDelinquencyResponse = async ({ user, userDelinquencyUniqueId }) 
         "I respectfully dispute this delinquency. The described behavior was due to an exceptional circumstance beyond my control.",
     };
 
-    const result = await axios.post(backendURL + BASE_URL + "/response", payload, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + BASE_URL + "/response", payload, {
       headers: { Authorization: "Bearer " + token },
+    }),
     });
     console.log("✅ Delinquency response created:", result.data.userDelinquencyResponseUniqueId);
     return result.data;
@@ -67,8 +75,11 @@ const testUpdateDelinquencyResponse = async ({ user, userDelinquencyResponseUniq
         "Updated dispute: I have additional evidence supporting my case. This delinquency is unwarranted.",
     };
 
-    const result = await axios.put(backendURL + BASE_URL + "/" + id, payload, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(backendURL + BASE_URL + "/" + id, payload, {
       headers: { Authorization: "Bearer " + token },
+    }),
     });
     console.log("✅ Delinquency response updated:", id);
     return result.data;
@@ -87,8 +98,11 @@ const testDeleteDelinquencyResponse = async ({ user, userDelinquencyResponseUniq
     const id = userDelinquencyResponseUniqueId || responses.data?.[0]?.userDelinquencyResponseUniqueId;
     if (!id) throw new Error("No response ID found to delete");
 
-    const result = await axios.delete(backendURL + BASE_URL + "/" + id, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(backendURL + BASE_URL + "/" + id, {
       headers: { Authorization: "Bearer " + token },
+    }),
     });
     console.log("✅ Delinquency response deleted:", id);
     return result.data;
@@ -113,9 +127,12 @@ const testGetPendingDelinquencies = async ({
   }
 
   const url = `${backendURL}/api/user/delinquencyResponse/pending?userUniqueId=${encodeURIComponent(userUniqueId)}&roleId=${roleId}`;
-  const result = await axios.get(url, {
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(url, {
     headers: { Authorization: "Bearer " + token },
-  });
+  }),
+    });
 
   const rows = result.data?.data || [];
   if (expectedDelinquencyUniqueId) {

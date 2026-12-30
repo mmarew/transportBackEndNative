@@ -4,6 +4,8 @@ const {
   COMPANY_BID_ENDPOINTS,
 } = require("../../Routes/EndPoints/companyBid.endpoints");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 
 const logCompanyError = (message, error) => {
@@ -59,7 +61,10 @@ const getAvailableBids = async ({
     ...authConfig(token),
   };
   try {
-    const res = await axios.get(url, config);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(url, config),
+    });
     if (usersData[userType]) usersData[userType].availableBids = res.data.data;
     return res.data.data;
   } catch (error) {
@@ -88,7 +93,10 @@ const participateInBid = async ({ userType = "companyAdmin" }) => {
     ...authConfig(token),
   };
   try {
-    const res = await axios.post(url, payload, config);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(url, payload, config),
+    });
     return res.data.data;
   } catch (error) {
     logCompanyError("Failed to participate in bid.", error);
@@ -117,11 +125,14 @@ const acceptCompanyOffer = async ({ userType = "shipper", bid }) => {
     ...authConfig(token),
   };
   try {
-    const res = await axios.patch(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(
       url,
       { bidStatus: "accepted_by_shipper" },
       config,
-    );
+    ),
+    });
     return res.data.data;
   } catch (error) {
     logCompanyError("Failed to accept company offer.", error);

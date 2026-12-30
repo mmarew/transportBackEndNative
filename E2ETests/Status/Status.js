@@ -4,6 +4,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const BASE_URL = "/api/admin/statuses";
 const cache = { data: null };
@@ -13,12 +15,14 @@ const testGetStatuses = async ({ user } = {}) => {
   try {
     const token = user?.token || usersData.admin?.token;
     if (!token) throw new Error("token not found");
-    const result = await axios.get(backendURL + BASE_URL, authConfig(token));
-    console.log("✅ Statuses fetched:", result.data.data?.length ?? 0);
+    const result = await expectSuccess({
+      label: "statuses fetched",
+      run: () => axios.get(backendURL + BASE_URL, authConfig(token)),
+    });
+    assert.Exists(result.data, "statuses response missing");
     cache.data = result.data.data;
     return result.data;
   } catch (error) {
-    console.error("❌ testGetStatuses:", error.response?.data?.error || error.message);
     throw error;
   }
 };
@@ -33,11 +37,16 @@ const testCreateStatus = async ({ user, payload } = {}) => {
       statusDescription: "E2E test status — should be deleted",
       ...payload,
     };
-    const result = await axios.post(backendURL + BASE_URL, defaultPayload, authConfig(token));
-    console.log("✅ Status created:", result.data.statusUniqueId || result.data.data?.statusUniqueId);
+    const result = await expectSuccess({
+      label: "status created",
+      run: () =>
+        axios.post(backendURL + BASE_URL, defaultPayload, authConfig(token)),
+    });
+    const statusUniqueId =
+      result.data?.statusUniqueId || result.data?.data?.statusUniqueId;
+    assert.Exists(statusUniqueId, "created status is missing statusUniqueId");
     return result.data;
   } catch (error) {
-    console.error("❌ testCreateStatus:", error.response?.data?.error || error.message);
     throw error;
   }
 };
@@ -49,12 +58,21 @@ const testUpdateStatus = async ({ user, statusUniqueId, payload } = {}) => {
     if (!token) throw new Error("token not found");
     const id = statusUniqueId || cache.data?.[0]?.statusUniqueId;
     if (!id) throw new Error("No statusUniqueId found to update");
-    const defaultPayload = { statusDescription: "Updated E2E test status", ...payload };
-    const result = await axios.put(`${backendURL}${BASE_URL}/${id}`, defaultPayload, authConfig(token));
-    console.log("✅ Status updated:", id);
-    return result.data;
+    const defaultPayload = {
+      statusDescription: "Updated E2E test status",
+      ...payload,
+    };
+    await expectSuccess({
+      label: "status updated",
+      run: () =>
+        axios.put(
+          `${backendURL}${BASE_URL}/${id}`,
+          defaultPayload,
+          authConfig(token),
+        ),
+    });
+    return { statusUniqueId: id };
   } catch (error) {
-    console.error("❌ testUpdateStatus:", error.response?.data?.error || error.message);
     throw error;
   }
 };
@@ -66,11 +84,13 @@ const testDeleteStatus = async ({ user, statusUniqueId } = {}) => {
     if (!token) throw new Error("token not found");
     const id = statusUniqueId || cache.data?.[0]?.statusUniqueId;
     if (!id) throw new Error("No statusUniqueId found to delete");
-    const result = await axios.delete(`${backendURL}${BASE_URL}/${id}`, authConfig(token));
-    console.log("✅ Status deleted:", id);
-    return result.data;
+    await expectSuccess({
+      label: "status deleted",
+      run: () =>
+        axios.delete(`${backendURL}${BASE_URL}/${id}`, authConfig(token)),
+    });
+    return { statusUniqueId: id };
   } catch (error) {
-    console.error("❌ testDeleteStatus:", error.response?.data?.error || error.message);
     throw error;
   }
 };
@@ -82,7 +102,8 @@ const testStatusWorkflow = async ({ user = usersData.admin } = {}) => {
   await testGetStatuses({ user });
 
   const created = await testCreateStatus({ user });
-  const statusUniqueId = created?.statusUniqueId || created?.data?.statusUniqueId;
+  const statusUniqueId =
+    created?.statusUniqueId || created?.data?.statusUniqueId;
   if (!statusUniqueId) {
     console.warn("⚠️  No ID returned — cannot continue workflow");
     return { skipped: true };

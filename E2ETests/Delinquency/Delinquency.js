@@ -1,6 +1,8 @@
 // CRUD for UserDelinquency
 
 const axios = require("axios");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { backendURL, usersData, listOfDelinquencyTypes } = require("../constants");
 const { getActiveDelinquencyType } = require("../Utils");
 const { report } = require("../Reporter");
@@ -87,8 +89,11 @@ const testGetDelinquency = async ({ user = usersData.admin } = {}) => {
   try {
     const token = user?.token;
     if (!token) throw new Error("token not found");
-    const result = await axios.get(backendURL + url, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, {
       headers: { Authorization: "Bearer " + token },
+    }),
     });
     console.log("✅ Delinquencies fetched:", result.data.data?.length ?? 0);
     delinquencies.data = result.data.data;
@@ -128,8 +133,11 @@ const testCreateDelinquency = async ({
       roleId: 2,
       skipDuplicateCheck,
     };
-    const result = await axios.post(backendURL + url, payload, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + url, payload, {
       headers: { Authorization: "Bearer " + token },
+    }),
     });
     console.log("✅ Delinquency created:", result.data.userDelinquencyUniqueId);
     return result.data;
@@ -147,11 +155,14 @@ const testUpdateDelinquency = async ({ user = usersData.admin } = {}) => {
     const userDelinquencyUniqueId = delinquency?.userDelinquencyUniqueId;
     if (!userDelinquencyUniqueId) throw new Error("No delinquency ID found to update");
 
-    const result = await axios.put(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       backendURL + url + userDelinquencyUniqueId,
       { delinquencyDescription: "Updated description — additional context provided." },
       { headers: { Authorization: "Bearer " + token } },
-    );
+    ),
+    });
     console.log("✅ Delinquency updated:", result.data.data);
     return result.data.data;
   } catch (error) {
@@ -168,8 +179,11 @@ const testDeleteDelinquency = async ({ user = usersData.admin } = {}) => {
     const userDelinquencyUniqueId = delinquency?.userDelinquencyUniqueId;
     if (!userDelinquencyUniqueId) throw new Error("No delinquency ID found to delete");
 
-    const result = await axios.delete(backendURL + url + userDelinquencyUniqueId, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(backendURL + url + userDelinquencyUniqueId, {
       headers: { Authorization: "Bearer " + token },
+    }),
     });
     console.log("✅ Delinquency deleted:", result.data.data);
     return result.data.data;

@@ -6,6 +6,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const BASE_URL = "/api/admin/vehicleTypes";
 const cache = { data: null };
@@ -81,10 +83,13 @@ const testUpdateVehicleType = async ({ user, vehicleTypeUniqueId, payload } = {}
     form.append("vehicleTypeDescription", payload?.vehicleTypeDescription || "Updated E2E test vehicle type");
     if (payload?.vehicleTypeName) form.append("vehicleTypeName", payload.vehicleTypeName);
 
-    const result = await axios.put(`${backendURL}${BASE_URL}/${id}`, form, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(`${backendURL}${BASE_URL}/${id}`, form, {
       headers: {
         Authorization: "Bearer " + token,
       },
+    }),
     });
     console.log("✅ VehicleType updated:", id);
     return result.data;

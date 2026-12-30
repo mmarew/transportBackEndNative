@@ -4,6 +4,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig, getAnyJourneyDecision } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const BASE_URL = "/api/journeyRoutePoints";
 const cache = { data: null };
@@ -27,7 +29,10 @@ const testGetJourneyRoutePoints = async ({ user, filters = {} } = {}) => {
     const query = new URLSearchParams(queryParams).toString();
     const url = query ? `${BASE_URL}?${query}` : BASE_URL;
     
-    const result = await axios.get(backendURL + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
     console.log("✅ JourneyRoutePoints fetched:", result.data.data?.length ?? 0);
     cache.data = result.data.data;
     return result.data;
@@ -63,7 +68,10 @@ const testCreateJourneyRoutePoint = async ({ user, payload } = {}) => {
       timestamp: new Date().toISOString(),
       ...payload,
     };
-    const result = await axios.post(backendURL + BASE_URL + "?userUniqueId=self", defaultPayload, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + BASE_URL + "?userUniqueId=self", defaultPayload, authConfig(token)),
+    });
     console.log("✅ JourneyRoutePoint created:", result.data.data?.journeyRoutePointsUniqueId || result.data.journeyRoutePointsUniqueId || result.data.data?.pointId || result.data.pointId);
     return result.data;
   } catch (error) {
@@ -80,7 +88,10 @@ const testUpdateJourneyRoutePoint = async ({ user, pointId, payload } = {}) => {
     const id = pointId || cache.data?.[0]?.pointId;
     if (!id) throw new Error("No pointId found to update");
     const defaultPayload = { latitude: 9.04, longitude: 38.75, ...payload };
-    const result = await axios.put(`${backendURL}${BASE_URL}/${id}`, defaultPayload, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(`${backendURL}${BASE_URL}/${id}`, defaultPayload, authConfig(token)),
+    });
     console.log("✅ JourneyRoutePoint updated:", id);
     return result.data;
   } catch (error) {
@@ -96,7 +107,10 @@ const testDeleteJourneyRoutePoint = async ({ user, pointId } = {}) => {
     if (!token) throw new Error("token not found");
     const id = pointId || cache.data?.[0]?.pointId;
     if (!id) throw new Error("No pointId found to delete");
-    const result = await axios.delete(`${backendURL}${BASE_URL}/${id}`, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(`${backendURL}${BASE_URL}/${id}`, authConfig(token)),
+    });
     console.log("✅ JourneyRoutePoint deleted:", id);
     return result.data;
   } catch (error) {

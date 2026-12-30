@@ -6,6 +6,8 @@ const { v4: uuidv4 } = require("uuid");
 const { pool } = require("../../Middleware/Database.config");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 
 const errMsg = (err) => {
@@ -143,10 +145,13 @@ const testCompanyFinanceAccessControl = async () => {
   // asking for a COMPANY owner yields no company rows.
   if (driverToken) {
     try {
-      const res = await axios.get(backendURL + "/api/finance/userDeposit", {
+      const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/finance/userDeposit", {
         ...authConfig(driverToken),
         params: { ownerType: "COMPANY", userUniqueId: companyUniqueId },
-      });
+      }),
+    });
       const rows = res.data?.data || [];
       const leaked = rows.some(
         (row) =>
@@ -234,7 +239,9 @@ const testCompanyDepositLifecycle = async () => {
   let userDepositUniqueId = null;
 
   try {
-    const created = await axios.post(
+    const created = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + companyDepositUrl(companyUniqueId),
       {
         depositAmount,
@@ -244,7 +251,8 @@ const testCompanyDepositLifecycle = async () => {
         externalTransactionId,
       },
       authConfig(token),
-    );
+    ),
+    });
     const data = created?.data?.data;
     userDepositUniqueId = data?.userDepositUniqueId;
 
@@ -294,10 +302,13 @@ const testCompanyDepositLifecycle = async () => {
       }
     }
 
-    const list = await axios.get(
+    const list = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + companyDepositUrl(companyUniqueId),
       authConfig(token),
-    );
+    ),
+    });
     const rows = list?.data?.data || [];
     if (Array.isArray(rows) && rows.some((r) => r.userDepositUniqueId === userDepositUniqueId)) {
       report.pass(`${label} — company can list its own deposit`);
@@ -312,10 +323,13 @@ const testCompanyDepositLifecycle = async () => {
     );
     report.pass(`${label} — admin approved the company deposit`);
 
-    const balance = await axios.get(
+    const balance = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + `/api/finance/company/${companyUniqueId}/userBalance`,
       authConfig(token),
-    );
+    ),
+    });
     const netBalance = readNetBalance(balance);
     if (Number.isFinite(netBalance) && netBalance >= depositAmount) {
       report.pass(
@@ -376,11 +390,14 @@ const testCompanySubscriptionLifecycle = async () => {
       [pricingUniqueId, planUniqueId, adminId],
     );
 
-    const created = await axios.post(
+    const created = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + `/api/finance/company/${companyUniqueId}/userSubscription`,
       { subscriptionPlanPricingUniqueId: pricingUniqueId },
       authConfig(token),
-    );
+    ),
+    });
     subscriptionId =
       created?.data?.data?.userSubscriptionUniqueId ||
       created?.data?.data?.[0]?.userSubscriptionUniqueId ||
@@ -391,10 +408,13 @@ const testCompanySubscriptionLifecycle = async () => {
       report.fail(`${label} — create`, "response missing subscription id");
     }
 
-    const list = await axios.get(
+    const list = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + `/api/finance/company/${companyUniqueId}/userSubscription?isActive=true`,
       authConfig(token),
-    );
+    ),
+    });
     const rows = list?.data?.data || [];
     if (Array.isArray(rows) && rows.length === 1) {
       report.pass(`${label} — one active company subscription`);
@@ -463,10 +483,13 @@ const testCompanySubscriptionLifecycle = async () => {
       }
     }
 
-    const balance = await axios.get(
+    const balance = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + `/api/finance/company/${companyUniqueId}/userBalance`,
       authConfig(token),
-    );
+    ),
+    });
     const netBalance = readNetBalance(balance);
     if (Number.isFinite(netBalance) && netBalance <= 400) {
       report.pass(`${label} — plan price auto-deducted (${netBalance} ETB left)`);
@@ -759,11 +782,14 @@ const testCompanySantimPayWebhook = async () => {
       paymentVia: "telebirr",
       message: "e2e company success",
     };
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/api/finance/userDeposit/santimPay/webhook",
       body,
       { headers: { "Signed-Token": signSantimPayWebhookPayload(body) } },
-    );
+    ),
+    });
 
     const [[depositRow]] = await pool.query(
       `SELECT depositStatus, externalTransactionId,

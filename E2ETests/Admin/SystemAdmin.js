@@ -2,6 +2,8 @@ const axios = require("axios");
 const { v4: uuidv4 } = require("uuid");
 const { backendURL, usersData, runId } = require("../constants");
 const { authConfig, getPendingAttachedDocument, getCancellableJourney, getDriverDeviceToken } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 
 const errMsg = (err) => {
@@ -18,7 +20,10 @@ const testGetDatabaseStats = async () => {
   if (!token) return report.skip("GET /api/admin/database/stats", "no admin token");
   console.log("\n── GET /api/admin/database/stats ──");
   try {
-    const res = await axios.get(backendURL + "/api/admin/database/stats", authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/admin/database/stats", authConfig(token)),
+    });
     report.pass(`GET /api/admin/database/stats — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("GET /api/admin/database/stats", errMsg(err));
@@ -30,7 +35,10 @@ const testGetSystemLogs = async () => {
   if (!token) return report.skip("GET /api/admin/system/logs", "no admin token");
   console.log("\n── GET /api/admin/system/logs ──");
   try {
-    const res = await axios.get(backendURL + "/api/admin/system/logs", authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/admin/system/logs", authConfig(token)),
+    });
     report.pass(`GET /api/admin/system/logs — ${res.data?.message || "ok"}`);
   } catch (err) {
     // 404 means the log file doesn't exist yet (e.g. fresh/clean run with no errors logged).
@@ -47,7 +55,10 @@ const testGetSystemUploads = async () => {
   if (!token) return report.skip("GET /api/admin/system/uploads", "no admin token");
   console.log("\n── GET /api/admin/system/uploads ──");
   try {
-    const res = await axios.get(backendURL + "/api/admin/system/uploads", authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/admin/system/uploads", authConfig(token)),
+    });
     report.pass(`GET /api/admin/system/uploads — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("GET /api/admin/system/uploads", errMsg(err));
@@ -59,7 +70,10 @@ const testGetOnlineDrivers = async () => {
   if (!token) return report.skip("GET /api/admin/getOnlineDrivers", "no admin token");
   console.log("\n── GET /api/admin/getOnlineDrivers ──");
   try {
-    const res = await axios.get(backendURL + "/api/admin/getOnlineDrivers", authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/admin/getOnlineDrivers", authConfig(token)),
+    });
     report.pass(`GET /api/admin/getOnlineDrivers — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("GET /api/admin/getOnlineDrivers", errMsg(err));
@@ -71,7 +85,10 @@ const testGetOfflineDrivers = async () => {
   if (!token) return report.skip("GET /api/admin/getOfflineDrivers", "no admin token");
   console.log("\n── GET /api/admin/getOfflineDrivers ──");
   try {
-    const res = await axios.get(backendURL + "/api/admin/getOfflineDrivers", authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/admin/getOfflineDrivers", authConfig(token)),
+    });
     report.pass(`GET /api/admin/getOfflineDrivers — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("GET /api/admin/getOfflineDrivers", errMsg(err));
@@ -83,7 +100,10 @@ const testGetAllActiveDrivers = async () => {
   if (!token) return report.skip("GET /api/admin/getAllActiveDrivers", "no admin token");
   console.log("\n── GET /api/admin/getAllActiveDrivers ──");
   try {
-    const res = await axios.get(backendURL + "/api/admin/getAllActiveDrivers", authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/admin/getAllActiveDrivers", authConfig(token)),
+    });
     report.pass(`GET /api/admin/getAllActiveDrivers — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("GET /api/admin/getAllActiveDrivers", errMsg(err));
@@ -95,7 +115,10 @@ const testGetUnAuthorizedDriver = async () => {
   if (!token) return report.skip("GET /api/admin/getUnAuthorizedDriver", "no admin token");
   console.log("\n── GET /api/admin/getUnAuthorizedDriver ──");
   try {
-    const res = await axios.get(backendURL + "/api/admin/getUnAuthorizedDriver", authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/admin/getUnAuthorizedDriver", authConfig(token)),
+    });
     report.pass(`GET /api/admin/getUnAuthorizedDriver — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("GET /api/admin/getUnAuthorizedDriver", errMsg(err));
@@ -107,7 +130,10 @@ const testGetUserByFilterDetailed = async () => {
   if (!token) return report.skip("GET /api/admin/getUserByFilterDetailed", "no admin token");
   console.log("\n── GET /api/admin/getUserByFilterDetailed ──");
   try {
-    const res = await axios.get(backendURL + "/api/admin/getUserByFilterDetailed", authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/admin/getUserByFilterDetailed", authConfig(token)),
+    });
     report.pass(`GET /api/admin/getUserByFilterDetailed — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("GET /api/admin/getUserByFilterDetailed", errMsg(err));
@@ -119,7 +145,10 @@ const testClearCache = async () => {
   if (!token) return report.skip("GET /api/utils/clear-cache", "no admin token");
   console.log("\n── GET /api/utils/clear-cache ──");
   try {
-    const res = await axios.get(backendURL + "/api/utils/clear-cache", authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/utils/clear-cache", authConfig(token)),
+    });
     report.pass(`GET /api/utils/clear-cache — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("GET /api/utils/clear-cache", errMsg(err));
@@ -131,7 +160,9 @@ const testCreateUserByAdmin = async () => {
   if (!token) return report.skip("POST /api/admin/createUserByAdminOrSuperAdmin", "no admin token");
   console.log("\n── POST /api/admin/createUserByAdminOrSuperAdmin ──");
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/api/admin/createUserByAdminOrSuperAdmin",
       {
         fullName: `admin-created-${runId}`,
@@ -141,7 +172,8 @@ const testCreateUserByAdmin = async () => {
         statusId: 1,
       },
       authConfig(token),
-    );
+    ),
+    });
     report.pass(`POST /api/admin/createUserByAdminOrSuperAdmin — ${res.data?.message || "ok"}`);
   } catch (err) {
     const msg = errMsg(err);
@@ -171,7 +203,9 @@ const testSendNotificationToUser = async () => {
   }
   console.log("\n── POST /api/notifications/send-to-user ──");
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/api/notifications/send-to-user",
       {
         userUniqueId: driverUid,
@@ -180,7 +214,8 @@ const testSendNotificationToUser = async () => {
         notification: { title: "E2E Test", body: "Test notification" },
       },
       authConfig(token),
-    );
+    ),
+    });
     report.pass(`POST /api/notifications/send-to-user — ${res.data?.message || "ok"}`);
   } catch (err) {
     const msg = errMsg(err);
@@ -196,11 +231,14 @@ const testSendNotificationToTokens = async () => {
   if (!token) return report.skip("POST /api/notifications/send-to-tokens", "no admin token");
   console.log("\n── POST /api/notifications/send-to-tokens ──");
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/api/notifications/send-to-tokens",
       { title: "E2E Test", body: "Test notification", tokens: ["fake-token"] },
       authConfig(token),
-    );
+    ),
+    });
     report.pass(`POST /api/notifications/send-to-tokens — ${res.data?.message || "ok"}`);
   } catch (err) {
     const msg = errMsg(err);
@@ -214,10 +252,13 @@ const testGetUserRoleStatusByPhone = async () => {
   console.log("\n── GET /api/admin/userRoleStatus/byPhone ──");
   try {
     const phone = usersData?.driver?.phoneNumber || "+251910000000";
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + `/api/admin/userRoleStatus/byPhone?phoneNumber=${encodeURIComponent(phone)}`,
       authConfig(token),
-    );
+    ),
+    });
     report.pass(`GET /api/admin/userRoleStatus/byPhone — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("GET /api/admin/userRoleStatus/byPhone", errMsg(err));
@@ -229,7 +270,10 @@ const testGetTableColumns = async () => {
   if (!token) return report.skip("GET /tableColumns/:tableName", "no admin token");
   console.log("\n── GET /tableColumns/:tableName ──");
   try {
-    const res = await axios.get(backendURL + "/tableColumns/Users", authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/tableColumns/Users", authConfig(token)),
+    });
     report.pass(`GET /tableColumns/Users — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("GET /tableColumns/Users", errMsg(err));
@@ -254,11 +298,14 @@ const testAcceptRejectAttachedDocuments = async () => {
   }
   console.log("\n── PUT /api/admin/acceptRejectAttachedDocuments ──");
   try {
-    const res = await axios.put(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       backendURL + "/api/admin/acceptRejectAttachedDocuments",
       { attachedDocumentUniqueId, action: "ACCEPTED" },
       authConfig(token),
-    );
+    ),
+    });
     report.pass(`PUT /api/admin/acceptRejectAttachedDocuments — ${res.data?.message || "ok"}`);
   } catch (err) {
     const msg = errMsg(err);
@@ -283,11 +330,14 @@ const testCanceledJourneyBySystem = async () => {
   }
   console.log("\n── POST /api/admin/canceledJourneyBySystem ──");
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/api/admin/canceledJourneyBySystem",
       { journeyUniqueId, reason: `E2E system cancellation ${runId}` },
       authConfig(token),
-    );
+    ),
+    });
     report.pass(`POST /api/admin/canceledJourneyBySystem — ${res.data?.message || "ok"}`);
   } catch (err) {
     const msg = errMsg(err);
@@ -302,7 +352,10 @@ const testCheckAutomaticBan = async () => {
   if (!token || !userUniqueId) return report.skip("GET /api/admin/userDelinquency/check-automatic-ban/:userUniqueId/:roleId", "no admin token or driver userUniqueId");
   console.log("\n── GET /api/admin/userDelinquency/check-automatic-ban/:userUniqueId/:roleId ──");
   try {
-    const res = await axios.get(backendURL + `/api/admin/userDelinquency/check-automatic-ban/${userUniqueId}/${roleId}`, authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + `/api/admin/userDelinquency/check-automatic-ban/${userUniqueId}/${roleId}`, authConfig(token)),
+    });
     report.pass(`GET /api/admin/userDelinquency/check-automatic-ban — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.skip("GET /api/admin/userDelinquency/check-automatic-ban", errMsg(err));
@@ -314,7 +367,10 @@ const testAdminTables = async () => {
   if (!token) return report.skip("GET /api/admin/tables", "no admin token");
   console.log("\n── GET /api/admin/tables ──");
   try {
-    const res = await axios.get(backendURL + "/api/admin/tables", authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/admin/tables", authConfig(token)),
+    });
     report.pass(`GET /api/admin/tables — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("GET /api/admin/tables", errMsg(err));
@@ -361,7 +417,10 @@ const testGetUserRoleStatusCurrent = async () => {
   if (!token) return report.skip("GET /api/admin/userRoleStatusCurrent", "no admin token");
   console.log("\n── GET /api/admin/userRoleStatusCurrent ──");
   try {
-    const res = await axios.get(backendURL + "/api/admin/userRoleStatusCurrent", authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/admin/userRoleStatusCurrent", authConfig(token)),
+    });
     report.pass(`GET /api/admin/userRoleStatusCurrent — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("GET /api/admin/userRoleStatusCurrent", errMsg(err));

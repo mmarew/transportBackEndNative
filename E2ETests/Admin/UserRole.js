@@ -4,6 +4,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const BASE_URL = "/api/admin/userRole";
 const cache = { data: null };
@@ -14,7 +16,10 @@ const testGetUserRoles = async ({ user, filters = {} } = {}) => {
     if (!token) throw new Error("token not found");
     const query = new URLSearchParams(filters).toString();
     const url = query ? `${BASE_URL}/filter?${query}` : `${BASE_URL}/filter`;
-    const result = await axios.get(backendURL + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
     console.log("✅ UserRoles fetched:", result.data.data?.length ?? 0);
     cache.data = result.data.data;
     return result.data;
@@ -42,11 +47,14 @@ const testCreateUserRole = async ({ user, payload } = {}) => {
       console.warn("⏩ testCreateUserRole skipped — no userUniqueId");
       return { skipped: true };
     }
-    const result = await axios.post(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + `${BASE_URL}/create`,
       defaultPayload,
       authConfig(token),
-    );
+    ),
+    });
     console.log(
       "✅ UserRole created:",
       result.data.data?.userRoleUniqueId || result.data.userRoleUniqueId,
@@ -68,11 +76,14 @@ const testUpdateUserRole = async ({ user, userRoleUniqueId, payload } = {}) => {
     const id = userRoleUniqueId || cache.data?.[0]?.userRoleUniqueId;
     if (!id) throw new Error("No userRoleUniqueId found to update");
     const defaultPayload = { roleId: 1, ...payload };
-    const result = await axios.put(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       `${backendURL}${BASE_URL}/${id}`,
       defaultPayload,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ UserRole updated:", id);
     return result.data;
   } catch (error) {
@@ -90,10 +101,13 @@ const testDeleteUserRole = async ({ user, userRoleUniqueId } = {}) => {
     if (!token) throw new Error("token not found");
     const id = userRoleUniqueId || cache.data?.[0]?.userRoleUniqueId;
     if (!id) throw new Error("No userRoleUniqueId found to delete");
-    const result = await axios.delete(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
       `${backendURL}${BASE_URL}/${id}`,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ UserRole deleted:", id);
     return result.data;
   } catch (error) {

@@ -4,16 +4,21 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const BASE_URL = "/api/company/memberships";
 const cache = { data: null };
 
 const resolveCompanyRoleUniqueId = async (token) => {
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/api/company/roles",
       authConfig(token),
-    );
+    ),
+    });
     const list = res.data.data || res.data;
     if (!Array.isArray(list)) return null;
     const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -30,7 +35,10 @@ const testGetCompanyMemberships = async ({ user, filters = {} } = {}) => {
     if (!token) throw new Error("token not found");
     const query = new URLSearchParams(filters).toString();
     const url = query ? `${BASE_URL}?${query}` : BASE_URL;
-    const result = await axios.get(backendURL + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
     console.log(
       "✅ CompanyMemberships fetched:",
       result.data.data?.length ?? 0,
@@ -76,11 +84,14 @@ const testCreateCompanyMembership = async ({ user, payload } = {}) => {
       membershipStartDate: "2026-01-01",
       ...payload,
     };
-    const result = await axios.post(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       `${backendURL}${BASE_URL}/${driverUserUniqueId}`,
       defaultPayload,
       authConfig(token),
-    );
+    ),
+    });
     console.log(
       "✅ CompanyMembership created:",
       result.data.data?.membershipUniqueId || result.data.membershipUniqueId,
@@ -104,11 +115,14 @@ const testDeactivateCompanyMembership = async ({
     if (!token) throw new Error("token not found");
     const id = membershipUniqueId || cache.data?.[0]?.membershipUniqueId;
     if (!id) throw new Error("No membershipUniqueId found to deactivate");
-    const result = await axios.patch(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(
       `${backendURL}${BASE_URL}/${id}/deactivate`,
       {},
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ CompanyMembership deactivated:", id);
     return result.data;
   } catch (error) {
@@ -129,11 +143,14 @@ const testReactivateCompanyMembership = async ({
     if (!token) throw new Error("token not found");
     const id = membershipUniqueId || cache.data?.[0]?.membershipUniqueId;
     if (!id) throw new Error("No membershipUniqueId found to reactivate");
-    const result = await axios.patch(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(
       `${backendURL}${BASE_URL}/${id}/reactivate`,
       {},
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ CompanyMembership reactivated:", id);
     return result.data;
   } catch (error) {
@@ -154,10 +171,13 @@ const testDeleteCompanyMembership = async ({
     if (!token) throw new Error("token not found");
     const id = membershipUniqueId || cache.data?.[0]?.membershipUniqueId;
     if (!id) throw new Error("No membershipUniqueId found to delete");
-    const result = await axios.delete(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
       `${backendURL}${BASE_URL}/${id}`,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ CompanyMembership deleted:", id);
     return result.data;
   } catch (error) {

@@ -1,5 +1,6 @@
 "use strict";
 
+const { expectSuccess } = require("../Expect");
 // Coverage-gap tests for the queue bidding board and driver directory:
 //   GET  /api/queue/driverDirectory
 //   POST /api/queue/bidding/approve
@@ -174,11 +175,14 @@ const runQueueBiddingCoverageTests = async () => {
 
   // Owner can list bids (normally empty; more if drivers bid concurrently).
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL +
         `/api/queue/bidding/order/${orderUniqueId}/bids?page=1&limit=20`,
       ownerConfig,
-    );
+    ),
+    });
     const rows = res?.data?.data;
     if (res.status === 200 && Array.isArray(rows)) {
       report.pass(`GET bidding order bids — ${rows.length} bid(s)`);

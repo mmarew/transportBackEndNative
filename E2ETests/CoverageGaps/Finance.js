@@ -1,5 +1,6 @@
 "use strict";
 
+const { expectSuccess } = require("../Expect");
 // Coverage-gap tests for company finance routes that the main suites never
 // touched:
 //   GET  /api/finance/company/:companyUniqueId/accountStatus
@@ -34,10 +35,13 @@ const testAccountStatus = async () => {
     return report.skip(label, "no company token/companyUniqueId");
   }
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + companyPath(companyUniqueId) + "/accountStatus",
       authConfig(token),
-    );
+    ),
+    });
     const data = res?.data?.data || res?.data;
     if (
       data &&
@@ -63,12 +67,15 @@ const testSubscriptionHistory = async () => {
     return report.skip(label, "no company token/companyUniqueId");
   }
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL +
         companyPath(companyUniqueId) +
         "/userSubscription/history?page=1&limit=5",
       authConfig(token),
-    );
+    ),
+    });
     const body = res?.data || {};
     const rows = body?.data;
     if (res.status === 200 && Array.isArray(rows)) {
@@ -110,11 +117,14 @@ const testSantimPayInitiate = async () => {
 
   let createdId = null;
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + companyPath(companyUniqueId) + "/userDeposit/initiateSantimPay",
       { depositAmount: 5 },
       authConfig(token),
-    );
+    ),
+    });
     const data = res?.data?.data || res?.data;
     createdId = data?.userDepositUniqueId || null;
     if (res.status === 200 && createdId && data?.paymentUrl) {
@@ -149,11 +159,14 @@ const testReconcile = async () => {
     return report.skip(label, "no company token/companyUniqueId");
   }
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + companyPath(companyUniqueId) + "/userDeposit/reconcile",
       {},
       authConfig(token),
-    );
+    ),
+    });
     const body = res?.data || {};
     const result = body?.data;
     // The reconciler reports `{checked, updated, results[]}` (or a bare array

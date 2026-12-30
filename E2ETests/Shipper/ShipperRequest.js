@@ -2,12 +2,13 @@ const axios = require("axios");
 const { v4: uuidv4 } = require("uuid");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { armExpect, disarmExpect, expectSuccess } = require("../Expect");
 const {
   SHIPPER_REQUEST_ENDPOINTS,
 } = require("../../Routes/EndPoints/shipperRequest.endpoints");
 const { testVerifyUserByOTP } = require("../Auth/VerifyByOtp");
 const { report } = require("../Reporter");
-const { armExpect, disarmExpect } = require("../Expect");
 
 const testCreateShipperRequest = async (
   token,
@@ -19,10 +20,13 @@ const testCreateShipperRequest = async (
 
   try {
     // 1. Fetch available vehicle types to use in the request
-    const vehicleTypesRes = await axios.get(
+    const vehicleTypesRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/api/admin/vehicleTypes",
       config,
-    );
+    ),
+    });
     const vehicleTypeUniqueId =
       vehicleTypesRes.data.data[0].vehicleTypeUniqueId;
 
@@ -58,11 +62,14 @@ const testCreateShipperRequest = async (
     };
 
     // 3. Post to create the request
-    const resultOfCreateShipperRequest = await axios.post(
+    const resultOfCreateShipperRequest = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + SHIPPER_REQUEST_ENDPOINTS.CREATE_REQUEST,
       payload,
       config,
-    );
+    ),
+    });
 
     return resultOfCreateShipperRequest.data;
   } catch (error) {
@@ -91,11 +98,14 @@ const testAcceptDriverOffer = async ({ uniqueIds }) => {
     }
     const config = { ...authConfig(shipperToken) };
     const payload = { ...uniqueIds };
-    const resultOfAcceptDriverRequests = await axios.put(
+    const resultOfAcceptDriverRequests = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       backendURL + SHIPPER_REQUEST_ENDPOINTS.ACCEPT_DRIVER_OFFER,
       payload,
       config,
-    );
+    ),
+    });
     return resultOfAcceptDriverRequests.data;
   } catch {}
 };
@@ -107,7 +117,10 @@ const testGetShipperRequests = async (token, journeyStatusId) => {
       SHIPPER_REQUEST_ENDPOINTS.GET_SHIPPER_REQUEST_4_ALL_OR_SINGLE_USER +
       "?journeyStatusId=" +
       journeyStatusId;
-    const resultOfGetShipperRequests = await axios.get(url, config);
+    const resultOfGetShipperRequests = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(url, config),
+    });
     return resultOfGetShipperRequests.data;
   } catch (error) {
     console.log("❌ Failed to get shipper requests.");
@@ -149,7 +162,10 @@ const testRejectDriverOffer = async ({ uniqueIds }) => {
     const token = usersData.shipper.token;
     const auth = authConfig(token);
     const url = backendURL + SHIPPER_REQUEST_ENDPOINTS.REJECT_DRIVER_OFFER;
-    const result = await axios.put(url, payload, auth);
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(url, payload, auth),
+    });
     console.log("Reject driver offer success:", result.data);
     return result.data;
   } catch (error) {
@@ -175,14 +191,17 @@ const testCancelShipperRequest = async ({ uniqueIds }) => {
         ":userUniqueId",
         "self",
       );
-    const result = await axios.put(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       url,
       {
         shipperRequestUniqueId: uniqueIds.shipperRequestUniqueId,
         cancellationReasonsTypeId: 2,
       },
       auth,
-    ); // or axios.delete if backend expects DELETE
+    ),
+    }); // or axios.delete if backend expects DELETE
     console.log("Cancel shipper request success:", result.data);
     return result.data;
   } catch (error) {
@@ -204,7 +223,10 @@ const testCancelBatch = async (shipperRequestBatchUniqueId) => {
         ":shipperRequestBatchUniqueId",
         shipperRequestBatchUniqueId,
       );
-    const result = await axios.put(url, {}, auth);
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(url, {}, auth),
+    });
     console.log("Cancel batch success:", result.data);
     return result.data;
   } catch (error) {
@@ -222,7 +244,10 @@ const testMarkJourneyCancellationAsSeen = async (payload = {}) => {
     const auth = authConfig(token);
     const url =
       backendURL + SHIPPER_REQUEST_ENDPOINTS.MARK_JOURNEY_COMPLETION_AS_SEEN;
-    const result = await axios.put(url, payload, auth);
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(url, payload, auth),
+    });
     console.log("Mark journey cancellation as seen success:", result.data);
     return result.data;
   } catch (error) {
@@ -240,7 +265,10 @@ const testGetCancellationNotification = async () => {
     const auth = authConfig(token);
     const url =
       backendURL + SHIPPER_REQUEST_ENDPOINTS.GET_CANCELLATION_NOTIFICATIONS;
-    const result = await axios.get(url, auth);
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(url, auth),
+    });
     return result.data.data;
   } catch (error) {
     console.error(
@@ -262,7 +290,10 @@ const testMarkCancellationAsSeen = async (payload = {}) => {
   // instead of being silently tolerated. Any other status is a genuine failure.
   armExpect([403], "markCancellationAsSeen ownership guard");
   try {
-    const result = await axios.put(url, payload, auth);
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(url, payload, auth),
+    });
     console.log("✅ Mark cancellation as seen:", result.data?.message || "ok");
     report.pass("markCancellationAsSeen (owner marked their cancellation seen)");
     return result.data;
@@ -285,7 +316,10 @@ const testVerifyShipperStatus = async () => {
     const token = usersData.shipper.token;
     const auth = authConfig(token);
     const url = backendURL + SHIPPER_REQUEST_ENDPOINTS.VERIFY_SHIPPER_STATUS;
-    const result = await axios.get(url, auth);
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(url, auth),
+    });
     return result.data;
   } catch (error) {
     console.error(
@@ -301,7 +335,10 @@ const testGetAllActiveRequest = async () => {
     const token = usersData.shipper.token;
     const auth = authConfig(token);
     const url = backendURL + SHIPPER_REQUEST_ENDPOINTS.GET_ALL_ACTIVE_REQUESTS;
-    const result = await axios.get(url, auth);
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(url, auth),
+    });
     return result.data;
   } catch (error) {
     console.error(

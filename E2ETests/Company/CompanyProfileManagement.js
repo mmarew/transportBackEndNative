@@ -3,6 +3,8 @@ const { backendURL, usersData } = require("../constants");
 const fs = require("fs");
 const path = require("path");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const logCompanyProfileError = (message, error) => {
   console.error(
@@ -36,7 +38,10 @@ const createCompanies = async ({ userType = "companyAdmin" }) => {
     }
   }
   try {
-    const res = await axios.post(url, payload, config);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(url, payload, config),
+    });
     await getCompanies({ userType: "companyAdmin" });
     return res.data;
   } catch (error) {
@@ -56,7 +61,10 @@ const getCompanies = async ({ userType = "companyAdmin" }) => {
     ...authConfig(token),
   };
   try {
-    const res = await axios.get(backendURL + "/api/company/companies", config);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/company/companies", config),
+    });
     usersData["companyAdmin"]["companies"] = res.data.data;
     return res.data.data;
   } catch (error) {
@@ -87,13 +95,16 @@ const approveCompanyStatus = async () => {
     ...authConfig(token),
   };
   try {
-    const res = await axios.patch(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(
       url,
       {
         approvalStatus: "approved",
       },
       config,
-    );
+    ),
+    });
     return res.data.data;
   } catch (error) {
     logCompanyProfileError("Failed to approve company status.", error);
@@ -112,7 +123,10 @@ const getAttachableDocuments = async ({ userType = "companyAdmin" }) => {
   const config = { ...authConfig(token) };
   const url = backendURL + "/api/RoleDocumentRequirements?roleId=8";
   try {
-    const res = await axios.get(url, config);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(url, config),
+    });
     return res.data.data || [];
   } catch (error) {
     logCompanyProfileError("Failed to fetch attachment requirements.", error);

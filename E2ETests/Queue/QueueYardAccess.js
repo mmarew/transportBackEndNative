@@ -42,6 +42,8 @@ const {
   journeyStatusMap,
 } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 const { queueState } = require("./state");
 const { pool } = require("../../Middleware/Database.config");
@@ -201,10 +203,13 @@ const testQYA02YardPass = async ({ org, orderUniqueId }) => {
     queueOrganizationUniqueId: org,
     driverKey: "queueDriver1",
   });
-  const pass = await axios.get(
+  const pass = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + `/api/queue/entry/${d1Entry.queueUniqueId}/yardPass`,
     authConfig(superAdminToken()),
-  );
+  ),
+    });
   if (pass.data?.data?.verdict !== "PASS") {
     throw new Error(`job holder yardPass should be PASS, got ${JSON.stringify(pass.data?.data)}`);
   }
@@ -219,10 +224,13 @@ const testQYA02YardPass = async ({ org, orderUniqueId }) => {
     queueOrganizationUniqueId: org,
     driverKey: "queueDriver2",
   });
-  const hold = await axios.get(
+  const hold = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + `/api/queue/entry/${d2Entry.queueUniqueId}/yardPass`,
     authConfig(superAdminToken()),
-  );
+  ),
+    });
   if (hold.data?.data?.verdict !== "HOLD") {
     throw new Error(`waiting driver yardPass should be HOLD, got ${JSON.stringify(hold.data?.data)}`);
   }
@@ -486,10 +494,13 @@ const testQYA07ShipperTurnGate = async ({ org }) => {
   }
 
   // Gate API: serving shipper's truck PASSes; the other shipper's HOLD.
-  const pass = await axios.get(
+  const pass = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + `/api/queue/entry/${d1.queueUniqueId}/yardPass`,
     authConfig(superAdminToken()),
-  );
+  ),
+    });
   if (pass.data?.data?.verdict !== "PASS") {
     throw new Error(`serving shipper's truck should PASS, got ${JSON.stringify(pass.data?.data)}`);
   }
@@ -497,10 +508,13 @@ const testQYA07ShipperTurnGate = async ({ org }) => {
     throw new Error("PASS payload should name the serving shipper");
   }
   for (const [entry, expectedNumber] of [[d2, 2], [d3, 3]]) {
-    const hold = await axios.get(
+    const hold = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + `/api/queue/entry/${entry.queueUniqueId}/yardPass`,
       authConfig(superAdminToken()),
-    );
+    ),
+    });
     const body = hold.data?.data;
     if (body?.verdict !== "HOLD" || body?.reason !== "waiting_shipper_turn") {
       throw new Error(

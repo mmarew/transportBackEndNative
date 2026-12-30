@@ -13,7 +13,7 @@ const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
 const { report } = require("../Reporter");
-const { expectGuardRejection, expectSuccess } = require("../Expect");
+const { expectSuccess, expectGuardRejection } = require("../Expect");
 
 const uploadsDir = path.join(__dirname, "../../uploads");
 

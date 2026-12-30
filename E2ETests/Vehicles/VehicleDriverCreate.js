@@ -18,10 +18,7 @@ const { authConfig, getUserUniqueIdByPhone } = require("../Utils");
 const { ensureUser } = require("../Auth/ensureUser");
 const { ensureCoreUsers } = require("../Auth/bootstrap");
 const { report } = require("../Reporter");
-const {
-  expectSuccess,
-  expectGuardRejection,
-} = require("../Expect");
+const { expectSuccess, expectGuardRejection } = require("../Expect");
 
 const REGISTER_PATH = "/api/user/vehicles/driverUserUniqueId/self";
 const VEHICLE_TYPES_URL = "/api/admin/vehicleTypes";
@@ -59,10 +56,13 @@ const driverUserUniqueIdByPhone = async () => {
 };
 
 const getVehicleTypes = async () => {
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + VEHICLE_TYPES_URL,
     authConfig(usersData.supperAdmin?.token || adminToken()),
-  );
+  ),
+    });
   const types = res.data?.data;
   if (!Array.isArray(types) || types.length === 0) {
     throw new Error("No seeded vehicle types available");
@@ -77,10 +77,13 @@ const findLink = async ({ vehicleUniqueId, driverUserUniqueId, statusParam }) =>
     limit: "10",
     ...(statusParam || {}),
   }).toString();
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     `${backendURL}${VEHICLE_DRIVER_URL}?${query}`,
     authConfig(adminToken()),
-  );
+  ),
+    });
   return res.data?.data?.[0] || null;
 };
 

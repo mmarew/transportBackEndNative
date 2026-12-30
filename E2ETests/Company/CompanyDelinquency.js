@@ -5,6 +5,8 @@
 const axios = require("axios");
 const { backendURL, usersData, listOfDelinquencyTypes } = require("../constants");
 const { authConfig, getActiveDelinquencyType } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 
 const BASE_URL = "/api/company/admin/delinquency";
@@ -17,7 +19,10 @@ const testGetCompanyDelinquencies = async ({ user, filters = {} } = {}) => {
     if (!token) throw new Error("token not found");
     const query = new URLSearchParams(filters).toString();
     const url = query ? `${BASE_URL}?${query}` : BASE_URL;
-    const result = await axios.get(backendURL + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
     console.log("✅ Company delinquencies fetched:", result.data.data?.length ?? 0);
     cache.data = result.data.data;
     return result.data;
@@ -37,10 +42,13 @@ const testGetPendingCompanyDelinquencies = async ({ user } = {}) => {
       console.warn("⏩ testGetPendingCompanyDelinquencies skipped — no company available");
       return { skipped: true };
     }
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       `${backendURL}/api/company/delinquency-response/pending?companyUniqueId=${companyUniqueId}`,
       authConfig(token)
-    );
+    ),
+    });
     console.log("✅ Pending company delinquencies fetched:", result.data.data?.length ?? 0);
     return result.data;
   } catch (error) {
@@ -82,7 +90,10 @@ const testCreateCompanyDelinquency = async ({ user, payload } = {}) => {
       skipDuplicateCheck: true,
       ...payload,
     };
-    const result = await axios.post(backendURL + BASE_URL, defaultPayload, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + BASE_URL, defaultPayload, authConfig(token)),
+    });
     console.log("✅ Company delinquency created:", result.data.companyDelinquencyUniqueId || result.data.data?.companyDelinquencyUniqueId);
     return result.data;
   } catch (error) {
@@ -98,7 +109,10 @@ const testDeleteCompanyDelinquency = async ({ user, companyDelinquencyUniqueId }
     if (!token) throw new Error("token not found");
     const id = companyDelinquencyUniqueId || cache.data?.[0]?.companyDelinquencyUniqueId;
     if (!id) throw new Error("No companyDelinquencyUniqueId found to delete");
-    const result = await axios.delete(`${backendURL}${BASE_URL}/${id}`, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(`${backendURL}${BASE_URL}/${id}`, authConfig(token)),
+    });
     console.log("✅ Company delinquency deleted:", id);
     return result.data;
   } catch (error) {
@@ -112,10 +126,13 @@ const testGetCompanyDelinquencyResponses = async ({ user } = {}) => {
   try {
     const token = user?.token || usersData.companyAdmin?.token;
     if (!token) throw new Error("token not found");
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       `${backendURL}/api/company/delinquency-response/response`,
       authConfig(token)
-    );
+    ),
+    });
     console.log("✅ Company delinquency responses fetched:", result.data.data?.length ?? 0);
     return result.data;
   } catch (error) {
@@ -140,11 +157,14 @@ const testCreateCompanyDelinquencyResponse = async ({ user, companyDelinquencyUn
       companyDelinquencyUniqueId: id,
       companyDelinquencyResponse: "E2E test dispute: This delinquency is unwarranted. Evidence provided.",
     };
-    const result = await axios.post(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       `${backendURL}/api/company/delinquency-response/response`,
       payload,
       authConfig(token)
-    );
+    ),
+    });
     console.log("✅ Company delinquency response created");
     return result.data;
   } catch (error) {

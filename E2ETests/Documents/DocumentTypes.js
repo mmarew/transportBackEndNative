@@ -2,6 +2,8 @@
 // Manages types of documents required for different roles (license, insurance, etc.)
 
 const axios = require("axios");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { backendURL, usersData } = require("../constants");
 
 const BASE_URL = "/api/documentTypes";
@@ -13,8 +15,11 @@ const testGetDocumentTypes = async ({ user } = {}) => {
     const token = user?.token || usersData.admin?.token;
     if (!token) throw new Error("token not found");
 
-    const result = await axios.get(backendURL + BASE_URL, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + BASE_URL, {
       headers: { Authorization: "Bearer " + token },
+    }),
     });
 
     console.log("✅ Document types fetched:", result.data.data?.length ?? 0);
@@ -93,13 +98,16 @@ const testUpdateDocumentType = async ({
       ...payload,
     };
 
-    const result = await axios.put(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       `${backendURL}${BASE_URL}/${id}`,
       defaultPayload,
       {
         headers: { Authorization: "Bearer " + token },
       },
-    );
+    ),
+    });
 
     console.log("✅ Document type updated:", id);
     return result.data;
@@ -121,8 +129,11 @@ const testDeleteDocumentType = async ({ user, documentTypeUniqueId }) => {
     const id = documentTypeUniqueId || cache.data?.[0]?.documentTypeUniqueId;
     if (!id) throw new Error("No document type ID found to delete");
 
-    const result = await axios.delete(`${backendURL}${BASE_URL}/${id}`, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(`${backendURL}${BASE_URL}/${id}`, {
       headers: { Authorization: "Bearer " + token },
+    }),
     });
 
     console.log("✅ Document type deleted:", id);

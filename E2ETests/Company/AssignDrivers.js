@@ -4,6 +4,8 @@ const {
   COMPANY_ASSIGNMENT_ENDPOINTS,
 } = require("../../Routes/EndPoints/companyAssignment.endpoints");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const logCompanyError = (message, error) => {
   console.error(
@@ -39,7 +41,10 @@ const assignDrivers = async ({ bid }) => {
   const config = authConfig(token);
 
   try {
-    const res = await axios.post(url, payload, config);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(url, payload, config),
+    });
     return res.data.data;
   } catch (error) {
     logCompanyError("Failed to auto-assign drivers.", error);

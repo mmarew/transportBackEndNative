@@ -1,6 +1,8 @@
 "use strict";
 
 const axios = require("axios");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const BASE = "http://127.0.0.1:3000";
 const DRIVER_PHONE = "+251922112480";
 const DRIVER_ROLE = 2;
@@ -14,11 +16,14 @@ const main = async () => {
     roleId: DRIVER_ROLE,
   }).catch(e => log("login err:", e?.response?.data?.error?.message || e?.message));
 
-  const res = await axios.post(BASE + "/api/user/verifyUserByOTP", {
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(BASE + "/api/user/verifyUserByOTP", {
     phoneNumber: DRIVER_PHONE,
     OTP,
     roleId: DRIVER_ROLE,
-  });
+  }),
+    });
   const token = res.data.token;
   log("token acquired:", !!token);
 

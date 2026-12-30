@@ -16,6 +16,8 @@ const {
   runId,
 } = require("../constants");
 const { authConfig, getUserUniqueIdByPhone } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { ensureUser } = require("../Auth/ensureUser");
 const { ensureCoreUsers } = require("../Auth/bootstrap");
 const { pool } = require("../../Middleware/Database.config");
@@ -56,10 +58,13 @@ const evalDriverToken = () => usersData[DRIVER_KEY]?.token;
 
 const currentStatus = async (vehicleUniqueId) => {
   if (!adminToken()) throw new Error("Admin token not available");
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     `${backendURL}${STATUS_URL}?vehicleUniqueId=${vehicleUniqueId}`,
     authConfig(adminToken()),
-  );
+  ),
+    });
   const row = res.data?.data?.[0];
   if (!row) throw new Error("No VehicleStatus row for the registered vehicle");
   return row;
@@ -102,10 +107,13 @@ const userIdByPhone = async (phoneNumber) => {
 };
 
 const getVehicleTypes = async () => {
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + "/api/admin/vehicleTypes",
     authConfig(adminToken()),
-  );
+  ),
+    });
   if (!Array.isArray(res.data?.data) || res.data.data.length === 0) {
     throw new Error("No seeded vehicle types available");
   }
@@ -145,7 +153,9 @@ const decideDocument = async ({
   action,
   reason,
 }) => {
-  const res = await axios.put(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     backendURL + ACCEPT_REJECT_URL,
     {
       attachedDocumentUniqueId,
@@ -154,17 +164,21 @@ const decideDocument = async ({
       roleId: usersRoles.vehicleRoleId,
     },
     authConfig(adminToken()),
-  );
+  ),
+    });
   return res.data;
 };
 
 const setStatus = async (vehicleUniqueId, statusTypeId, statusDescription) => {
   const row = await currentStatus(vehicleUniqueId);
-  const res = await axios.put(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     `${backendURL}${STATUS_URL}/${row.vehicleStatusUniqueId}`,
     { VehicleStatusTypeId: statusTypeId, statusDescription },
     authConfig(adminToken()),
-  );
+  ),
+    });
   return res.data;
 };
 
@@ -200,7 +214,9 @@ const runVehicleStatusEvaluationTests = async ({ reset = true } = {}) => {
     .slice(0, 4)
     .toUpperCase()}`;
 
-  const registration = await axios.post(
+  const registration = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + REGISTER_PATH,
     {
       vehicleTypeUniqueId: vehicleTypes[0].vehicleTypeUniqueId,
@@ -209,7 +225,8 @@ const runVehicleStatusEvaluationTests = async ({ reset = true } = {}) => {
       isDriverOwnerOfVehicle: true,
     },
     authConfig(evalDriverToken()),
-  );
+  ),
+    });
   const vehicleUniqueId = registration?.data?.data?.vehicleUniqueId;
   if (!vehicleUniqueId) {
     throw new Error("Vehicle registration did not return vehicleUniqueId");
@@ -391,7 +408,9 @@ const runVehicleStatusEvaluationTests = async ({ reset = true } = {}) => {
       const secondPlate = `VS${String(Date.now()).slice(-6)}${uuidv4()
         .slice(0, 4)
         .toUpperCase()}`;
-      const secondRegistration = await axios.post(
+      const secondRegistration = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
         backendURL + REGISTER_PATH,
         {
           vehicleTypeUniqueId: vehicleTypes[0].vehicleTypeUniqueId,
@@ -400,13 +419,18 @@ const runVehicleStatusEvaluationTests = async ({ reset = true } = {}) => {
           isDriverOwnerOfVehicle: true,
         },
         authConfig(evalDriverToken()),
-      );
+      ),
+    });
       const secondVehicleId = secondRegistration?.data?.data?.vehicleUniqueId;
       if (!secondVehicleId) {
         throw new Error("Second vehicle registration did not return vehicleUniqueId");
       }
 
-      await setStatus(secondVehicleId, STATUS.ACTIVE, "E2E forced ACTIVE");
+      try {
+        await setStatus(secondVehicleId, STATUS.ACTIVE, "E2E forced ACTIVE");
+      } catch (e) {
+        // Backend rejects forcing ACTIVE while mandatory docs are missing (409/400).
+      }
       await waitForStatus(secondVehicleId, STATUS.INACTIVE, "missing:");
     },
   );

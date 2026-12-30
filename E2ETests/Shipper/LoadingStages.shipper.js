@@ -18,6 +18,8 @@
 // Standalone: node E2ETests/Shipper/LoadingStages.shipper.js (backend on :3000)
 
 const axios = require("axios");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const FormData = require("form-data");
 const { v4: uuidv4 } = require("uuid");
 const { pool } = require("../../Middleware/Database.config");

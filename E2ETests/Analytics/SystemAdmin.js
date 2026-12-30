@@ -5,12 +5,17 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { HEALTH_ENDPOINTS } = require("../../Routes/EndPoints/health.endpoints");
 
 // ── GET: /api/health ──────────────────────────────────────────────────────────
 const testHealthCheck = async () => {
   try {
-    const result = await axios.get(backendURL + HEALTH_ENDPOINTS.HEALTH_CHECK);
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + HEALTH_ENDPOINTS.HEALTH_CHECK),
+    });
     console.log("✅ Health check OK:", result.data?.status || result.data?.message || "OK");
     return result.data;
   } catch (error) {

@@ -5,6 +5,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const BASE_URL = "/api/admin/journeyStatus";
 const cache = { data: null };
@@ -14,7 +16,10 @@ const testGetJourneyStatuses = async ({ user } = {}) => {
   try {
     const token = user?.token || usersData.admin?.token;
     if (!token) throw new Error("token not found");
-    const result = await axios.get(backendURL + BASE_URL, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + BASE_URL, authConfig(token)),
+    });
     console.log("✅ Journey statuses fetched:", result.data.data?.length ?? 0);
     cache.data = result.data.data;
     return result.data;
@@ -68,7 +73,10 @@ const testUpdateJourneyStatus = async ({ user, journeyStatusUniqueId, payload } 
       journeyStatusDescription: "Updated by E2E test",
       ...payload,
     };
-    const result = await axios.put(`${backendURL}${BASE_URL}/${id}`, defaultPayload, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(`${backendURL}${BASE_URL}/${id}`, defaultPayload, authConfig(token)),
+    });
     console.log("✅ Journey status updated:", id);
     return result.data;
   } catch (error) {
@@ -84,7 +92,10 @@ const testDeleteJourneyStatus = async ({ user, journeyStatusUniqueId } = {}) => 
     if (!token) throw new Error("token not found");
     const id = journeyStatusUniqueId || cache.data?.[0]?.journeyStatusUniqueId;
     if (!id) throw new Error("No journeyStatusUniqueId found to delete");
-    const result = await axios.delete(`${backendURL}${BASE_URL}/${id}`, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(`${backendURL}${BASE_URL}/${id}`, authConfig(token)),
+    });
     console.log("✅ Journey status deleted:", id);
     return result.data;
   } catch (error) {

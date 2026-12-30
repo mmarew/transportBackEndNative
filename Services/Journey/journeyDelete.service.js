@@ -47,6 +47,9 @@ const deleteJourney = async (journeyUniqueId) => {
     );
   }
 
+  await query("DELETE FROM CompanyExpense WHERE journeyUniqueId = ?", [journeyUniqueId]);
+  await query("DELETE FROM CompanyIncome WHERE journeyUniqueId = ?", [journeyUniqueId]);
+
   const result = await query(
     "DELETE FROM Journey WHERE journeyUniqueId = ?",
     [journeyUniqueId],
@@ -75,6 +78,9 @@ const deleteJourney = async (journeyUniqueId) => {
       journeyDecisionUniqueId,
     ]);
     await query("DELETE FROM JourneyPayments WHERE journeyDecisionUniqueId = ?", [
+      journeyDecisionUniqueId,
+    ]);
+    await query("DELETE FROM CompanyIncome WHERE journeyDecisionUniqueId = ?", [
       journeyDecisionUniqueId,
     ]);
     await query("DELETE FROM JourneyRoutePoints WHERE journeyDecisionUniqueId = ?", [

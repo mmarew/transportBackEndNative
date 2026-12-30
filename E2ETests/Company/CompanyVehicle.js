@@ -4,6 +4,8 @@ const {
   COMPANY_VEHICLE_ENDPOINTS,
 } = require("../../Routes/EndPoints/companyVehicle.endpoints");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const logCompanyError = (message, error) => {
   console.error(
@@ -56,7 +58,10 @@ const assignVehicleToCompany = async ({ userType = "companyAdmin" } = {}) => {
   };
 
   try {
-    const res = await axios.post(url, payload, config);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(url, payload, config),
+    });
     if (!usersData.companyAdmin.fleet) usersData.companyAdmin.fleet = [];
     usersData.companyAdmin.fleet.push(res.data.data);
     return res.data.data;
@@ -95,7 +100,10 @@ const getCompanyVehicles = async ({
   const config = { ...authConfig(token) };
 
   try {
-    const res = await axios.get(url, config);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(url, config),
+    });
     usersData.companyAdmin.fleet = res.data.data;
     return res.data.data;
   } catch (error) {
@@ -135,7 +143,10 @@ const removeVehicleFromCompany = async ({
   };
 
   try {
-    const res = await axios.delete(url, config);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(url, config),
+    });
     return res.data.data;
   } catch (error) {
     logCompanyError("Failed to remove vehicle from company fleet.", error);

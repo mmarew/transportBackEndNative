@@ -19,6 +19,8 @@ const axios = require("axios");
 const { v4: uuidv4 } = require("uuid");
 const { backendURL, usersData, usersRoles, journeyStatusMap, cancellationReasonsType } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 const { queueState } = require("./state");
 const {
@@ -54,13 +56,16 @@ const entryOf = (driverKey) =>
  * @returns {Promise<Object>} Cancel/cancel-request API response data.
  */
 const rejectOrderByDriver = async (driverKey) => {
-  const res = await axios.put(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     backendURL +
       DRIVER_REQUEST_ENDPOINTS.CANCEL_DRIVER_REQUEST +
       `?ownerUserUniqueId=self&roleId=${usersRoles.driverRoleId}&cancellationReasonsTypeId=${cancellationReasonsType.driverCancel}`,
     {},
     authConfig(driverToken(driverKey)),
-  );
+  ),
+    });
   return res.data;
 };
 

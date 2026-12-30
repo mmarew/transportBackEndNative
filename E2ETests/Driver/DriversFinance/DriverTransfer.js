@@ -1,4 +1,6 @@
+const { expectSuccess } = require("../../Expect");
 const axios = require("axios");
+const { assert } = require("../../Assert");
 const { usersData, backendURL } = require("../../constants");
 const { getDriversAccountData } = require("../RequirementOfDriver");
 const { authConfig } = require("./DriverSubscription");
@@ -42,7 +44,9 @@ const createDriverTransfer = async ({
     //   authConfig(usersData[userType]?.token),
     // );
 
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       `${backendURL}/api/finance/userBalanceTransfer/self`,
       {
         fromDriverUniqueId: "16ea3d2f-a100-4659-8f4b-1f247d55225a",
@@ -51,7 +55,8 @@ const createDriverTransfer = async ({
         reason: "help",
       },
       authConfig(token),
-    );
+    ),
+    });
 
     console.log(
       "✅ Created driver transfer",
@@ -72,10 +77,13 @@ const getDriverTransfers = async ({
     throw new Error("Driver token is required to fetch transfers.");
   }
 
-  const res = await axios.get(`${backendURL}/api/finance/userBalanceTransfer`, {
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(`${backendURL}/api/finance/userBalanceTransfer`, {
     ...authConfig(token),
     params: query,
-  });
+  }),
+    });
   console.log("✅ Fetched driver transfers", res.data?.data?.length || 0);
   return res.data;
 };
@@ -95,10 +103,13 @@ const getDriverTransferById = async ({
     throw new Error("Driver token is required to fetch transfer details.");
   }
 
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     `${backendURL}/api/finance/userBalanceTransfer/${depositTransferUniqueId}`,
     authConfig(token),
-  );
+  ),
+    });
   console.log("✅ Fetched driver transfer details", depositTransferUniqueId);
   return res.data;
 };
@@ -119,11 +130,14 @@ const updateDriverTransfer = async ({
     throw new Error("Driver token is required to update a transfer.");
   }
 
-  const res = await axios.put(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     `${backendURL}/api/finance/userBalanceTransfer/${depositTransferUniqueId}`,
     updateData,
     authConfig(token),
-  );
+  ),
+    });
   console.log("✅ Updated driver transfer", depositTransferUniqueId);
   return res.data;
 };
@@ -143,10 +157,13 @@ const deleteDriverTransfer = async ({
     throw new Error("Driver token is required to delete a transfer.");
   }
 
-  const res = await axios.delete(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
     `${backendURL}/api/finance/userBalanceTransfer/${depositTransferUniqueId}`,
     authConfig(token),
-  );
+  ),
+    });
   console.log("✅ Deleted driver transfer", depositTransferUniqueId);
   return res.data;
 };

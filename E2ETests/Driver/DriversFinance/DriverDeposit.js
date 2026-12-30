@@ -1,4 +1,6 @@
+const { expectSuccess } = require("../../Expect");
 const axios = require("axios");
+const { assert } = require("../../Assert");
 const { v4: uuidv4 } = require("uuid");
 const { usersData, backendURL } = require("../../constants");
 const { testGetDepositSources } = require("../../Finance/ReferenceData");
@@ -30,21 +32,27 @@ const approveDriversDeposit = async ({
     );
   }
 
-  const res = await axios.put(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     `${backendURL}/api/finance/userDeposit/${userDepositUniqueId}`,
     updateData,
     authConfig(token),
-  );
+  ),
+    });
   console.log("✅ Approved driver deposit", userDepositUniqueId);
   return res.data;
 };
 const getUnAuthorizedDriverDeposits = async () => {
   const token = getAdminToken();
 
-  const res = await axios.get(`${backendURL}/api/finance/userDeposit`, {
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(`${backendURL}/api/finance/userDeposit`, {
     ...authConfig(token),
     params: { depositStatus: "requested" },
-  });
+  }),
+    });
   console.log(
     "✅ Fetched unauthorized driver deposits",
     res.data?.data?.length || 0,
@@ -83,11 +91,14 @@ const createDriverDeposit = async ({
     depositSourceUniqueId,
   };
 
-  const res = await axios.post(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     `${backendURL}/api/finance/userDeposit`,
     payload,
     authConfig(token),
-  );
+  ),
+    });
   console.log("✅ Created driver deposit", res.data?.data?.userDepositUniqueId);
   return res.data;
 };
@@ -106,10 +117,13 @@ const getDriverDeposits = async ({
     );
   }
 
-  const res = await axios.get(`${backendURL}/api/finance/userDeposit`, {
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(`${backendURL}/api/finance/userDeposit`, {
     ...authConfig(token),
     params: query,
-  });
+  }),
+    });
   console.log(
     `✅ Fetched driver deposits${admin ? " (admin)" : ""}`,
     res.data?.data?.length || 0,
@@ -133,11 +147,14 @@ const updateDriverDeposit = async ({
     throw new Error("Admin or driver token is required to update a deposit.");
   }
 
-  const res = await axios.put(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     `${backendURL}/api/finance/userDeposit/${userDepositUniqueId}`,
     updateData,
     authConfig(token),
-  );
+  ),
+    });
   console.log("✅ Updated driver deposit", userDepositUniqueId);
   return res.data;
 };
@@ -156,10 +173,13 @@ const deleteDriverDeposit = async ({
     throw new Error("Admin or driver token is required to delete a deposit.");
   }
 
-  const res = await axios.delete(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
     `${backendURL}/api/finance/userDeposit/${userDepositUniqueId}`,
     authConfig(token),
-  );
+  ),
+    });
   console.log("✅ Deleted driver deposit", userDepositUniqueId);
   return res.data;
 };

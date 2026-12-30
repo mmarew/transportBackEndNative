@@ -8,6 +8,8 @@ const axios = require("axios");
 const { v4: uuidv4 } = require("uuid");
 const { backendURL, usersData, usersRoles, journeyStatusMap, cancellationReasonsType, USER_STATUS } = require("../constants");
 const { authConfig, getUserUniqueIdByPhone } = require("../Utils");
+const { assert } = require("../Assert");
+const { armExpect, disarmExpect, expectSuccess } = require("../Expect");
 const { pool } = require("../../Middleware/Database.config");
 const { ensureUser } = require("../Auth/ensureUser");
 const { queueState } = require("./state");
@@ -21,7 +23,6 @@ const {
   getDriverJourneyStatus,
   acceptShipperRequest,
 } = require("../Driver/DriverJourneyStatus");
-const { armExpect, disarmExpect } = require("../Expect");
 
 // ── Auth tokens ────────────────────────────────────────────────────────────────
 
@@ -41,10 +42,13 @@ const ensureAdminTokens = async () => {
 let vehicleTypesCache = null;
 const getVehicleTypes = async () => {
   if (vehicleTypesCache) return vehicleTypesCache;
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + "/api/admin/vehicleTypes",
     authConfig(superAdminToken()),
-  );
+  ),
+    });
   vehicleTypesCache = res.data.data;
   if (vehicleTypesCache.length < 3) {
     throw new Error("Need at least 3 seeded vehicle types for queue tests");
@@ -77,19 +81,25 @@ const onboardQueueDriver = async ({ driverKey, vehicleTypeIndex }) => {
     authConfig(token),
   );
 
-  const vd = await axios.get(
+  const vd = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + "/api/vehicleDriver?driverUserUniqueId=self&driverLinkStatus=active",
     authConfig(token),
-  );
+  ),
+    });
   const row = Array.isArray(vd.data.data) ? vd.data.data[0] : vd.data.data;
   if (!row?.vehicleDriverUniqueId) {
     throw new Error(`No vehicleDriver row created for ${driverKey}`);
   }
 
-  const account = await axios.get(
+  const account = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + "/api/driver/account",
     authConfig(token),
-  );
+  ),
+    });
   usersData[driverKey].accountData = account.data;
 
   queueState.drivers[driverKey] = {
@@ -135,7 +145,9 @@ const activateQueueDriver = async (driverKey) => {
   if (!userUniqueId) {
     throw new Error(`No userUniqueId recorded for ${driverKey}`);
   }
-  const res = await axios.put(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     backendURL + `/api/admin/userRoleStatus/${userUniqueId}`,
     {
       roleId: usersRoles.driverRoleId,
@@ -144,7 +156,8 @@ const activateQueueDriver = async (driverKey) => {
       userRoleStatusDescription: "Activated for queue E2E",
     },
     authConfig(superAdminToken()),
-  );
+  ),
+    });
   return res.data;
 };
 
@@ -160,10 +173,13 @@ const registerQueueOrgAdmin = async () => {
 
 const ensureShipper = async () => {
   await ensureUser({ userType: "shipper" });
-  const account = await axios.get(
+  const account = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + "/api/shipper/account",
     authConfig(shipperToken()),
-  );
+  ),
+    });
   usersData.shipper.accountData = account.data;
   queueState.shipper.userUniqueId =
     account.data?.data?.userData?.userUniqueId ||
@@ -173,10 +189,13 @@ const ensureShipper = async () => {
 
 const ensureShipper2 = async () => {
   await ensureUser({ userType: "shipper2" });
-  const account = await axios.get(
+  const account = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + "/api/shipper/account",
     authConfig(shipper2Token()),
-  );
+  ),
+    });
   usersData.shipper2.accountData = account.data;
   queueState.shipper2.userUniqueId =
     account.data?.data?.userData?.userUniqueId ||
@@ -191,7 +210,9 @@ const createQueueOrganization = async (
   token = superAdminToken(),
   overrides = {},
 ) => {
-  const res = await axios.post(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + "/api/queueOrganization",
     {
       queueOrganizationName: name,
@@ -203,7 +224,8 @@ const createQueueOrganization = async (
       ...overrides,
     },
     authConfig(token),
-  );
+  ),
+    });
   const org = res.data?.data || res.data;
   if (org?.queueOrganizationUniqueId) {
     await ensureQueueOrgAdminMembership(org.queueOrganizationUniqueId);
@@ -216,11 +238,14 @@ const updateQueueOrganization = async (
   body,
   token = superAdminToken(),
 ) => {
-  const res = await axios.patch(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(
     backendURL + `/api/queueOrganization/${queueOrganizationUniqueId}`,
     body,
     authConfig(token),
-  );
+  ),
+    });
   return res.data?.data || res.data;
 };
 
@@ -269,28 +294,37 @@ const approveQueueOrganization = async ({
   queueEnabled = true,
   token = superAdminToken(),
 }) => {
-  const res = await axios.patch(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(
     backendURL + `/api/queueOrganization/${queueOrganizationUniqueId}/approve`,
     { approvalStatus, queueEnabled },
     authConfig(token),
-  );
+  ),
+    });
   return res.data;
 };
 
 const deleteQueueOrganization = async (queueOrganizationUniqueId, token = superAdminToken()) => {
-  const res = await axios.delete(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
     backendURL + `/api/queueOrganization/${queueOrganizationUniqueId}`,
     authConfig(token),
-  );
+  ),
+    });
   return res.data;
 };
 
 const getQueueOrganizations = async (filters = {}, token = superAdminToken()) => {
   const qs = new URLSearchParams(filters).toString();
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + "/api/queueOrganization" + (qs ? `?${qs}` : ""),
     authConfig(token),
-  );
+  ),
+    });
   return res.data?.data || res.data;
 };
 
@@ -325,7 +359,9 @@ const normalizePosition = (data) => {
  */
 const checkin = async (driverKey, queueOrganizationUniqueId, coords = {}) => {
   const d = queueState.drivers[driverKey];
-  const res = await axios.post(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + "/api/queue/driver/checkin",
     {
       queueOrganizationUniqueId,
@@ -334,7 +370,8 @@ const checkin = async (driverKey, queueOrganizationUniqueId, coords = {}) => {
       longitude: coords.longitude ?? 38.74,
     },
     authConfig(driverToken(driverKey)),
-  );
+  ),
+    });
   return normalizePosition(res.data?.data || res.data);
 };
 
@@ -353,7 +390,9 @@ const checkin = async (driverKey, queueOrganizationUniqueId, coords = {}) => {
  */
 const checkinWithShipper = async (driverKey, queueOrganizationUniqueId, shipperPhoneNumber) => {
   const d = queueState.drivers[driverKey];
-  const res = await axios.post(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + "/api/queue/driver/checkin",
     {
       queueOrganizationUniqueId,
@@ -363,45 +402,58 @@ const checkinWithShipper = async (driverKey, queueOrganizationUniqueId, shipperP
       shipperPhoneNumber,
     },
     authConfig(driverToken(driverKey)),
-  );
+  ),
+    });
   return normalizePosition(res.data?.data || res.data);
 };
 
 const checkout = async (driverKey, queueOrganizationUniqueId) => {
-  const res = await axios.delete(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
     backendURL +
       "/api/queue/driver/checkout?queueOrganizationUniqueId=" +
       queueOrganizationUniqueId,
     authConfig(driverToken(driverKey)),
-  );
+  ),
+    });
   return res.data;
 };
 
 const myPosition = async (driverKey, queueOrganizationUniqueId) => {
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL +
       "/api/queue/driver/myPosition?queueOrganizationUniqueId=" +
       queueOrganizationUniqueId,
     authConfig(driverToken(driverKey)),
-  );
+  ),
+    });
   return res.data?.data || res.data;
 };
 
 const getQueueStatus = async (queueOrganizationUniqueId, token = superAdminToken()) => {
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + "/api/queue/status?queueOrganizationUniqueId=" + queueOrganizationUniqueId,
     authConfig(token),
-  );
+  ),
+    });
   return res.data?.data || res.data;
 };
 
 const manualCheckin = async (queueOrganizationUniqueId, driverKey, token = superAdminToken()) => {
   const phone = usersData[driverKey]?.phoneNumber || usersData.queueDriver1?.phoneNumber;
-  const res = await axios.post(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + "/api/queue/manualCheckin",
     { queueOrganizationUniqueId, driverPhoneNumber: phone },
     authConfig(token),
-  );
+  ),
+    });
   return res.data?.data || res.data;
 };
 
@@ -421,11 +473,14 @@ const manualCheckin = async (queueOrganizationUniqueId, driverKey, token = super
  */
 const manualCheckinWithShipper = async (queueOrganizationUniqueId, driverKey, shipperPhoneNumber, token = superAdminToken()) => {
   const phone = usersData[driverKey]?.phoneNumber || usersData.queueDriver1?.phoneNumber;
-  const res = await axios.post(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + "/api/queue/manualCheckin",
     { queueOrganizationUniqueId, driverPhoneNumber: phone, shipperPhoneNumber },
     authConfig(token),
-  );
+  ),
+    });
   return res.data?.data || res.data;
 };
 
@@ -440,36 +495,48 @@ const manualCheckinWithShipper = async (queueOrganizationUniqueId, driverKey, sh
  * @returns {Promise<Object>} History response data.
  */
 const getEntryHistory = async (queueUniqueId, token) => {
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + `/api/queue/entry/${queueUniqueId}/history`,
     authConfig(token),
-  );
+  ),
+    });
   return res.data?.data || res.data;
 };
 
 const overrideEntry = async (queueUniqueId, queueNumber, token = superAdminToken()) => {
-  const res = await axios.patch(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(
     backendURL + `/api/queue/entry/${queueUniqueId}/override`,
     { queueNumber, reason: "E2E override test" },
     authConfig(token),
-  );
+  ),
+    });
   return res.data;
 };
 
 const removeEntry = async (queueUniqueId, token = superAdminToken()) => {
-  const res = await axios.delete(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
     backendURL + `/api/queue/entry/${queueUniqueId}`,
     authConfig(token),
-  );
+  ),
+    });
   return res.data;
 };
 
 const manualDispatch = async ({ queueOrganizationUniqueId, vehicleTypeUniqueId, queueUniqueId, driverPhoneNumber, shipperRequestUniqueId, token = superAdminToken() }) => {
-  const res = await axios.post(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + "/api/queue/dispatch",
     { queueOrganizationUniqueId, vehicleTypeUniqueId, queueUniqueId, driverPhoneNumber, shipperRequestUniqueId },
     authConfig(token),
-  );
+  ),
+    });
   return res.data;
 };
 
@@ -541,7 +608,9 @@ const buildQueueOrderPayload = ({
  * @returns {Promise<Object>} The create API response body.
  */
 const createQueueOrder = async ({ queueOrganizationUniqueId, vehicleTypeUniqueId, numberOfVehicles = 1, shippableItemName, shippingCost, isBiddingApproved, origin, shipperRequestBatchUniqueId }) => {
-  const res = await axios.post(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + SHIPPER_REQUEST_ENDPOINTS.CREATE_REQUEST,
     buildQueueOrderPayload({
       queueOrganizationUniqueId,
@@ -554,7 +623,8 @@ const createQueueOrder = async ({ queueOrganizationUniqueId, vehicleTypeUniqueId
       shipperRequestBatchUniqueId,
     }),
     authConfig(shipperToken()),
-  );
+  ),
+    });
   return res.data;
 };
 
@@ -563,16 +633,21 @@ const createQueueOrder = async ({ queueOrganizationUniqueId, vehicleTypeUniqueId
  * shipper-turn yard-rule tests). Same payload shape as createQueueOrder.
  */
 const createQueueOrderAsShipper2 = async (params) => {
-  const res = await axios.post(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + SHIPPER_REQUEST_ENDPOINTS.CREATE_REQUEST,
     buildQueueOrderPayload(params),
     authConfig(shipper2Token()),
-  );
+  ),
+    });
   return res.data;
 };
 
 const rejectDriverOffer = async ({ shipperRequestUniqueId, driverRequestUniqueId, journeyDecisionUniqueId, shipperRequestId, journeyStatusId = journeyStatusMap.requested }) => {
-  const res = await axios.put(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     backendURL + SHIPPER_REQUEST_ENDPOINTS.REJECT_DRIVER_OFFER,
     {
       shipperRequestUniqueId,
@@ -582,7 +657,8 @@ const rejectDriverOffer = async ({ shipperRequestUniqueId, driverRequestUniqueId
       journeyStatusId,
     },
     authConfig(shipperToken()),
-  );
+  ),
+    });
   return res.data;
 };
 
@@ -591,7 +667,9 @@ const cancelOrder = async ({ orderUniqueId, cancelAs = "shipper" }) => {
   const token = tokenByActor[cancelAs] || superAdminToken();
   const ownerShipperKey = cancelAs === "shipper2" ? "shipper2" : "shipper";
   const owner = queueState[ownerShipperKey].userUniqueId;
-  const res = await axios.put(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     backendURL +
       SHIPPER_REQUEST_ENDPOINTS.CANCEL_SHIPPER_REQUEST.replace(
         ":userUniqueId",
@@ -599,7 +677,8 @@ const cancelOrder = async ({ orderUniqueId, cancelAs = "shipper" }) => {
       ),
     { shipperRequestUniqueId: orderUniqueId, cancellationReasonsTypeId: cancellationReasonsType.shipperWholeJobCancel },
     authConfig(token),
-  );
+  ),
+    });
   return res.data;
 };
 
@@ -612,13 +691,16 @@ const acceptOrder = async (driverKey, shippingCostByDriver = 5500) => {
 };
 
 const rejectOrderByDriver = async (driverKey) => {
-  const res = await axios.put(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     backendURL +
       DRIVER_REQUEST_ENDPOINTS.CANCEL_DRIVER_REQUEST +
       `?ownerUserUniqueId=self&roleId=${usersRoles.driverRoleId}&cancellationReasonsTypeId=${cancellationReasonsType.driverCancel}`,
     {},
     authConfig(driverToken(driverKey)),
-  );
+  ),
+    });
   return res.data;
 };
 

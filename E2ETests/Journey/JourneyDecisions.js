@@ -6,6 +6,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig, getUnreferencedJourneyDecision } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const GET_URL = "/api/user/getJourneyDecision4AllOrSingleUser";
 const BASE_URL = "/api/journeyDecisions";
@@ -18,7 +20,10 @@ const testGetJourneyDecisions = async ({ user, filters = {} } = {}) => {
     if (!token) throw new Error("token not found");
     const query = new URLSearchParams(filters).toString();
     const url = query ? `${GET_URL}?${query}` : GET_URL;
-    const result = await axios.get(backendURL + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
     console.log(
       "✅ JourneyDecisions fetched:",
       result.data.data?.length ?? result.data?.formattedData?.length ?? 0,
@@ -70,11 +75,14 @@ const testUpdateJourneyDecision = async ({
       },
     };
 
-    const result = await axios.put(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       backendURL + BASE_URL,
       payload,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ JourneyDecision updated:", journeyDecisionUniqueId);
     return result.data;
   } catch (error) {
@@ -107,10 +115,13 @@ const testDeleteJourneyDecision = async ({ user, id } = {}) => {
       return { skipped: true };
     }
 
-    const result = await axios.delete(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
       `${backendURL}${BASE_URL}/${targetId}`,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ JourneyDecision deleted:", targetId);
     return result.data;
   } catch (error) {

@@ -8,6 +8,8 @@ const {
   seenStatusNotSeenByDriver,
 } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { v4: uuidv4 } = require("uuid");
 const {
   DRIVER_REQUEST_ENDPOINTS,
@@ -43,11 +45,14 @@ const testCreateDriverRequest = async (token) => {
       },
     };
 
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + DRIVER_REQUEST_ENDPOINTS.DRIVER_REQUEST,
       payload,
       config,
-    );
+    ),
+    });
 
     console.log("✅ Success! Driver Request Created (Auto-matching):");
     // Only log essential keys to avoid huge console dumps
@@ -113,11 +118,14 @@ const testTakeFromStreet = async ({ token }) => {
     deliveryDate: "2025-10-10:21:19:21",
     shippingCost: 40000,
   };
-  const resultOfTakeFromStreet = await axios.post(
+  const resultOfTakeFromStreet = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + DRIVER_REQUEST_ENDPOINTS.TAKE_FROM_STREET,
     payload,
     config,
-  );
+  ),
+    });
   return resultOfTakeFromStreet.data;
 };
 
@@ -170,11 +178,14 @@ const testCreateAndAcceptNewRequest = async ({
 const testAcceptShipperRequest = async ({ token, uniqueIds }) => {
   const config = { ...authConfig(token) };
   const payload = { ...uniqueIds, shippingCostByDriver: 100000 };
-  const resultOfAcceptShipperRequest = await axios.put(
+  const resultOfAcceptShipperRequest = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     backendURL + DRIVER_REQUEST_ENDPOINTS.ACCEPT_SHIPPER_REQUEST,
     payload,
     config,
-  );
+  ),
+    });
   return resultOfAcceptShipperRequest.data;
 };
 // START_JOURNEY: string;
@@ -185,11 +196,14 @@ const testStartJourney = async ({ token, uniqueIds }) => {
     journeyStartingLat: "11.12260400",
     journeyStartingLng: "39.63498200",
   };
-  const resultOfStartJourney = await axios.put(
+  const resultOfStartJourney = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     backendURL + DRIVER_REQUEST_ENDPOINTS.START_JOURNEY,
     payload,
     config,
-  );
+  ),
+    });
   return resultOfStartJourney.data;
 };
 // NO_ANSWER_FROM_DRIVER: string;
@@ -255,11 +269,14 @@ const testVerifyDriverJourneyStatus = async ({ token }) => {
   if (!token) token = usersData.driver.token;
   if (!token) throw new Error("no token to get drivers data");
   const config = { ...authConfig(token) };
-  const resultOfDriverJourneyStatus = await axios.get(
+  const resultOfDriverJourneyStatus = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + DRIVER_REQUEST_ENDPOINTS.VERIFY_DRIVER_JOURNEY_STATUS,
     // payload,
     config,
-  );
+  ),
+    });
 
   return resultOfDriverJourneyStatus.data;
 };
@@ -306,11 +323,14 @@ const testGetCancellationNotifications = async (token) => {
 const testMarkNegativeStatusAsSeen = async ({ token, uniqueIds }) => {
   const config = { ...authConfig(token) };
   const payload = { driverRequestUniqueId: uniqueIds.driverRequestUniqueId };
-  const resultOfMarkNegativeStatusAsSeen = await axios.put(
+  const resultOfMarkNegativeStatusAsSeen = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     backendURL + DRIVER_REQUEST_ENDPOINTS.MARK_NEGATIVE_STATUS_AS_SEEN,
     payload,
     config,
-  );
+  ),
+    });
   return resultOfMarkNegativeStatusAsSeen.data;
 };
 //test all flows

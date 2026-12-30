@@ -3,6 +3,8 @@ const axios = require("axios");
 const fs = require("fs");
 const path = require("path");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const createVehicle = async (token) => {
   //get vehicle types first
@@ -17,10 +19,13 @@ const createVehicle = async (token) => {
   };
 
   try {
-    const vehicleTypes = await axios.get(
+    const vehicleTypes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/api/admin/vehicleTypes",
       config,
-    );
+    ),
+    });
     console.log("✅ Success! Vehicle Types:");
     // console.log(vehicleTypes.data);
     const vehicleTypeUniqueId = vehicleTypes.data.data[0].vehicleTypeUniqueId;
@@ -34,11 +39,14 @@ const createVehicle = async (token) => {
     console.log("payload", payload);
     // In the future you will extract a valid vehicle type ID from vehicleTypes.data
     // and pass it in this payload instead of {}
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/api/user/vehicles/driverUserUniqueId/self",
       payload,
       config,
-    );
+    ),
+    });
     console.log("✅ Success! Vehicle Created:");
     console.log(res.data);
   } catch (error) {
@@ -59,10 +67,13 @@ const getRequirementOfVehicleDocument = async (token) => {
   };
 
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/api/RoleDocumentRequirements?roleId=9",
       config,
-    );
+    ),
+    });
     console.log("✅ Success! Requirement of Vehicle Document:");
     console.log(res.data);
   } catch (error) {

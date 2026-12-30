@@ -3,6 +3,8 @@ const axios = require("axios");
 const fs = require("fs");
 const path = require("path");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const testGetAttachedDocuments = async () => {
   const token = usersData?.driver?.token;
@@ -92,11 +94,14 @@ const testUpdateAttachedDocument = async () => {
     form.append("document", new Blob([fileBuffer], { type: "image/png" }), "dummy.png");
     form.append("documentExpirationDate", "2030-12-31");
     form.append("documentDescription", "E2E Updated Title");
-    const res = await axios.put(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       backendURL + `/api/user/attachedDocuments/${doc.attachedDocumentUniqueId}`,
       form,
       { headers: { Authorization: `Bearer ${token}` } },
-    );
+    ),
+    });
     console.log(`✅ PUT /api/user/attachedDocuments/:attachedDocumentUniqueId — ${res.data?.message || "ok"}`);
   } catch (error) {
     const raw = error.response?.data?.error || error.message;

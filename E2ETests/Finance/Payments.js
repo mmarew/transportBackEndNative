@@ -2,6 +2,7 @@ const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
 const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 
 const errMsg = (err) => {
@@ -29,7 +30,10 @@ const collectJourneyDecisionCandidates = async ({ token, preferred } = {}) => {
     usersData?.driver?.lastJourneyDecisionUniqueId ||
     usersData?.driver?.journeyStatus?.uniqueIds?.journeyDecisionUniqueId;
   try {
-    const list = await axios.get(backendURL + "/api/user/getJourneyDecision4AllOrSingleUser?journeyStatusId=6&limit=10", authConfig(token));
+    const list = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/user/getJourneyDecision4AllOrSingleUser?journeyStatusId=6&limit=10", authConfig(token)),
+    });
     const data = list?.data?.data || list?.data?.formattedData || [];
     for (const d of data) {
       const id = d?.journeyDecisionUniqueId || d?.journeyDecisionId;
@@ -43,7 +47,10 @@ const collectJourneyDecisionCandidates = async ({ token, preferred } = {}) => {
 const testGetPayments = async ({ user } = {}) => {
   const token = user?.token || usersData.admin?.token;
   if (!token) throw new Error("token not found");
-  const result = await axios.get(backendURL + PAYMENTS_URL, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + PAYMENTS_URL, authConfig(token)),
+    });
   assert.StatusCode(result, 200, "GET payments should return 200");
   assert.Truthy(result.data, "GET payments should return data");
   paymentsCache.data = result.data.data;
@@ -55,7 +62,10 @@ const testGetPaymentById = async ({ user, id } = {}) => {
   if (!token) throw new Error("token not found");
   const paymentId = id || paymentsCache.data?.[0]?.paymentUniqueId || paymentsCache.data?.[0]?.id;
   if (!paymentId) throw new Error("No payment ID found");
-  const result = await axios.get(`${backendURL}${PAYMENTS_URL}/${paymentId}`, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(`${backendURL}${PAYMENTS_URL}/${paymentId}`, authConfig(token)),
+    });
   assert.StatusCode(result, 200, "GET payment by ID should return 200");
   assert.Truthy(result.data?.data?.paymentUniqueId, "Payment should have paymentUniqueId");
   assert.Eq(result.data?.data?.paymentUniqueId, paymentId, "Returned payment ID should match requested");
@@ -70,17 +80,26 @@ const testCreatePayment = async ({ user, payload } = {}) => {
   let paymentStatusUniqueId = payload?.paymentStatusUniqueId || paymentsCache.data?.[0]?.paymentStatusUniqueId;
   if (candidates.length === 0) { console.warn("⏩ testCreatePayment skipped — no journeyDecisionUniqueId"); return { skipped: true }; }
   if (!paymentMethodUniqueId) {
-    try { const pmRes = await axios.get(backendURL + "/api/finance/paymentMethod", authConfig(token)); const methods = pmRes?.data?.data; if (methods?.length) paymentMethodUniqueId = methods[0].paymentMethodUniqueId; } catch { /* ignore */ }
+    try { const pmRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/finance/paymentMethod", authConfig(token)),
+    }); const methods = pmRes?.data?.data; if (methods?.length) paymentMethodUniqueId = methods[0].paymentMethodUniqueId; } catch { /* ignore */ }
   }
   if (!paymentMethodUniqueId) { console.warn("⏩ testCreatePayment skipped — no paymentMethodUniqueId"); return { skipped: true }; }
   if (!paymentStatusUniqueId) {
-    try { const psRes = await axios.get(backendURL + "/api/finance/paymentStatus", authConfig(token)); const statuses = psRes?.data?.data; if (statuses?.length) paymentStatusUniqueId = statuses[0].paymentStatusUniqueId; } catch { /* ignore */ }
+    try { const psRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/finance/paymentStatus", authConfig(token)),
+    }); const statuses = psRes?.data?.data; if (statuses?.length) paymentStatusUniqueId = statuses[0].paymentStatusUniqueId; } catch { /* ignore */ }
   }
   if (!paymentStatusUniqueId) { console.warn("⏩ testCreatePayment skipped — no paymentStatusUniqueId"); return { skipped: true }; }
   for (const journeyId of candidates) {
     try {
       const defaultPayload = { journeyId, amount: 5000, paymentMethodUniqueId, paymentStatusUniqueId, ...payload };
-      const result = await axios.post(backendURL + PAYMENTS_URL, defaultPayload, authConfig(token));
+      const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + PAYMENTS_URL, defaultPayload, authConfig(token)),
+    });
       const paymentUniqueId = result.data?.data?.paymentUniqueId || result.data?.paymentUniqueId;
       assert.Truthy(paymentUniqueId, "Created payment should have a paymentUniqueId");
       return result.data;
@@ -104,7 +123,10 @@ const testUpdatePayment = async ({ user, id, payload } = {}) => {
   const paymentId = id || paymentsCache.data?.[0]?.paymentUniqueId || paymentsCache.data?.[0]?.id;
   if (!paymentId) throw new Error("No payment ID found to update");
   const defaultPayload = { amount: 5500, ...payload };
-  const result = await axios.put(`${backendURL}${PAYMENTS_URL}/${paymentId}`, defaultPayload, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(`${backendURL}${PAYMENTS_URL}/${paymentId}`, defaultPayload, authConfig(token)),
+    });
   assert.StatusCode(result, 200, "PUT payment should return 200");
   assert.Truthy(result.data?.data?.paymentId || result.data?.paymentId, "Updated payment should have paymentId");
   return result.data;
@@ -115,7 +137,10 @@ const testDeletePayment = async ({ user, id } = {}) => {
   if (!token) throw new Error("token not found");
   const paymentId = id || paymentsCache.data?.[0]?.paymentUniqueId || paymentsCache.data?.[0]?.id;
   if (!paymentId) throw new Error("No payment ID found to delete");
-  const result = await axios.delete(`${backendURL}${PAYMENTS_URL}/${paymentId}`, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(`${backendURL}${PAYMENTS_URL}/${paymentId}`, authConfig(token)),
+    });
   assert.StatusCode(result, 200, "DELETE payment should return 200");
   return result.data;
 };
@@ -159,7 +184,10 @@ const testGetPaymentsByDateRange = async () => {
   if (!token || !uid) return report.skip("GET /api/finance/payments/:uid/:from/:to", "no admin token or driver uid");
   console.log("\n── GET /api/finance/payments/:uid/:from/:to ──");
   try {
-    const res = await axios.get(backendURL + `/api/finance/payments/${uid}/2026-01-01/2026-12-31`, authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + `/api/finance/payments/${uid}/2026-01-01/2026-12-31`, authConfig(token)),
+    });
     report.pass(`GET /api/finance/payments/:uid/:from/:to — ${res.data?.message || "ok"}`);
   } catch (err) { report.fail("GET /api/finance/payments/:uid/:from/:to", errMsg(err)); }
 };
@@ -171,7 +199,10 @@ const pmCache = { data: null };
 const testGetPaymentMethods = async ({ user } = {}) => {
   const token = user?.token || usersData.admin?.token;
   if (!token) throw new Error("token not found");
-  const result = await axios.get(backendURL + PM_URL, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + PM_URL, authConfig(token)),
+    });
   console.log("✅ PaymentMethods fetched:", result.data.data?.length ?? 0);
   pmCache.data = result.data.data;
   return result.data;
@@ -181,7 +212,10 @@ const testCreatePaymentMethod = async ({ user, payload } = {}) => {
   const token = user?.token || usersData.admin?.token;
   if (!token) throw new Error("token not found");
   const defaultPayload = { paymentMethod: "e2e_test_method_" + Date.now(), ...payload };
-  const result = await axios.post(backendURL + PM_URL, defaultPayload, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + PM_URL, defaultPayload, authConfig(token)),
+    });
   console.log("✅ PaymentMethod created:", result.data.paymentMethodUniqueId || result.data.data?.paymentMethodUniqueId);
   return result.data;
 };
@@ -192,7 +226,10 @@ const testUpdatePaymentMethod = async ({ user, paymentMethodUniqueId, payload } 
   const id = paymentMethodUniqueId || pmCache.data?.[0]?.paymentMethodUniqueId;
   if (!id) throw new Error("No paymentMethodUniqueId found to update");
   const defaultPayload = { paymentMethod: "e2e_updated_method", ...payload };
-  const result = await axios.put(`${backendURL}${PM_URL}/${id}`, defaultPayload, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(`${backendURL}${PM_URL}/${id}`, defaultPayload, authConfig(token)),
+    });
   console.log("✅ PaymentMethod updated:", id);
   return result.data;
 };
@@ -202,7 +239,10 @@ const testDeletePaymentMethod = async ({ user, paymentMethodUniqueId } = {}) => 
   if (!token) throw new Error("token not found");
   const id = paymentMethodUniqueId || pmCache.data?.[0]?.paymentMethodUniqueId;
   if (!id) throw new Error("No paymentMethodUniqueId found to delete");
-  const result = await axios.delete(`${backendURL}${PM_URL}/${id}`, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(`${backendURL}${PM_URL}/${id}`, authConfig(token)),
+    });
   console.log("✅ PaymentMethod deleted:", id);
   return result.data;
 };
@@ -229,7 +269,10 @@ const psCache = { data: null };
 const testGetPaymentStatuses = async ({ user } = {}) => {
   const token = user?.token || usersData.admin?.token;
   if (!token) throw new Error("token not found");
-  const result = await axios.get(backendURL + PS_URL, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + PS_URL, authConfig(token)),
+    });
   console.log("✅ PaymentStatuses fetched:", result.data.data?.length ?? 0);
   psCache.data = result.data.data;
   return result.data;
@@ -239,7 +282,10 @@ const testCreatePaymentStatus = async ({ user, payload } = {}) => {
   const token = user?.token || usersData.admin?.token;
   if (!token) throw new Error("token not found");
   const defaultPayload = { paymentStatus: "E2E_TEST_STATUS_" + Date.now(), ...payload };
-  const result = await axios.post(backendURL + PS_URL, defaultPayload, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + PS_URL, defaultPayload, authConfig(token)),
+    });
   console.log("✅ PaymentStatus created:", result.data.paymentStatusUniqueId || result.data.data?.paymentStatusUniqueId);
   return result.data;
 };
@@ -250,7 +296,10 @@ const testUpdatePaymentStatus = async ({ user, paymentStatusUniqueId, payload } 
   const id = paymentStatusUniqueId || psCache.data?.[0]?.paymentStatusUniqueId;
   if (!id) throw new Error("No paymentStatusUniqueId found to update");
   const defaultPayload = { paymentStatus: "E2E_UPDATED_STATUS", ...payload };
-  const result = await axios.put(`${backendURL}${PS_URL}/${id}`, defaultPayload, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(`${backendURL}${PS_URL}/${id}`, defaultPayload, authConfig(token)),
+    });
   console.log("✅ PaymentStatus updated:", id);
   return result.data;
 };
@@ -260,7 +309,10 @@ const testDeletePaymentStatus = async ({ user, paymentStatusUniqueId } = {}) => 
   if (!token) throw new Error("token not found");
   const id = paymentStatusUniqueId || psCache.data?.[0]?.paymentStatusUniqueId;
   if (!id) throw new Error("No paymentStatusUniqueId found to delete");
-  const result = await axios.delete(`${backendURL}${PS_URL}/${id}`, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(`${backendURL}${PS_URL}/${id}`, authConfig(token)),
+    });
   console.log("✅ PaymentStatus deleted:", id);
   return result.data;
 };
@@ -289,7 +341,10 @@ const testGetJourneyPayments = async ({ user, filters = {} } = {}) => {
   if (!token) throw new Error("token not found");
   const query = new URLSearchParams(filters).toString();
   const url = query ? `${JP_URL}?${query}` : JP_URL;
-  const result = await axios.get(backendURL + url, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
   console.log("✅ JourneyPayments fetched:", result.data.data?.length ?? 0);
   jpCache.data = result.data.data;
   return result.data;
@@ -300,7 +355,10 @@ const testGetJourneyPaymentById = async ({ user, paymentUniqueId } = {}) => {
   if (!token) throw new Error("token not found");
   const id = paymentUniqueId || jpCache.data?.[0]?.paymentUniqueId || jpCache.data?.[0]?.journeyPaymentUniqueId;
   if (!id) throw new Error("No paymentUniqueId found");
-  const result = await axios.get(`${backendURL}${JP_URL}/${id}`, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(`${backendURL}${JP_URL}/${id}`, authConfig(token)),
+    });
   console.log("✅ JourneyPayment fetched by ID:", id);
   return result.data;
 };
@@ -313,17 +371,26 @@ const testCreateJourneyPayment = async ({ user, payload } = {}) => {
   let paymentStatusUniqueId = payload?.paymentStatusUniqueId || jpCache.data?.[0]?.paymentStatusUniqueId;
   if (candidates.length === 0) { console.warn("⏩ testCreateJourneyPayment skipped — no journeyDecisionUniqueId"); return { skipped: true }; }
   if (!paymentMethodUniqueId) {
-    try { const pmRes = await axios.get(backendURL + "/api/finance/paymentMethod", authConfig(token)); const methods = pmRes?.data?.data; if (methods?.length) paymentMethodUniqueId = methods[0].paymentMethodUniqueId; } catch { /* ignore */ }
+    try { const pmRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/finance/paymentMethod", authConfig(token)),
+    }); const methods = pmRes?.data?.data; if (methods?.length) paymentMethodUniqueId = methods[0].paymentMethodUniqueId; } catch { /* ignore */ }
   }
   if (!paymentMethodUniqueId) { console.warn("⏩ testCreateJourneyPayment skipped — no paymentMethodUniqueId"); return { skipped: true }; }
   if (!paymentStatusUniqueId) {
-    try { const psRes = await axios.get(backendURL + "/api/finance/paymentStatus", authConfig(token)); const statuses = psRes?.data?.data; if (statuses?.length) paymentStatusUniqueId = statuses[0].paymentStatusUniqueId; } catch { /* ignore */ }
+    try { const psRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/finance/paymentStatus", authConfig(token)),
+    }); const statuses = psRes?.data?.data; if (statuses?.length) paymentStatusUniqueId = statuses[0].paymentStatusUniqueId; } catch { /* ignore */ }
   }
   if (!paymentStatusUniqueId) { console.warn("⏩ testCreateJourneyPayment skipped — no paymentStatusUniqueId"); return { skipped: true }; }
   for (const journeyDecisionUniqueId of candidates) {
     try {
       const defaultPayload = { journeyDecisionUniqueId, amount: 4500.0, paymentMethodUniqueId, paymentStatusUniqueId, ...payload };
-      const result = await axios.post(backendURL + JP_URL, defaultPayload, authConfig(token));
+      const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + JP_URL, defaultPayload, authConfig(token)),
+    });
       console.log("✅ JourneyPayment created:", result.data.data?.paymentUniqueId || result.data.paymentUniqueId);
       return result.data;
     } catch (err) {
@@ -346,7 +413,10 @@ const testUpdateJourneyPayment = async ({ user, paymentUniqueId, payload } = {})
   const id = paymentUniqueId || jpCache.data?.[0]?.paymentUniqueId || jpCache.data?.[0]?.journeyPaymentUniqueId;
   if (!id) throw new Error("No paymentUniqueId found to update");
   const defaultPayload = { amount: 5000.0, ...payload };
-  const result = await axios.put(`${backendURL}${JP_URL}/${id}`, defaultPayload, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(`${backendURL}${JP_URL}/${id}`, defaultPayload, authConfig(token)),
+    });
   console.log("✅ JourneyPayment updated:", id);
   return result.data;
 };
@@ -356,7 +426,10 @@ const testDeleteJourneyPayment = async ({ user, paymentUniqueId } = {}) => {
   if (!token) throw new Error("token not found");
   const id = paymentUniqueId || jpCache.data?.[0]?.paymentUniqueId || jpCache.data?.[0]?.journeyPaymentUniqueId;
   if (!id) throw new Error("No paymentUniqueId found to delete");
-  const result = await axios.delete(`${backendURL}${JP_URL}/${id}`, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(`${backendURL}${JP_URL}/${id}`, authConfig(token)),
+    });
   console.log("✅ JourneyPayment deleted:", id);
   return result.data;
 };

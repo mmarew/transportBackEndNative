@@ -5,6 +5,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const {
   CANCELED_JOURNEYS_ENDPOINTS,
 } = require("../../Routes/EndPoints/canceledJourneys.endpoints");
@@ -19,12 +21,15 @@ const testGetCanceledJourneyCountsByDate = async ({ user } = {}) => {
     // fromDate and toDate are required — use a wide range to catch all test data
     const fromDate = "2020-01-01";
     const toDate = new Date().toISOString().split("T")[0]; // today
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL +
         CANCELED_JOURNEYS_ENDPOINTS.GET_CANCELED_JOURNEY_COUNTS_BY_DATE +
         `?fromDate=${fromDate}&toDate=${toDate}`,
       authConfig(token),
-    );
+    ),
+    });
     console.log(
       "✅ Canceled journey counts by date fetched:",
       result.data?.data?.length ?? result.data?.data ?? 0,
@@ -44,11 +49,14 @@ const testGetCanceledJourneyCountsByReason = async ({ user } = {}) => {
   try {
     const token = user?.token || usersData.admin?.token;
     if (!token) throw new Error("token not found");
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL +
         CANCELED_JOURNEYS_ENDPOINTS.GET_CANCELED_JOURNEY_COUNTS_BY_REASON,
       authConfig(token),
-    );
+    ),
+    });
     console.log(
       "✅ Canceled journey counts by reason fetched:",
       result.data?.data?.length ?? result.data?.data ?? 0,
@@ -72,7 +80,10 @@ const testGetCanceledJourneyByFilter = async ({ user, filters = {} } = {}) => {
     const url = query
       ? `${CANCELED_JOURNEYS_ENDPOINTS.GET_CANCELED_JOURNEY_BY_FILTER}?${query}`
       : CANCELED_JOURNEYS_ENDPOINTS.GET_CANCELED_JOURNEY_BY_FILTER;
-    const result = await axios.get(backendURL + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
     console.log(
       "✅ Canceled journeys (admin filter) fetched:",
       result.data?.data?.length ?? 0,
@@ -96,7 +107,10 @@ const testGetUserByFilterDetailed = async ({ user, filters = {} } = {}) => {
     const url = query
       ? `${USER_ENDPOINTS.GET_USER_BY_FILTER_DETAILED}?${query}`
       : USER_ENDPOINTS.GET_USER_BY_FILTER_DETAILED;
-    const result = await axios.get(backendURL + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
     console.log(
       "✅ Users (detailed filter) fetched:",
       result.data?.data?.length ?? 0,
@@ -116,10 +130,13 @@ const testGetOnlineDrivers = async ({ user } = {}) => {
   try {
     const token = user?.token || usersData.admin?.token;
     if (!token) throw new Error("token not found");
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + ADMIN_ENDPOINTS.GET_ONLINE_DRIVERS,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ Online drivers fetched:", result.data?.data?.length ?? 0);
     return result.data;
   } catch (error) {
@@ -135,10 +152,13 @@ const testGetOfflineDrivers = async ({ user } = {}) => {
   try {
     const token = user?.token || usersData.admin?.token;
     if (!token) throw new Error("token not found");
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + ADMIN_ENDPOINTS.GET_OFFLINE_DRIVERS,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ Offline drivers fetched:", result.data?.data?.length ?? 0);
     return result.data;
   } catch (error) {
@@ -154,10 +174,13 @@ const testGetAllActiveDrivers = async ({ user } = {}) => {
   try {
     const token = user?.token || usersData.admin?.token;
     if (!token) throw new Error("token not found");
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + ADMIN_ENDPOINTS.GET_ALL_ACTIVE_DRIVERS,
       authConfig(token),
-    );
+    ),
+    });
     console.log(
       "✅ All active drivers fetched:",
       result.data?.data?.length ?? 0,

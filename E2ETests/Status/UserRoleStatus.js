@@ -1,3 +1,5 @@
+"use strict";
+
 // CRUD for UserRoleStatus
 // System-managed status records for each user-role combination.
 // Tracks the current status (active, inactive, banned) of a user in a given role.
@@ -7,6 +9,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const BASE_URL = "/api/admin/userRoleStatus";
 const cache = { data: null };
@@ -16,12 +20,14 @@ const testGetUserRoleStatusCurrent = async ({ user } = {}) => {
   try {
     const token = user?.token || usersData.admin?.token;
     if (!token) throw new Error("token not found");
-    const result = await axios.get(backendURL + BASE_URL + "/current", authConfig(token));
-    console.log("✅ UserRoleStatus current fetched:", result.data.data?.length ?? 0);
+    const result = await expectSuccess({
+      label: "user role status current fetched",
+      run: () => axios.get(backendURL + BASE_URL + "/current", authConfig(token)),
+    });
+    assert.Exists(result.data, "user role status response missing");
     cache.data = result.data.data;
     return result.data;
   } catch (error) {
-    console.error("❌ testGetUserRoleStatusCurrent:", error.response?.data?.error || error.message);
     throw error;
   }
 };
@@ -33,14 +39,17 @@ const testGetUserRoleStatusByPhone = async ({ user, phone } = {}) => {
     if (!token) throw new Error("token not found");
     const targetPhone = phone || usersData.driver?.phoneNumber;
     if (!targetPhone) throw new Error("phone not found");
-    const result = await axios.get(
-      `${backendURL}${BASE_URL}/byPhone?phone=${encodeURIComponent(targetPhone)}`,
-      authConfig(token)
-    );
-    console.log("✅ UserRoleStatus by phone fetched");
+    const result = await expectSuccess({
+      label: "user role status by phone fetched",
+      run: () =>
+        axios.get(
+          `${backendURL}${BASE_URL}/byPhone?phone=${encodeURIComponent(targetPhone)}`,
+          authConfig(token),
+        ),
+    });
+    assert.Exists(result.data, "user role status response missing");
     return result.data;
   } catch (error) {
-    console.error("❌ testGetUserRoleStatusByPhone:", error.response?.data?.error || error.message);
     throw error;
   }
 };
@@ -56,12 +65,13 @@ const testUpdateUserRoleStatus = async ({ user, userUniqueId, payload } = {}) =>
       console.warn("⏩ testUpdateUserRoleStatus skipped — no userUniqueId available");
       return { skipped: true };
     }
-    const defaultPayload = { ...payload, roleId: 2, newStatusId: 1, phoneNumber: usersData.driver.phoneNumber}; // activate driver
-    const result = await axios.put(`${backendURL}${BASE_URL}/${targetUserUniqueId}`, defaultPayload, authConfig(token));
-    console.log("✅ UserRoleStatus updated for user:", targetUserUniqueId);
-    return result.data;
+    const defaultPayload = { ...payload, roleId: 2, newStatusId: 1, phoneNumber: usersData.driver.phoneNumber }; // activate driver
+    await expectSuccess({
+      label: "user role status updated",
+      run: () => axios.put(`${backendURL}${BASE_URL}/${targetUserUniqueId}`, defaultPayload, authConfig(token)),
+    });
+    return { userUniqueId: targetUserUniqueId };
   } catch (error) {
-    console.error("❌ testUpdateUserRoleStatus:", error.response?.data?.error || error.message);
     throw error;
   }
 };

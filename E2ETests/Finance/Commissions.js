@@ -2,6 +2,8 @@ const axios = require("axios");
 const { v4: uuidv4 } = require("uuid");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 // ── Commission ──────────────────────────────────────────────────────────────────
 const COMM_URL = "/api/finance/commission";
@@ -13,14 +15,17 @@ const seedDriverBalance = async () => {
     if (!token) return false;
     const driverId = usersData?.driver?.accountData?.userData?.userUniqueId;
     if (!driverId) return false;
-    const result = await axios.post(backendURL + "/api/finance/userBalance", {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + "/api/finance/userBalance", {
       amount: 50000,
       driverUniqueId: driverId,
       userUniqueId: driverId,
       addOrDeduct: "add",
       transactionType: "Deposit",
       transactionUniqueId: uuidv4(),
-    }, authConfig(token));
+    }, authConfig(token)),
+    });
     return result.data;
   } catch (error) {
     console.warn("⚠️  seedDriverBalance:", error.response?.data?.error || error.message);
@@ -33,7 +38,10 @@ const testGetCommissions = async ({ user, filters = {} } = {}) => {
   if (!token) throw new Error("token not found");
   const query = new URLSearchParams(filters).toString();
   const url = query ? `${COMM_URL}?${query}` : COMM_URL;
-  const result = await axios.get(backendURL + url, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
   console.log("✅ Commissions fetched:", result.data.data?.length ?? 0);
   commCache.data = result.data.data;
   return result.data;
@@ -50,7 +58,10 @@ const testCreateCommission = async ({ user, payload } = {}) => {
   const candidates = [];
   const cached = payload?.journeyDecisionUniqueId || usersData?.driver?.lastJourneyDecisionUniqueId || usersData?.driver?.journeyStatus?.uniqueIds?.journeyDecisionUniqueId;
   try {
-    const list = await axios.get(backendURL + "/api/user/getJourneyDecision4AllOrSingleUser?journeyStatusId=6&limit=10", authConfig(token));
+    const list = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/user/getJourneyDecision4AllOrSingleUser?journeyStatusId=6&limit=10", authConfig(token)),
+    });
     const data = list?.data?.data || list?.data?.formattedData || [];
     for (const d of data) {
       const id = d?.journeyDecisionUniqueId || d?.journeyDecisionId;
@@ -71,7 +82,10 @@ const testCreateCommission = async ({ user, payload } = {}) => {
   for (const journeyDecisionUniqueId of candidates) {
     try {
       const defaultPayload = { journeyDecisionUniqueId, commissionAmount: 250.0, ...payload };
-      const result = await axios.post(backendURL + COMM_URL, defaultPayload, authConfig(token));
+      const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + COMM_URL, defaultPayload, authConfig(token)),
+    });
       console.log("✅ Commission created:", result.data.data?.commissionUniqueId || result.data.commissionUniqueId);
       return result.data;
     } catch (err) {
@@ -94,7 +108,10 @@ const testUpdateCommission = async ({ user, id, payload } = {}) => {
   const commissionId = id || commCache.data?.[0]?.commissionUniqueId || commCache.data?.[0]?.id;
   if (!commissionId) throw new Error("No commission ID found to update");
   const defaultPayload = { commissionAmount: 300.0, ...payload };
-  const result = await axios.put(`${backendURL}${COMM_URL}/${commissionId}`, defaultPayload, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(`${backendURL}${COMM_URL}/${commissionId}`, defaultPayload, authConfig(token)),
+    });
   console.log("✅ Commission updated:", commissionId);
   return result.data;
 };
@@ -104,7 +121,10 @@ const testDeleteCommission = async ({ user, id } = {}) => {
   if (!token) throw new Error("token not found");
   const commissionId = id || commCache.data?.[0]?.commissionUniqueId || commCache.data?.[0]?.id;
   if (!commissionId) throw new Error("No commission ID found to delete");
-  const result = await axios.delete(`${backendURL}${COMM_URL}/${commissionId}`, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(`${backendURL}${COMM_URL}/${commissionId}`, authConfig(token)),
+    });
   console.log("✅ Commission deleted:", commissionId);
   return result.data;
 };
@@ -132,7 +152,10 @@ const crCache = { data: null };
 const testGetCommissionRates = async ({ user } = {}) => {
   const token = user?.token || usersData.admin?.token;
   if (!token) throw new Error("token not found");
-  const result = await axios.get(backendURL + CR_URL, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + CR_URL, authConfig(token)),
+    });
   console.log("✅ CommissionRates fetched:", result.data.data?.length ?? 0);
   crCache.data = result.data.data;
   return result.data;
@@ -142,7 +165,10 @@ const testCreateCommissionRate = async ({ user, payload } = {}) => {
   const token = user?.token || usersData.admin?.token;
   if (!token) throw new Error("token not found");
   const defaultPayload = { commissionRate: 5.5, commissionRateEffectiveDate: "2026-01-01", commissionRateExpirationDate: "2030-12-31", ...payload };
-  const result = await axios.post(backendURL + CR_URL, defaultPayload, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + CR_URL, defaultPayload, authConfig(token)),
+    });
   console.log("✅ CommissionRate created:", result.data.commissionRateUniqueId || result.data.data?.commissionRateUniqueId);
   return result.data;
 };
@@ -153,7 +179,10 @@ const testUpdateCommissionRate = async ({ user, commissionRateUniqueId, payload 
   const id = commissionRateUniqueId || crCache.data?.[0]?.commissionRateUniqueId;
   if (!id) throw new Error("No commissionRateUniqueId found to update");
   const defaultPayload = { commissionRate: 6.0, ...payload };
-  const result = await axios.put(`${backendURL}${CR_URL}/${id}`, defaultPayload, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(`${backendURL}${CR_URL}/${id}`, defaultPayload, authConfig(token)),
+    });
   console.log("✅ CommissionRate updated:", id);
   return result.data;
 };
@@ -163,7 +192,10 @@ const testDeleteCommissionRate = async ({ user, commissionRateUniqueId } = {}) =
   if (!token) throw new Error("token not found");
   const id = commissionRateUniqueId || crCache.data?.[0]?.commissionRateUniqueId;
   if (!id) throw new Error("No commissionRateUniqueId found to delete");
-  const result = await axios.delete(`${backendURL}${CR_URL}/${id}`, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(`${backendURL}${CR_URL}/${id}`, authConfig(token)),
+    });
   console.log("✅ CommissionRate deleted:", id);
   return result.data;
 };
@@ -191,7 +223,10 @@ const csCache = { data: null };
 const testGetCommissionStatuses = async ({ user } = {}) => {
   const token = user?.token || usersData.admin?.token;
   if (!token) throw new Error("token not found");
-  const result = await axios.get(backendURL + CS_URL, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + CS_URL, authConfig(token)),
+    });
   console.log("✅ CommissionStatuses fetched:", result.data.data?.length ?? 0);
   csCache.data = result.data.data;
   return result.data;
@@ -200,7 +235,10 @@ const testGetCommissionStatuses = async ({ user } = {}) => {
 const testCreateCommissionStatus = async ({ user, payload }) => {
   const token = user?.token || usersData.admin?.token;
   if (!token) throw new Error("token not found");
-  const result = await axios.post(backendURL + CS_URL, payload, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + CS_URL, payload, authConfig(token)),
+    });
   console.log("✅ CommissionStatus created:", result.data.data?.commissionStatusUniqueId);
   return result.data.data;
 };
@@ -210,7 +248,10 @@ const testUpdateCommissionStatus = async ({ user, uniqueId, payload }) => {
   if (!token) throw new Error("token not found");
   const id = uniqueId || csCache.data?.[0]?.commissionStatusUniqueId;
   if (!id) throw new Error("No ID found to update");
-  const result = await axios.put(`${backendURL}${CS_URL}/${id}`, payload, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(`${backendURL}${CS_URL}/${id}`, payload, authConfig(token)),
+    });
   console.log("✅ CommissionStatus updated:", id);
   return result.data;
 };
@@ -220,7 +261,10 @@ const testDeleteCommissionStatus = async ({ user, uniqueId }) => {
   if (!token) throw new Error("token not found");
   const id = uniqueId || csCache.data?.[0]?.commissionStatusUniqueId;
   if (!id) throw new Error("No ID found to delete");
-  const result = await axios.delete(`${backendURL}${CS_URL}/${id}`, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(`${backendURL}${CS_URL}/${id}`, authConfig(token)),
+    });
   console.log("✅ CommissionStatus deleted:", id);
   return result.data;
 };
@@ -254,7 +298,10 @@ const testGetDriverEarnings = async ({ user, filters = {} } = {}) => {
   const driverUniqueId = filters?.driverUniqueId || usersData?.driver?.accountData?.userData?.userUniqueId || "self";
   const defaultFilters = { driverUniqueId, limit: 10, ...filters };
   const query = new URLSearchParams(defaultFilters).toString();
-  const result = await axios.get(backendURL + `${DE_URL}?${query}`, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + `${DE_URL}?${query}`, authConfig(token)),
+    });
   console.log("✅ DriverEarnings fetched:", result.data.data?.length ?? 0);
   if (result.data.data?.length) {
     const sample = result.data.data[0];

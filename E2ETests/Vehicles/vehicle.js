@@ -3,6 +3,8 @@ const fs = require("fs");
 const path = require("path");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 // ── Helpers ──────────────────────────────────────────────────────────────────────
 
@@ -26,7 +28,10 @@ const createVehicle = async (token) => {
   }
   const config = authConfig(token);
   try {
-    const vehicleTypes = await axios.get(backendURL + "/api/admin/vehicleTypes", config);
+    const vehicleTypes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/admin/vehicleTypes", config),
+    });
     const vehicleTypeUniqueId = vehicleTypes.data.data[0].vehicleTypeUniqueId;
     const payload = {
       licensePlate: String(Date.now()).slice(-6),
@@ -44,7 +49,10 @@ const createVehicle = async (token) => {
 const getRequirementOfVehicleDocument = async (token) => {
   const config = authConfig(token);
   try {
-    const res = await axios.get(backendURL + "/api/RoleDocumentRequirements?roleId=9", config);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/RoleDocumentRequirements?roleId=9", config),
+    });
     console.log("✅ Vehicle Document Requirements fetched");
     return res.data;
   } catch (error) {
@@ -134,8 +142,11 @@ const testUpdateVehicleType = async ({ user, vehicleTypeUniqueId, payload } = {}
     const form = new FormData();
     form.append("vehicleTypeDescription", payload?.vehicleTypeDescription || "Updated E2E test vehicle type");
     if (payload?.vehicleTypeName) form.append("vehicleTypeName", payload.vehicleTypeName);
-    const result = await axios.put(`${backendURL}/api/admin/vehicleTypes/${id}`, form, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(`${backendURL}/api/admin/vehicleTypes/${id}`, form, {
       headers: { Authorization: "Bearer " + token },
+    }),
     });
     console.log("✅ VehicleType updated:", id);
     return result.data;

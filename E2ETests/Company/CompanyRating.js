@@ -4,6 +4,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const BASE_URL = "/api/company/ratings";
 const cache = { data: null };
@@ -14,7 +16,10 @@ const testGetCompanyRatings = async ({ user, filters = {} } = {}) => {
     if (!token) throw new Error("token not found");
     const query = new URLSearchParams(filters).toString();
     const url = query ? `${BASE_URL}?${query}` : BASE_URL;
-    const result = await axios.get(backendURL + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
     console.log("✅ CompanyRatings fetched:", result.data.data?.length ?? 0);
     cache.data = result.data.data;
     return result.data;
@@ -35,10 +40,13 @@ const testGetCompanyAverageRating = async ({ user, companyUniqueId } = {}) => {
       companyUniqueId ||
       usersData?.companyAdmin?.companies?.[0]?.companyUniqueId;
     if (!id) throw new Error("No companyUniqueId found for average rating");
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       `${backendURL}${BASE_URL}/average/${id}`,
       authConfig(token),
-    );
+    ),
+    });
     console.log(
       "✅ CompanyAverageRating fetched:",
       result.data.data?.averageRating ?? result.data.averageRating,
@@ -77,11 +85,14 @@ const testCreateCompanyRating = async ({ user, payload } = {}) => {
       comment: "E2E test — excellent service",
       ...payload,
     };
-    const result = await axios.post(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + BASE_URL,
       defaultPayload,
       authConfig(token),
-    );
+    ),
+    });
     console.log(
       "✅ CompanyRating created:",
       result.data.data?.companyRatingUniqueId ||
@@ -112,11 +123,14 @@ const testUpdateCompanyRating = async ({
       comment: "Updated E2E rating comment",
       ...payload,
     };
-    const result = await axios.put(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       `${backendURL}${BASE_URL}/${id}`,
       defaultPayload,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ CompanyRating updated:", id);
     return result.data;
   } catch (error) {
@@ -137,10 +151,13 @@ const testDeleteCompanyRating = async ({
     if (!token) throw new Error("token not found");
     const id = companyRatingUniqueId || cache.data?.[0]?.companyRatingUniqueId;
     if (!id) throw new Error("No companyRatingUniqueId found to delete");
-    const result = await axios.delete(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
       `${backendURL}${BASE_URL}/${id}`,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ CompanyRating deleted:", id);
     return result.data;
   } catch (error) {

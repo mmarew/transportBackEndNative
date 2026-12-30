@@ -4,6 +4,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const BASE_URL = "/api/company/roles";
 const cache = { data: null };
@@ -14,7 +16,10 @@ const testGetCompanyRoles = async ({ user, filters = {} } = {}) => {
     if (!token) throw new Error("token not found");
     const query = new URLSearchParams(filters).toString();
     const url = query ? `${BASE_URL}?${query}` : BASE_URL;
-    const result = await axios.get(backendURL + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
     console.log("✅ CompanyRoles fetched:", result.data.data?.length ?? 0);
     cache.data = result.data.data;
     return result.data;
@@ -33,10 +38,13 @@ const testGetCompanyRoleById = async ({ user, companyRoleUniqueId } = {}) => {
     if (!token) throw new Error("token not found");
     const id = companyRoleUniqueId || cache.data?.[0]?.companyRoleUniqueId;
     if (!id) throw new Error("No companyRoleUniqueId found");
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       `${backendURL}${BASE_URL}/${id}`,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ CompanyRole fetched by ID:", id);
     return result.data;
   } catch (error) {
@@ -57,11 +65,14 @@ const testCreateCompanyRole = async ({ user, payload } = {}) => {
       companyRoleDescription: "E2E test company role",
       ...payload,
     };
-    const result = await axios.post(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + BASE_URL,
       defaultPayload,
       authConfig(token),
-    );
+    ),
+    });
     console.log(
       "✅ CompanyRole created:",
       result.data.data?.companyRoleUniqueId || result.data.companyRoleUniqueId,
@@ -91,11 +102,14 @@ const testUpdateCompanyRole = async ({
       companyRoleDescription: "Updated description",
       ...payload,
     };
-    const result = await axios.put(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       `${backendURL}${BASE_URL}/${id}`,
       defaultPayload,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ CompanyRole updated:", id);
     return result.data;
   } catch (error) {
@@ -113,10 +127,13 @@ const testDeleteCompanyRole = async ({ user, companyRoleUniqueId } = {}) => {
     if (!token) throw new Error("token not found");
     const id = companyRoleUniqueId || cache.data?.[0]?.companyRoleUniqueId;
     if (!id) throw new Error("No companyRoleUniqueId found to delete");
-    const result = await axios.delete(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
       `${backendURL}${BASE_URL}/${id}`,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ CompanyRole deleted:", id);
     return result.data;
   } catch (error) {

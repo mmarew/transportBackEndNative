@@ -1,4 +1,6 @@
 const axios = require("axios");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { backendURL, usersData, unAuthorizedDriver } = require("../constants");
 const { ADMIN_ENDPOINTS } = require("../../Routes/EndPoints/admin.endpoints");
 
@@ -19,7 +21,9 @@ const fetchUnAuthorizedDrivers = async () => {
   }
 
   try {
-    const resultsOfUnAuthorizedDriver = await axios.get(
+    const resultsOfUnAuthorizedDriver = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL +
         ADMIN_ENDPOINTS.GET_UNAUTHORIZED_DRIVER +
         "?phone=" +
@@ -29,7 +33,8 @@ const fetchUnAuthorizedDrivers = async () => {
           Authorization: `Bearer ${usersData?.admin?.token}`,
         },
       },
-    );
+    ),
+    });
     console.log("✅ Unauthorized drivers fetched successfully");
     unAuthorizedDriver.driver = resultsOfUnAuthorizedDriver?.data;
     console.log(

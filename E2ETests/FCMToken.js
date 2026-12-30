@@ -1,4 +1,6 @@
 const axios = require("axios");
+const { assert } = require("./Assert");
+const { expectSuccess } = require("./Expect");
 const { backendURL, usersData } = require("./constants");
 const { authConfig } = require("./Utils");
 const { report } = require("./Reporter");
@@ -19,11 +21,14 @@ const testUpsertFCMToken = async () => {
   if (!token) return report.skip("POST /api/user/upsertFCMToken", "no driver token");
   console.log("\n── POST /api/user/upsertFCMToken ──");
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/api/user/upsertFCMToken",
       { FCMToken: "e2e-test-token-" + Date.now(), platform: "android" },
       authConfig(token),
-    );
+    ),
+    });
     createdFCMTokenId = res.data?.data?.deviceTokenUniqueId || res.data?.data?.token || res.data?.data?.[0]?.deviceTokenUniqueId;
     report.pass(`POST /api/user/upsertFCMToken — ${res.data?.message || "ok"}`);
   } catch (err) {
@@ -36,10 +41,13 @@ const testGetFCMToken = async () => {
   if (!token || !createdFCMTokenId) return report.skip("GET /api/user/getFCMToken/:id", "no token or no created FCM id");
   console.log("\n── GET /api/user/getFCMToken/:id ──");
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + `/api/user/getFCMToken/${createdFCMTokenId}`,
       authConfig(token),
-    );
+    ),
+    });
     report.pass(`GET /api/user/getFCMToken/:id — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("GET /api/user/getFCMToken/:id", errMsg(err));
@@ -51,11 +59,14 @@ const testUpdateFCMToken = async () => {
   if (!token || !createdFCMTokenId) return report.skip("PUT /api/user/updateFCMToken/:id", "no token or no created FCM id");
   console.log("\n── PUT /api/user/updateFCMToken/:id ──");
   try {
-    const res = await axios.put(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       backendURL + `/api/user/updateFCMToken/${createdFCMTokenId}`,
       { token: "e2e-updated-token-" + Date.now() },
       authConfig(token),
-    );
+    ),
+    });
     report.pass(`PUT /api/user/updateFCMToken — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("PUT /api/user/updateFCMToken", errMsg(err));
@@ -67,10 +78,13 @@ const testDeleteFCMToken = async () => {
   if (!token || !createdFCMTokenId) return report.skip("DELETE /api/user/deleteFCMToken/:id", "no token or no created FCM id");
   console.log("\n── DELETE /api/user/deleteFCMToken/:id ──");
   try {
-    const res = await axios.delete(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
       backendURL + `/api/user/deleteFCMToken/${createdFCMTokenId}`,
       authConfig(token),
-    );
+    ),
+    });
     report.pass(`DELETE /api/user/deleteFCMToken — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("DELETE /api/user/deleteFCMToken", errMsg(err));

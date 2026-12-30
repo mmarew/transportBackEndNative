@@ -2,6 +2,8 @@ const axios = require("axios");
 const { v4: uuidv4 } = require("uuid");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const {
   testGetFinancialInstitutionAccounts,
   testCreateFinancialInstitutionAccount,
@@ -14,10 +16,13 @@ const cache = { data: null };
 const getDriverBalance = async () => {
   const token = usersData?.driver?.token;
   if (!token) throw new Error("driver token not found");
-  const res = await axios.get(backendURL + "/api/finance/userBalance", {
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/finance/userBalance", {
     ...authConfig(token),
     params: { userUniqueId: "self" },
-  });
+  }),
+    });
   const rows = res.data?.data || [];
   return rows.length ? Number(rows[0]?.netBalance || 0) : 0;
 };
@@ -50,7 +55,9 @@ const fundDriverWallet = async ({ depositAmount = 10000 } = {}) => {
   const depositSourceUniqueId = sources?.data?.[0]?.depositSourceUniqueId;
   if (!depositSourceUniqueId) throw new Error("no deposit source available");
 
-  const created = await axios.post(
+  const created = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + "/api/finance/userDeposit",
     {
       depositAmount,
@@ -59,7 +66,8 @@ const fundDriverWallet = async ({ depositAmount = 10000 } = {}) => {
       depositURL: "www.example.com?depositUUID=" + uuidv4(),
     },
     authConfig(driverToken),
-  );
+  ),
+    });
   const userDepositUniqueId =
     created?.data?.data?.userDepositUniqueId || created?.data?.userDepositUniqueId;
   if (!userDepositUniqueId)
@@ -83,7 +91,10 @@ const testGetUserRefunds = async ({ user, filters = {} } = {}) => {
   if (!token) throw new Error("token not found");
   const query = new URLSearchParams(filters).toString();
   const url = query ? `${URL}?${query}` : URL;
-  const result = await axios.get(backendURL + url, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
   console.log("✅ UserRefunds fetched:", result.data.data?.length ?? 0);
   cache.data = result.data.data;
   return result.data;
@@ -95,7 +106,10 @@ const testCreateUserRefund = async ({ user, payload } = {}) => {
   const userUniqueId = usersData?.driver?.accountData?.userData?.userUniqueId;
   if (!userUniqueId) throw new Error("Driver userUniqueId not found");
   const defaultPayload = { refundAmount: 50.0, refundReason: "E2E test refund request", ...payload };
-  const result = await axios.post(`${backendURL}${URL}/${userUniqueId}`, defaultPayload, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(`${backendURL}${URL}/${userUniqueId}`, defaultPayload, authConfig(token)),
+    });
   console.log("✅ UserRefund created:", result.data.data?.userRefundUniqueId || result.data.userRefundUniqueId);
   return result.data;
 };
@@ -106,7 +120,10 @@ const testUpdateUserRefund = async ({ user, userRefundUniqueId, payload } = {}) 
   const id = userRefundUniqueId || cache.data?.[0]?.userRefundUniqueId;
   if (!id) throw new Error("No userRefundUniqueId found to update");
   const defaultPayload = { refundStatus: "approved", ...payload };
-  const result = await axios.patch(`${backendURL}${URL}/${id}`, defaultPayload, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(`${backendURL}${URL}/${id}`, defaultPayload, authConfig(token)),
+    });
   console.log("✅ UserRefund updated:", id);
   return result.data;
 };
@@ -116,7 +133,10 @@ const testDeleteUserRefund = async ({ user, userRefundUniqueId } = {}) => {
   if (!token) throw new Error("token not found");
   const id = userRefundUniqueId || cache.data?.[0]?.userRefundUniqueId;
   if (!id) throw new Error("No userRefundUniqueId found to delete");
-  const result = await axios.delete(`${backendURL}${URL}/${id}`, authConfig(token));
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(`${backendURL}${URL}/${id}`, authConfig(token)),
+    });
   console.log("✅ UserRefund deleted:", id);
   return result.data;
 };

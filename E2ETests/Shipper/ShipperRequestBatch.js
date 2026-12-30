@@ -6,7 +6,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
-const { armExpect, disarmExpect } = require("../Expect");
+const { assert } = require("../Assert");
+const { armExpect, disarmExpect, expectSuccess } = require("../Expect");
 
 const BASE_URL = "/api/shipperRequestBatch";
 const cache = { data: null };
@@ -18,7 +19,10 @@ const testGetShipperRequestBatches = async ({ user, filters = {} } = {}) => {
     if (!token) throw new Error("token not found");
     const query = new URLSearchParams(filters).toString();
     const url = query ? `${BASE_URL}?${query}` : BASE_URL;
-    const result = await axios.get(backendURL + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
     const list = result.data?.data || result.data;
     console.log("✅ ShipperRequestBatches fetched:", Array.isArray(list) ? list.length : 0);
     cache.data = Array.isArray(list) ? list : [];
@@ -40,7 +44,10 @@ const testGetBatchSlots = async ({ user, batchUniqueId } = {}) => {
       return { skipped: true };
     }
     const url = BASE_URL + `/${id}/slots`;
-    const result = await axios.get(backendURL + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
     const slots = result.data?.data || [];
     cache.slots = Array.isArray(slots) ? slots : [];
     console.log("✅ Batch slots fetched:", cache.slots.length);
@@ -72,10 +79,13 @@ const cancelCandidateBatches = async (token) => {
   for (const b of owned) {
     const id = b?.batchUniqueId || b?.shipperRequestBatchUniqueId;
     try {
-      const res = await axios.get(
+      const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
         backendURL + `${BASE_URL}/${id}/slots?cancellable=true&limit=1`,
         authConfig(token),
-      );
+      ),
+    });
       const slots = res.data?.data || [];
       if (Array.isArray(slots) && slots.length > 0) cancellable.push(b);
     } catch {
@@ -153,7 +163,10 @@ const testPartialCancelBatch = async ({ user, batchUniqueId, payload } = {}) => 
       urlIncludes: "/partialCancel",
     });
     try {
-      const result = await axios.put(backendURL + url, defaultPayload, authConfig(token));
+      const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(backendURL + url, defaultPayload, authConfig(token)),
+    });
       cache.partialCanceledId = id;
       console.log("✅ Batch partially canceled:", id);
       return result.data;

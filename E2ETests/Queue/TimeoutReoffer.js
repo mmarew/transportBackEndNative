@@ -19,6 +19,8 @@
 const axios = require("axios");
 const { backendURL, usersData, journeyStatusMap } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { pool } = require("../../Middleware/Database.config");
 const { report } = require("../Reporter");
 const { queueState } = require("./state");
@@ -294,10 +296,13 @@ const testTQ44CheckoutReoffers = async () => {
       throw new Error(`d2 should hold the offer before checkout: ${JSON.stringify(holder)}`);
     }
 
-    const res = await axios.delete(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
       backendURL + `/api/queue/driver/checkout?queueOrganizationUniqueId=${orgUniqueId}`,
       authConfig(driverToken("queueDriver2")),
-    );
+    ),
+    });
     if (res.status !== 200) {
       throw new Error(`checkout failed: ${res.status} ${JSON.stringify(res.data)}`);
     }
@@ -377,10 +382,13 @@ const testTQ45WholeJobCancel = async () => {
 
 const testTQ46HistoryNewValue = async ({ queueUniqueId }) => {
   try {
-    const history = await axios.get(
+    const history = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + `/api/queue/entry/${queueUniqueId}/history`,
       authConfig(usersData?.supperAdmin?.token),
-    );
+    ),
+    });
     const rows = history?.data?.data || history?.data || [];
     if (!Array.isArray(rows) || rows.length === 0) {
       throw new Error("no history rows returned");

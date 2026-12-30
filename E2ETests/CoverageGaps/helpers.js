@@ -4,6 +4,8 @@ const axios = require("axios");
 const { v4: uuidv4 } = require("uuid");
 const { backendURL, usersData, usersRoles } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 const { ensureUser } = require("../Auth/ensureUser");
 const { pool } = require("../../Middleware/Database.config");
@@ -57,10 +59,13 @@ const companyContext = async () => {
   let companyUniqueId = companies?.[0]?.companyUniqueId;
   if (!companyUniqueId && token) {
     try {
-      const res = await axios.get(
+      const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
         backendURL + "/api/company/companies",
         authConfig(token),
-      );
+      ),
+    });
       companies = res?.data?.data || [];
       if (Array.isArray(companies) && companies.length > 0) {
         usersData.companyAdmin.companies = companies;

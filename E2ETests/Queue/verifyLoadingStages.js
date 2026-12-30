@@ -13,6 +13,8 @@
 // Standalone: node E2ETests/Queue/verifyLoadingStages.js  (backend must run on :3000)
 
 const axios = require("axios");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const FormData = require("form-data");
 const { backendURL, usersData, journeyStatusMap } = require("../constants");
 const { pool } = require("../../Middleware/Database.config");

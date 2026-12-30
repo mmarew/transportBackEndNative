@@ -21,8 +21,9 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { armExpect, disarmExpect, expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
-const { armExpect, disarmExpect } = require("../Expect");
 
 const ADMIN_REFERENCE_DATA_GET_PATHS = [
   "/api/admin/tariffRateForVehicleType",
@@ -70,7 +71,10 @@ const callGet = async (path, token, expectStatus) => {
     urlIncludes: path,
   });
   try {
-    const res = await axios.get(backendURL + path, authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + path, authConfig(token)),
+    });
     if (!expectStatus.includes(res.status)) {
       throw new Error(`expected ${expectStatus.join("/")}, got success (${res.status})`);
     }

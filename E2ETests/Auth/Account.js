@@ -4,6 +4,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const {
   ACCOUNT_ENDPOINTS,
 } = require("../../Routes/EndPoints/account.endpoints");
@@ -43,7 +45,10 @@ const testGetAccountData = async ({
   }
 
   try {
-    const result = await axios.get(backendURL + endpoint, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + endpoint, authConfig(token)),
+    });
     console.log(`✅ Account data fetched (${userType})`);
     usersData[userType].accountData = result.data;
     return result.data;
@@ -68,12 +73,15 @@ const testGetAccountStatus = async ({ userType = "driver" } = {}) => {
   }
 
   try {
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL +
         ACCOUNT_ENDPOINTS.ACCOUNT_STATUS +
         `?roleId=${userData.roleId}&phoneNumber=${encodeURIComponent(userData.phoneNumber)}`,
       authConfig(token),
-    );
+    ),
+    });
     console.log(
       `✅ Account status (${userType}):`,
       result.data?.data?.currentStatusName ?? result.data?.status ?? "OK",

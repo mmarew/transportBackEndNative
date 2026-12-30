@@ -6,6 +6,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const {
   SMS_SENDER_ENDPOINTS,
 } = require("../../Routes/EndPoints/smsSender.endpoints");
@@ -19,10 +21,13 @@ const testGetSMSSenders = async ({ user } = {}) => {
     const token = user?.token || usersData.admin?.token;
     if (!token) throw new Error("token not found");
 
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       BASE + SMS_SENDER_ENDPOINTS.GET_ALL_SMS_SENDERS,
       authConfig(token),
-    );
+    ),
+    });
     const list = result.data?.data || result.data;
     console.log("✅ SMSSenders fetched:", Array.isArray(list) ? list.length : 1);
     cache.data = Array.isArray(list) ? list : [list];
@@ -49,11 +54,14 @@ const testCreateSMSSender = async ({ user, payload } = {}) => {
       ...payload,
     };
 
-    const result = await axios.post(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       BASE + SMS_SENDER_ENDPOINTS.CREATE_SMS_SENDER,
       defaultPayload,
       authConfig(token),
-    );
+    ),
+    });
     const id =
       result.data?.data?.SMSSenderId ||
       result.data?.SMSSenderId ||
@@ -80,7 +88,10 @@ const testGetSMSSenderById = async ({ user, id } = {}) => {
     if (!senderId) throw new Error("No SMS sender ID available");
 
     const url = SMS_SENDER_ENDPOINTS.GET_SMS_SENDER_BY_ID.replace(":id", senderId);
-    const result = await axios.get(BASE + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(BASE + url, authConfig(token)),
+    });
     console.log("✅ SMSSender fetched by ID:", senderId);
     return result.data;
   } catch (error) {
@@ -109,7 +120,10 @@ const testUpdateSMSSender = async ({ user, id, payload } = {}) => {
       ...payload,
     };
 
-    const result = await axios.put(BASE + url, defaultPayload, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(BASE + url, defaultPayload, authConfig(token)),
+    });
     console.log("✅ SMSSender updated:", senderId);
     return result.data;
   } catch (error) {
@@ -131,7 +145,10 @@ const testDeleteSMSSender = async ({ user, id } = {}) => {
     if (!senderId) throw new Error("No SMS sender ID available");
 
     const url = SMS_SENDER_ENDPOINTS.DELETE_SMS_SENDER.replace(":id", senderId);
-    const result = await axios.delete(BASE + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(BASE + url, authConfig(token)),
+    });
     console.log("✅ SMSSender deleted:", senderId);
     return result.data;
   } catch (error) {

@@ -351,6 +351,11 @@ const runReceiptTests = async () => {
         AND r.transactionType = 'JOB_COMPLETION'
       WHERE j.journeyStatusId = 9 AND r.jobReciteId IS NULL
         AND COALESCE(sr.targetCompanyUniqueId, srb.targetCompanyUniqueId, cbr.companyUniqueId) IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM CompanyIncome ci
+          JOIN JobRecite jr ON jr.companyIncomeUniqueId = ci.companyIncomeUniqueId
+          WHERE ci.journeyUniqueId = j.journeyUniqueId AND jr.receiptStatus <> 'voided'
+        )
       LIMIT 1`,
   );
   if (!journeys?.length) {
@@ -358,16 +363,25 @@ const runReceiptTests = async () => {
   } else {
     const journeyUniqueId = journeys[0].journeyUniqueId;
     const platformReceiptNumber = `JR-PLATFORM-${Date.now()}`;
-    const platformRes = await axios.post(
-      RECEIPTS_URL + "/generate",
-      {
-        jobSource: "PLATFORM_JOURNEY",
-        journeyUniqueId,
-        receiptNumber: platformReceiptNumber,
-        customerTin: "shipper_dont_have_tin",
-      },
-      authConfig(superToken),
-    );
+    let platformRes;
+    try {
+      platformRes = await axios.post(
+        RECEIPTS_URL + "/generate",
+        {
+          jobSource: "PLATFORM_JOURNEY",
+          journeyUniqueId,
+          receiptNumber: platformReceiptNumber,
+          customerTin: "shipper_dont_have_tin",
+        },
+        authConfig(superToken),
+      );
+    } catch (genErr) {
+      if (genErr?.response?.status === 409) {
+        console.log("⏩ SKIP: platform journey generate — income already linked to another receipt");
+        return;
+      }
+      throw genErr;
+    }
     const platformReceipt = platformRes.data?.data;
     assert(platformReceipt?.jobSource === "PLATFORM_JOURNEY", "Platform receipt jobSource is wrong");
     const dupRes = await axios.post(

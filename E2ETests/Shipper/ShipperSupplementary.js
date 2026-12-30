@@ -1,6 +1,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig, getNoAnswerDriverPair } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 
 const errMsg = (err) => {
@@ -24,11 +26,14 @@ const testNoAnswerFromDriver = async () => {
   }
   console.log("\n── PUT /api/shipper/noAnswerFromDriver ──");
   try {
-    const res = await axios.put(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       backendURL + "/api/shipper/noAnswerFromDriver",
       { shipperRequestUniqueId: pair.shipperRequestUniqueId, driverRequestUniqueId: pair.driverRequestUniqueId },
       authConfig(token),
-    );
+    ),
+    });
     report.pass(`PUT /api/shipper/noAnswerFromDriver — ${res.data?.message || "ok"}`);
   } catch (err) {
     const msg = errMsg(err);
@@ -41,10 +46,13 @@ const testGetCancellationNotifications = async () => {
   if (!token) return report.skip("GET /api/shipperRequest/getCancellationNotifications", "no shipper token");
   console.log("\n── GET /api/shipperRequest/getCancellationNotifications ──");
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/api/shipperRequest/getCancellationNotifications",
       authConfig(token),
-    );
+    ),
+    });
     report.pass(
       `GET /api/shipperRequest/getCancellationNotifications — ${res.data?.message || "ok"}`,
     );

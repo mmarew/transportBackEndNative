@@ -11,6 +11,8 @@
 const axios = require("axios");
 const { backendURL, usersData, USER_STATUS } = require("../constants");
 const { authConfig, getPendingAttachedDocument } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 const { pool } = require("../../Middleware/Database.config");
 
@@ -47,24 +49,30 @@ const createExpiredFreeSubUser = async () => {
   const email = `gracetest+${runId}@test.com`;
 
   // Create user
-  const createRes = await axios.post(backendURL + "/api/user/createUser", {
+  const createRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + "/api/user/createUser", {
     phoneNumber: phone,
     fullName: "Grace Period Test Driver",
     email,
     roleId: 2,
-  });
+  }),
+    });
   const userUniqueId = createRes.data?.data?.userUniqueId;
 
   // Verify with the well-known test OTP (101010) — always accepted as fallback
   // verifyUserByOTP returns the JWT token directly
-  const verifyRes = await axios.post(
+  const verifyRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + "/api/user/verifyUserByOTP",
     {
       phoneNumber: phone,
       OTP: 101010,
       roleId: 2,
     },
-  );
+  ),
+    });
   const token = verifyRes.data?.token || verifyRes.data?.data?.token;
   if (!token) throw new Error("Failed to get token from OTP verification");
 

@@ -1,5 +1,6 @@
 "use strict";
 
+const { expectSuccess } = require("../Expect");
 // Coverage-gap tests for server-side session management:
 //   GET    /api/user/sessions
 //   DELETE /api/user/sessions/:sessionUniqueId
@@ -54,10 +55,13 @@ const provisionThrowaway = async () => {
 };
 
 const listSessions = async (token, label) => {
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + "/api/user/sessions",
     authConfig(token),
-  );
+  ),
+    });
   const data = res?.data?.data;
   if (!Array.isArray(data?.sessions)) {
     throw new Error(`${label}: sessions payload missing`);
@@ -121,10 +125,13 @@ const runSessionCoverageTests = async () => {
   const other = (sessions || []).find((s) => !s.current);
   if (other) {
     try {
-      const res = await axios.delete(
+      const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
         backendURL + `/api/user/sessions/${other.sessionUniqueId}`,
         authConfig(tokenB),
-      );
+      ),
+    });
       if (res.status === 200) {
         report.pass(
           `DELETE /api/user/sessions/:sessionUniqueId — revoked ${other.sessionUniqueId}`,
@@ -157,10 +164,13 @@ const runSessionCoverageTests = async () => {
   let tokenC = null;
   try {
     tokenC = (await apiVerifyUserByOTP(USER_KEY)).token;
-    const res = await axios.delete(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
       backendURL + "/api/user/sessions?keepCurrent=true",
       authConfig(tokenB),
-    );
+    ),
+    });
     const data = res?.data?.data;
     if (
       res.status === 200 &&
@@ -194,10 +204,13 @@ const runSessionCoverageTests = async () => {
 
   // 4) Admin force-sign-out for the throwaway user; the kept token dies.
   try {
-    const res = await axios.delete(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
       backendURL + `/api/admin/users/${userUniqueId}/sessions`,
       authConfig(adminToken()),
-    );
+    ),
+    });
     const data = res?.data?.data;
     if (res.status === 200 && data?.userUniqueId === userUniqueId) {
       report.pass(
@@ -224,11 +237,14 @@ const runSessionCoverageTests = async () => {
   try {
     const verified = await apiVerifyUserByOTP(USER_KEY);
     const tokenC = verified.token;
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/api/user/logout",
       {},
       authConfig(tokenC),
-    );
+    ),
+    });
     if (res.status === 200) {
       report.pass("POST /api/user/logout — 200");
     } else {
@@ -241,11 +257,14 @@ const runSessionCoverageTests = async () => {
 
   // 6) Logout with a garbage token still succeeds (idempotent).
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/api/user/logout",
       {},
       authConfig("not-a-real-token"),
-    );
+    ),
+    });
     if (res.status === 200) {
       report.pass("POST /api/user/logout — invalid token still 200");
     } else {

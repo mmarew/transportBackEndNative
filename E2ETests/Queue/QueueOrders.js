@@ -7,9 +7,10 @@
 const axios = require("axios");
 const { backendURL, usersData, usersRoles, journeyStatusMap, cancellationReasonsType } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { armExpect, disarmExpect, expectSuccess } = require("../Expect");
 const { pool } = require("../../Middleware/Database.config");
 const { report } = require("../Reporter");
-const { armExpect, disarmExpect } = require("../Expect");
 const { queueState } = require("./state");
 const {
   getDriverJourneyStatus,
@@ -52,7 +53,9 @@ const offerIds = (driverKey) =>
   usersData[driverKey]?.journeyStatus?.uniqueIds || {};
 
 const rawAccept = async (driverKey, ids, shippingCostByDriver = 5500) => {
-  const res = await axios.put(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     backendURL + DRIVER_REQUEST_ENDPOINTS.ACCEPT_SHIPPER_REQUEST,
     {
       driverRequestUniqueId: ids.driverRequestUniqueId,
@@ -61,18 +64,22 @@ const rawAccept = async (driverKey, ids, shippingCostByDriver = 5500) => {
       shippingCostByDriver,
     },
     authConfig(driverToken(driverKey)),
-  );
+  ),
+    });
   return res;
 };
 
 const rawDriverReject = async (driverKey) => {
-  const res = await axios.put(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     backendURL +
       DRIVER_REQUEST_ENDPOINTS.CANCEL_DRIVER_REQUEST +
       `?ownerUserUniqueId=self&roleId=${usersRoles.driverRoleId}&cancellationReasonsTypeId=${cancellationReasonsType.driverCancel}`,
     {},
     authConfig(driverToken(driverKey)),
-  );
+  ),
+    });
   return res;
 };
 
@@ -350,7 +357,9 @@ const testTQ33ActiveJourneyFence = async () => {
   try {
     // d2 is `agreed` on O_A (accepted in TQ-15) → check-in must report the
     // in-flight journey instead of resurrecting him into the queue.
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/api/queue/driver/checkin",
       {
         queueOrganizationUniqueId: ORG(),
@@ -359,7 +368,8 @@ const testTQ33ActiveJourneyFence = async () => {
         longitude: 38.74,
       },
       authConfig(driverToken("queueDriver2")),
-    );
+    ),
+    });
     const payload = res.data?.data ?? res.data;
     if (!payload || Array.isArray(payload) || payload.alreadyInJourney !== true) {
       throw new Error(`expected alreadyInJourney=true, got ${JSON.stringify(payload)}`);
@@ -560,7 +570,9 @@ const testTQ25ShipperCancelReleases = async () => {
 
 const testTQ26QueueAdminCancel = async () => {
   try {
-    const res = await axios.put(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       backendURL +
         SHIPPER_REQUEST_ENDPOINTS.CANCEL_SHIPPER_REQUEST.replace(
           ":userUniqueId",
@@ -568,7 +580,8 @@ const testTQ26QueueAdminCancel = async () => {
         ),
       { shipperRequestUniqueId: orders.O_D, cancellationReasonsTypeId: cancellationReasonsType.shipperWholeJobCancel },
       authConfig(usersData.queueOrgAdmin?.token),
-    );
+    ),
+    });
     if (res.status !== 200) {
       throw new Error(`queue admin cancel should be allowed per docs, got ${res.status}`);
     }

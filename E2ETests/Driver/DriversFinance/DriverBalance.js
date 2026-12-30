@@ -1,4 +1,6 @@
+const { expectSuccess } = require("../../Expect");
 const axios = require("axios");
+const { assert } = require("../../Assert");
 const { usersData, backendURL } = require("../../constants");
 const { getDriversAccountData } = require("../RequirementOfDriver");
 const { v4: uuidv4 } = require("uuid");
@@ -44,11 +46,14 @@ const createDriverBalance = async ({
     transactionUniqueId: uuidv4(),
     transactionType: "Deposit",
   };
-  const res = await axios.post(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     `${backendURL}/api/finance/userBalance`,
     payload,
     authConfig(token),
-  );
+  ),
+    });
 
   console.log(
     "✅ Created driver balance record",
@@ -66,10 +71,13 @@ const getDriverBalances = async ({
     throw new Error("Driver token is required to fetch balances.");
   }
 
-  const res = await axios.get(`${backendURL}/api/finance/userBalance`, {
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(`${backendURL}/api/finance/userBalance`, {
     ...authConfig(token),
     params: query,
-  });
+  }),
+    });
   console.log("✅ Fetched driver balances", res.data?.data?.length || 0);
   return res.data;
 };
@@ -90,11 +98,14 @@ const updateDriverBalance = async ({
     throw new Error("Driver token is required to update a balance record.");
   }
 
-  const res = await axios.put(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     `${backendURL}/api/finance/userBalance/${userBalanceUniqueId}`,
     updateData,
     authConfig(token),
-  );
+  ),
+    });
   console.log("✅ Updated driver balance record", userBalanceUniqueId);
   return res.data;
 };
@@ -114,10 +125,13 @@ const deleteDriverBalance = async ({
     throw new Error("Driver token is required to delete a balance record.");
   }
 
-  const res = await axios.delete(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
     `${backendURL}/api/finance/userBalance/${userBalanceUniqueId}`,
     authConfig(token),
-  );
+  ),
+    });
   console.log("✅ Deleted driver balance record", userBalanceUniqueId);
   return res.data;
 };

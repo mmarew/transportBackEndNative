@@ -8,6 +8,8 @@ const {
   DRIVER_REQUEST_ENDPOINTS,
 } = require("../../Routes/EndPoints/driverRequest.endpoints");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 const { getBids } = require("./BidManagement");
 
@@ -72,7 +74,10 @@ const testCreateAssignment = async ({ userType = "companyAdmin" } = {}) => {
   const url = backendURL + COMPANY_ASSIGNMENT_ENDPOINTS.CREATE_ASSIGNMENT;
   const payload = { companyBidRequestUniqueId, vehicleUniqueId, driverUserUniqueId };
 
-  const res = await axios.post(url, payload, authConfig(token));
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(url, payload, authConfig(token)),
+    });
   const created = res.data?.data;
   if (!created?.assignmentUniqueId) {
     throw new Error(
@@ -103,7 +108,10 @@ const testBulkAssign = async ({ userType = "companyAdmin" } = {}) => {
     assignments: [{ vehicleUniqueId, driverUserUniqueId }],
   };
 
-  const res = await axios.post(url, payload, authConfig(token));
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(url, payload, authConfig(token)),
+    });
   console.log("✅ Bulk assignment created");
   report.pass("bulk assign company vehicles");
   return res.data?.data;
@@ -124,7 +132,10 @@ const testGetAssignments = async ({ userType = "companyAdmin", queryParams = {} 
     "?" +
     params.toString();
 
-  const res = await axios.get(url, authConfig(token));
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(url, authConfig(token)),
+    });
   const rows = res.data?.data ?? [];
   console.log(`✅ Assignments fetched: ${rows.length}`);
   return rows;
@@ -147,7 +158,9 @@ const testUpdateAssignmentStatus = async ({
       assignmentUniqueId,
     );
 
-  const res = await axios.patch(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(
     url,
     {
       assignmentStatus,
@@ -156,7 +169,8 @@ const testUpdateAssignmentStatus = async ({
       originPlace: "Addis Ababa, Ethiopia",
     },
     authConfig(token),
-  );
+  ),
+    });
   console.log(`✅ Assignment status updated to ${assignmentStatus}`);
   return res.data?.data;
 };
@@ -199,10 +213,13 @@ const testVerifyAssignedDriverStatus = async ({
 
   let repaired = false;
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + DRIVER_REQUEST_ENDPOINTS.VERIFY_DRIVER_JOURNEY_STATUS,
       authConfig(token),
-    );
+    ),
+    });
     if (
       Number(res.data?.status) !== journeyStatusMap.requested ||
       res.data?.companyAssignment?.assignmentUniqueId !== assignmentUniqueId
@@ -264,7 +281,10 @@ const testDeleteAssignment = async ({
       assignmentUniqueId,
     );
 
-  const res = await axios.delete(url, authConfig(token));
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(url, authConfig(token)),
+    });
   console.log(`✅ Assignment deleted: ${assignmentUniqueId}`);
   return res.data?.data;
 };
@@ -319,10 +339,13 @@ const testGetCompanyAssignments = async () => {
     return;
   }
   console.log("\n── GET /api/company/assignments ──");
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + "/api/company/assignments",
     authConfig(token),
-  );
+  ),
+    });
   console.log(`✅ GET /api/company/assignments — ${res.data?.message || "ok"}`);
 };
 

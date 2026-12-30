@@ -18,15 +18,11 @@ const fs = require("fs");
 const path = require("path");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { armExpect, disarmExpect, expectSuccess, expectGuardRejection } = require("../Expect");
 const { pool } = require("../../Middleware/Database.config");
 const { isTestOtpEnabled, testOtp } = require("../../Services/DeliveryConfirmation/otp.service");
 const { report } = require("../Reporter");
-const {
-  expectGuardRejection,
-  armExpect,
-  disarmExpect,
-} = require("../Expect");
-
 const BASE_URL = "/api/deliveryConfirmations";
 const PHOTO_PATH = path.join(__dirname, "..", "dummy.png");
 const photoBlob = () => {
@@ -75,16 +71,22 @@ const testSettleWithoutSignature = async () => {
 
   let dcId;
   try {
-    const createRes = await axios.post(backendURL + BASE_URL, form, authConfig(token));
+    const createRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + BASE_URL, form, authConfig(token)),
+    });
     dcId = createRes.data?.data?.deliveryConfirmationUniqueId;
     if (!dcId) throw new Error("No DC ID returned from create");
   } catch (e) {
     // If 409 duplicate, find existing
     if (e.response?.status === 409) {
-      const listRes = await axios.get(
+      const listRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
         backendURL + `${BASE_URL}?journeyUniqueId=${journeyUniqueId}`,
         authConfig(token),
-      );
+      ),
+    });
       const existing = listRes.data?.data;
       dcId = Array.isArray(existing) ? existing[0]?.deliveryConfirmationUniqueId : existing?.deliveryConfirmationUniqueId;
       if (!dcId) throw new Error("409 but no existing DC found");
@@ -150,15 +152,21 @@ const testDuplicateCreate = async () => {
   // is expected, so declare it and reuse the existing row.
   armExpect([409], "Rule 2: create POD (journey may already have one)");
   try {
-    const res = await axios.post(backendURL + BASE_URL, makeForm(), authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + BASE_URL, makeForm(), authConfig(token)),
+    });
     dcId = res.data?.data?.deliveryConfirmationUniqueId;
   } catch (e) {
     if (e.response?.status === 409) {
       // Already exists — that's the duplicate check working
-      const listRes = await axios.get(
+      const listRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
         backendURL + `${BASE_URL}?journeyUniqueId=${journeyUniqueId}`,
         authConfig(token),
-      );
+      ),
+    });
       const existing = listRes.data?.data;
       dcId = Array.isArray(existing) ? existing[0]?.deliveryConfirmationUniqueId : existing?.deliveryConfirmationUniqueId;
     } else {
@@ -219,14 +227,20 @@ const testDriverCantSelfConfirm = async () => {
     form.append("latitude", "9.01");
     form.append("longitude", "38.76");
     appendPhoto(form);
-    const res = await axios.post(backendURL + BASE_URL, form, authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + BASE_URL, form, authConfig(token)),
+    });
     dcId = res.data?.data?.deliveryConfirmationUniqueId;
   } catch (e) {
     if (e.response?.status === 409) {
-      const listRes = await axios.get(
+      const listRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
         backendURL + `${BASE_URL}?journeyUniqueId=${journeyUniqueId}`,
         authConfig(token),
-      );
+      ),
+    });
       const existing = listRes.data?.data;
       dcId = Array.isArray(existing) ? existing[0]?.deliveryConfirmationUniqueId : existing?.deliveryConfirmationUniqueId;
     } else {
@@ -258,10 +272,13 @@ const testDriverCantSelfConfirm = async () => {
   if (!isTestOtpEnabled()) {
     report.skip("Rule 3: driver confirms with receiver OTP", "test OTP is disabled");
   } else {
-    const currentRes = await axios.get(
+    const currentRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + `${BASE_URL}?deliveryConfirmationUniqueId=${dcId}`,
       authConfig(token),
-    );
+    ),
+    });
     const current = Array.isArray(currentRes.data?.data)
       ? currentRes.data.data[0]
       : currentRes.data?.data;
@@ -323,14 +340,20 @@ const testNonAdminCantDeleteConfirmed = async () => {
     form.append("latitude", "9.01");
     form.append("longitude", "38.76");
     appendPhoto(form);
-    const createRes = await axios.post(backendURL + BASE_URL, form, authConfig(token));
+    const createRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + BASE_URL, form, authConfig(token)),
+    });
     dcId = createRes.data?.data?.deliveryConfirmationUniqueId;
   } catch (e) {
     if (e.response?.status === 409) {
-      const listRes = await axios.get(
+      const listRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
         backendURL + `${BASE_URL}?journeyUniqueId=${journeyUniqueId}`,
         authConfig(token),
-      );
+      ),
+    });
       const existing = listRes.data?.data;
       dcId = Array.isArray(existing) ? existing[0]?.deliveryConfirmationUniqueId : existing?.deliveryConfirmationUniqueId;
     } else {

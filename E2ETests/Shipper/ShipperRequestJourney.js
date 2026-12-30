@@ -9,6 +9,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { journeyStatusMap } = require("../../Utils/ListOfSeedData");
 
 const BASE_URL = "/api/user/getShipperRequest4allOrSingleUser";
@@ -18,13 +20,16 @@ const testJourneyPopulation = async () => {
   const token = usersData.shipper?.token;
   if (!token) throw new Error("shipper token not found");
 
-  const result = await axios.get(
+  const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + BASE_URL,
     {
       ...authConfig(token),
       params: { journeyStatusId: journeyStatusMap.journeyCompleted },
     },
-  );
+  ),
+    });
 
   const completedRequests = result.data?.formattedData;
   if (!Array.isArray(completedRequests) || completedRequests.length === 0) {

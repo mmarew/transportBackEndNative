@@ -4,6 +4,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const BASE_URL = "/api/admin/vehicleOwnerships";
 const cache = { data: null };
@@ -13,7 +15,10 @@ const testGetVehicleOwnerships = async ({ user } = {}) => {
   try {
     const token = user?.token || usersData.admin?.token;
     if (!token) throw new Error("token not found");
-    const result = await axios.get(backendURL + BASE_URL, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + BASE_URL, authConfig(token)),
+    });
     console.log("✅ VehicleOwnerships fetched:", result.data.data?.length ?? 0);
     cache.data = result.data.data;
     return result.data;
@@ -46,7 +51,10 @@ const testCreateVehicleOwnership = async ({ user, payload } = {}) => {
       ownershipStartDate: new Date().toISOString(),
       ...payload,
     };
-    const result = await axios.post(backendURL + BASE_URL, defaultPayload, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + BASE_URL, defaultPayload, authConfig(token)),
+    });
     console.log("✅ VehicleOwnership created:", result.data.ownershipUniqueId || result.data.data?.ownershipUniqueId);
     return result.data;
   } catch (error) {
@@ -65,7 +73,10 @@ const testUpdateVehicleOwnership = async ({ user, ownershipUniqueId, payload } =
     // Service reads ownershipUniqueId from params (merged by controller).
     // Must supply at least one of: vehicleUniqueId, userUniqueId, roleId, ownershipStartDate, ownershipEndDate
     const defaultPayload = { ownershipEndDate: null, ...payload };
-    const result = await axios.put(`${backendURL}${BASE_URL}/${id}`, defaultPayload, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(`${backendURL}${BASE_URL}/${id}`, defaultPayload, authConfig(token)),
+    });
     console.log("✅ VehicleOwnership updated:", id);
     return result.data;
   } catch (error) {
@@ -81,7 +92,10 @@ const testDeleteVehicleOwnership = async ({ user, ownershipUniqueId } = {}) => {
     if (!token) throw new Error("token not found");
     const id = ownershipUniqueId || cache.data?.[0]?.ownership?.ownershipUniqueId;
     if (!id) throw new Error("No ownershipUniqueId found to delete");
-    const result = await axios.delete(`${backendURL}${BASE_URL}/${id}`, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(`${backendURL}${BASE_URL}/${id}`, authConfig(token)),
+    });
     console.log("✅ VehicleOwnership deleted:", id);
     return result.data;
   } catch (error) {

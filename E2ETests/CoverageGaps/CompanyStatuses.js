@@ -1,5 +1,6 @@
 "use strict";
 
+const { expectSuccess } = require("../Expect");
 // Coverage-gap tests for the company-status reference/current endpoints:
 //   GET/POST            /api/admin/companyStatuses
 //   PUT/DELETE          /api/admin/companyStatuses/:statusUniqueId
@@ -72,10 +73,13 @@ const runCompanyStatusCoverageTests = async () => {
 
   // List + create.
   try {
-    const listRes = await axios.get(
+    const listRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + adminStatusPath + "?page=1&limit=50",
       config,
-    );
+    ),
+    });
     const rows = listRes?.data?.data;
     if (listRes.status === 200 && Array.isArray(rows) && rows.length > 0) {
       report.pass(`GET /api/admin/companyStatuses — ${rows.length} row(s)`);
@@ -94,11 +98,14 @@ const runCompanyStatusCoverageTests = async () => {
   }
 
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + adminStatusPath,
       { statusName: uniqueName, statusDescription: "Coverage-gap throwaway" },
       config,
-    );
+    ),
+    });
     createdStatusUniqueId = res?.data?.data?.statusUniqueId || null;
     if (res.status === 200 && createdStatusUniqueId) {
       report.pass(`POST /api/admin/companyStatuses — ${uniqueName}`);
@@ -211,10 +218,13 @@ const runCompanyStatusCoverageTests = async () => {
   }
 
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + currentPath + "?page=1&limit=5",
       config,
-    );
+    ),
+    });
     const rows = res?.data?.data;
     if (res.status === 200 && Array.isArray(rows)) {
       report.pass(
@@ -234,10 +244,13 @@ const runCompanyStatusCoverageTests = async () => {
   }
 
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + `${currentPath}/${companyUniqueId}`,
       config,
-    );
+    ),
+    });
     const data = res?.data?.data;
     if (
       res.status === 200 &&
@@ -261,10 +274,13 @@ const runCompanyStatusCoverageTests = async () => {
   }
 
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + `${currentPath}/${companyUniqueId}/history?page=1&limit=5`,
       config,
-    );
+    ),
+    });
     const rows = res?.data?.data;
     if (res.status === 200 && Array.isArray(rows)) {
       report.pass(
@@ -284,11 +300,14 @@ const runCompanyStatusCoverageTests = async () => {
   }
 
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + `${currentPath}/${companyUniqueId}/refresh`,
       {},
       config,
-    );
+    ),
+    });
     const data = res?.data?.data || res?.data;
     if (
       res.status === 200 &&

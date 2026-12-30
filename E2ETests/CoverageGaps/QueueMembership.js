@@ -1,5 +1,6 @@
 "use strict";
 
+const { expectSuccess } = require("../Expect");
 // Coverage-gap tests for queue-organization staff membership:
 //   GET/POST  /api/queueOrganization/:id/members
 //   PATCH     .../members/:membershipId/deactivate
@@ -100,11 +101,14 @@ const runQueueMembershipCoverageTests = async () => {
 
   // Add the shipper as a dispatcher.
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + orgPath(orgId),
       { userUniqueId: shipperId, roleId: 12, isActive: true },
       config,
-    );
+    ),
+    });
     if (res.status === 201) {
       report.pass("POST members — added dispatcher (role 12)");
     } else {
@@ -128,10 +132,13 @@ const runQueueMembershipCoverageTests = async () => {
 
   // List members and capture the membership id.
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + orgPath(orgId) + "?roleId=12&isActive=true",
       config,
-    );
+    ),
+    });
     const rows = res?.data?.data || [];
     const row = rows.find((r) => r.userUniqueId === shipperId);
     membershipId = row?.queueOrganizationMembershipUniqueId || null;
@@ -161,10 +168,13 @@ const runQueueMembershipCoverageTests = async () => {
     );
 
     try {
-      const res = await axios.get(
+      const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
         backendURL + orgPath(orgId) + "?roleId=12&isActive=false",
         config,
-      );
+      ),
+    });
       const rows = res?.data?.data || [];
       if (
         rows.some((r) => r.queueOrganizationMembershipUniqueId === membershipId)
@@ -190,10 +200,13 @@ const runQueueMembershipCoverageTests = async () => {
     );
 
     try {
-      const res = await axios.get(
+      const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
         backendURL + orgPath(orgId) + "?roleId=12&isActive=true",
         config,
-      );
+      ),
+    });
       const rows = res?.data?.data || [];
       if (
         rows.some((r) => r.queueOrganizationMembershipUniqueId === membershipId)
@@ -219,10 +232,13 @@ const runQueueMembershipCoverageTests = async () => {
     );
 
     try {
-      const res = await axios.get(
+      const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
         backendURL + orgPath(orgId) + "?roleId=12",
         config,
-      );
+      ),
+    });
       const rows = res?.data?.data || [];
       if (
         !rows.some(

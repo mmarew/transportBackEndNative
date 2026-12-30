@@ -65,7 +65,9 @@ const {
   testGetCompanyBids,
   testBidTabCounts,
 } = require("./Company");
-const { testDriversAssignmentWorkflow } = require("./Company/DriversAssignment");
+const {
+  testDriversAssignmentWorkflow,
+} = require("./Company/DriversAssignment");
 const {
   testCreateUserBalanceTransfer,
   testGetUserBalanceTransfers,
@@ -96,9 +98,7 @@ const {
 const { usersData, USER_STATUS } = require("./constants");
 const { report } = require("./Reporter");
 const { ensureCoreUsers } = require("./Auth/bootstrap");
-const {
-  runOtpIssuanceThrottleTests,
-} = require("./Auth/OtpIssuanceThrottle");
+const { runOtpIssuanceThrottleTests } = require("./Auth/OtpIssuanceThrottle");
 const { runPhoneValidationTests } = require("./Security/PhoneValidation");
 const { runInputValidationTests } = require("./Security/InputValidation");
 const {
@@ -136,12 +136,8 @@ const {
 const {
   testDeliveryConfirmationRules,
 } = require("./Journey/DeliveryConfirmationRules");
-const {
-  testDocumentUrlWorkflow,
-} = require("./Documents/DocumentUrl");
-const {
-  testCurrentDateWorkflow,
-} = require("./Utils/CurrentDateE2E");
+const { testDocumentUrlWorkflow } = require("./Documents/DocumentUrl");
+const { testCurrentDateWorkflow } = require("./Utils/CurrentDateE2E");
 const {
   testShipperRequestValidationWorkflow,
 } = require("./Shipper/ShipperRequestValidation");
@@ -151,9 +147,7 @@ const {
 const {
   testShipperRequestJourneyWorkflow,
 } = require("./Shipper/ShipperRequestJourney");
-const {
-  testJourneyPodStatusWorkflow,
-} = require("./Journey/JourneyPodStatus");
+const { testJourneyPodStatusWorkflow } = require("./Journey/JourneyPodStatus");
 
 // Never swallow a failed step silently — it MUST be counted as a failure so
 // the tally (and exit code) reflect reality.
@@ -323,7 +317,10 @@ const initiateTest = async () => {
     await safe("runSantimPayTests", runSantimPayTests)();
     await safe("testCurrentDateWorkflow", testCurrentDateWorkflow)();
     await safe("runReferenceCRUD", runReferenceCRUD)();
-    await safe("testShipperRequestValidationWorkflow", testShipperRequestValidationWorkflow)();
+    await safe(
+      "testShipperRequestValidationWorkflow",
+      testShipperRequestValidationWorkflow,
+    )();
     await safe("runIndividualFlow", runIndividualFlow)();
     await safe("runTakeFromStreetFlow", runTakeFromStreetFlow)();
     await safe("testUpdateUserWithFileUpload", testUpdateUserWithFileUpload)();
@@ -332,7 +329,10 @@ const initiateTest = async () => {
     await safe("runCompanyEndpointTests", runCompanyEndpointTests)();
     await safe("runCompanyFinanceTests", runCompanyFinanceTests)();
     await safe("runCompanyFinanceLedgerTests", runCompanyFinanceLedgerTests)();
-    await safe("testCompanyTargetLazyCreationWorkflow", testCompanyTargetLazyCreationWorkflow)();
+    await safe(
+      "testCompanyTargetLazyCreationWorkflow",
+      testCompanyTargetLazyCreationWorkflow,
+    )();
     // Driver/vehicle assignment must run BEFORE the cancel-rules phase: the
     // shipper-accepted bid it needs is cancelled there, so scheduling it after
     // would make the create legitimately skip.
@@ -341,10 +341,19 @@ const initiateTest = async () => {
     )();
     await safe("runCancelRulesTests", runCancelRulesTests)();
     await safe("runReplacementFlowTests", runReplacementFlowTests)();
-    await safe("runRepeatedPreconfirmRejectionTests", runRepeatedPreconfirmRejectionTests)();
+    await safe(
+      "runRepeatedPreconfirmRejectionTests",
+      runRepeatedPreconfirmRejectionTests,
+    )();
     await safe("runPostJourneyCRUD", runPostJourneyCRUD)();
-    await safe("testShipperRequestJourneyWorkflow", testShipperRequestJourneyWorkflow)();
-    await safe("testDeliveryConfirmationRules", testDeliveryConfirmationRules)();
+    await safe(
+      "testShipperRequestJourneyWorkflow",
+      testShipperRequestJourneyWorkflow,
+    )();
+    await safe(
+      "testDeliveryConfirmationRules",
+      testDeliveryConfirmationRules,
+    )();
     await safe("testJourneyPodStatusWorkflow", testJourneyPodStatusWorkflow)();
     await safe("runDocumentTests", runDocumentTests)();
     await safe("testGracePeriodWorkflow", testGracePeriodWorkflow)();
@@ -439,23 +448,28 @@ const initiateTest = async () => {
     // ── loading stages, history/audit trail, receipt/POD) ──────────────
     // Self-contained: provisions its own queue drivers/shipper/org. Runs
     // integrated so its counts add to the grand total (not a separate run).
-    await safe("runQueueTests", () => runQueueTests({ reset: false, silent: true }))();
+    await safe("runQueueTests", () =>
+      runQueueTests({ reset: false, silent: true }),
+    )();
 
     // ── Vehicle registration targets (self / UUID / no-driver sentinel) ───
     // Self-contained: provisions its own drivers and company. Runs integrated
     // so its counts add to the grand total.
     await safe("runVehicleRegistrationTargetTests", () =>
-      runVehicleRegistrationTargetTests({ reset: false, silent: true }))();
+      runVehicleRegistrationTargetTests({ reset: false, silent: true }),
+    )();
 
     // ── Vehicle status evaluation (documents, expiry, suspension) ────────
     // Uses its own dedicated driver and vehicle, counts add to grand total.
     await safe("runVehicleStatusEvaluationTests", () =>
-      runVehicleStatusEvaluationTests({ reset: false }))();
+      runVehicleStatusEvaluationTests({ reset: false }),
+    )();
 
     // ── POST /api/vehicleDriver without legacy userUniqueId ──────────────
     // Provisions its own driver/vehicle and cleans up its link.
     await safe("runVehicleDriverCreateTests", () =>
-      runVehicleDriverCreateTests({ reset: false }))();
+      runVehicleDriverCreateTests({ reset: false }),
+    )();
 
     // ── Coverage gap: routes registered but never referenced by the main
     // ── phases above (finance, sessions, company statuses, queue staff

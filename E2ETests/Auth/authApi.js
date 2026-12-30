@@ -6,6 +6,8 @@ const axios = require("axios");
 const { AUTH_ENDPOINTS } = require("../../Routes/EndPoints/auth.endpoints");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const createPayloadFor = (userType) => {
   const user = usersData[userType];
@@ -64,10 +66,13 @@ const apiCreateUserByAdmin = async (userType, adminToken) => {
 const apiVerifyUserByOTP = async (userType) => {
   const user = createPayloadFor(userType);
   try {
-    const res = await axios.post(backendURL + AUTH_ENDPOINTS.VERIFY_USER_BY_OTP, {
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + AUTH_ENDPOINTS.VERIFY_USER_BY_OTP, {
       phoneNumber: user.phoneNumber,
       OTP: user.OTP,
       roleId: user.roleId,
+    }),
     });
     usersData[userType].token = res.data.token;
     return res.data;
@@ -83,11 +88,14 @@ const apiVerifyUserByOTP = async (userType) => {
 const apiLoginUser = async (userType) => {
   const user = createPayloadFor(userType);
   try {
-    const res = await axios.post(backendURL + AUTH_ENDPOINTS.LOGIN_USER, {
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + AUTH_ENDPOINTS.LOGIN_USER, {
       email: user.email,
       phoneNumber: user.phoneNumber,
       OTP: user.OTP,
       roleId: user.roleId,
+    }),
     });
     return res.data;
   } catch (error) {

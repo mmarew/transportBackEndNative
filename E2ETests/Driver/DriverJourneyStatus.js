@@ -7,6 +7,8 @@ const {
   COMPANY_ASSIGNMENT_ENDPOINTS,
 } = require("../../Routes/EndPoints/companyAssignment.endpoints");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 /**
  * GET /api/driver/verifyDriverJourneyStatus
@@ -26,7 +28,10 @@ const getDriverJourneyStatus = async ({ userType = "driver" } = {}) => {
   const config = { ...authConfig(token) };
 
   try {
-    const res = await axios.get(url, config);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(url, config),
+    });
     console.log("✅ Driver journey status fetched. Status:", res.data?.status);
     // Store the full status response so accept functions can read IDs from it
     if (usersData[userType]) usersData[userType].journeyStatus = res.data;
@@ -102,7 +107,10 @@ const acceptShipperRequest = async ({
   const config = authConfig(token);
 
   try {
-    const res = await axios.put(url, payload, config);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(url, payload, config),
+    });
     console.log(
       "✅ Driver accepted shipper request. Status:",
       res.data?.status,
@@ -175,7 +183,10 @@ const acceptCompanyAssignment = async ({
   const config = authConfig(token);
 
   try {
-    const res = await axios.patch(url, payload, config);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(url, payload, config),
+    });
     console.log(`✅ Driver ${assignmentStatus} company assignment.`);
     return res.data;
   } catch (error) {
@@ -254,7 +265,10 @@ const startJourney = async ({
   const config = authConfig(token);
 
   try {
-    const res = await axios.put(url, payload, config);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(url, payload, config),
+    });
     console.log("✅ Journey started. Status:", res.data?.status);
     const storedLat = res.data?.journey?.journeyStartingLat;
     const storedLng = res.data?.journey?.journeyStartingLng;
@@ -357,7 +371,10 @@ const completeJourney = async ({
   const config = authConfig(token);
 
   try {
-    const res = await axios.put(url, payload, config);
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(url, payload, config),
+    });
     console.log("✅ Journey completed. Status:", res.data?.status);
     const storedLat = res.data?.journey?.journeyCompletingLat;
     const storedLng = res.data?.journey?.journeyCompletingLng;

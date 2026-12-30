@@ -1,3 +1,4 @@
+const { expectSuccess } = require("../Expect");
 // make crud and test workflow of delinquency types
 
 const { default: axios } = require("axios");
@@ -28,12 +29,15 @@ const testGetDelinquencyTypes = async () => {
   if (!token) {
     return { message: "error", error: "token not found" };
   }
-  const resultOfTypes = await axios.get(
+  const resultOfTypes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + "/api/admin/delinquencyTypes",
     {
       headers: { Authorization: "Bearer " + token },
     },
-  );
+  ),
+    });
   listOfDelinquencyTypes.data = resultOfTypes.data.data;
   return resultOfTypes.data.data;
 };
@@ -50,13 +54,16 @@ const testCreateDelinquencyTypes = async () => {
     applicableRoles: listOfRoles.data?.[1].roleUniqueId,
     delinquencyTypeDescription: "when drivers late extrimlly",
   };
-  const resultOfTypes = await axios.post(
+  const resultOfTypes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + "/api/admin/delinquencyTypes",
     delinquencyTypeData,
     {
       headers: { Authorization: "Bearer " + token },
     },
-  );
+  ),
+    });
   return resultOfTypes.data.data;
 };
 
@@ -73,13 +80,16 @@ const testUpdateDelinquencyTypes = async () => {
     if (!token) {
       return { message: "error", error: "token not found" };
     }
-    const resultOfTypes = await axios.put(
+    const resultOfTypes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       backendURL + "/api/admin/delinquencyTypes/" + delinquencyTypeUniqueId,
       delinquencyTypeData,
       {
         headers: { Authorization: "Bearer " + token },
       },
-    );
+    ),
+    });
     return resultOfTypes.data.data;
   } catch (error) {
     console.error("❌ testUpdateDelinquencyTypes:", error.response?.data?.error || error.message);
@@ -95,12 +105,15 @@ const testDeleteDelinquencyTypes = async () => {
     }
     const delinquencyTypeUniqueId =
       listOfDelinquencyTypes?.data?.[0]?.delinquencyTypeUniqueId;
-    const resultOfTypes = await axios.delete(
+    const resultOfTypes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
       backendURL + "/api/admin/delinquencyTypes/" + delinquencyTypeUniqueId,
       {
         headers: { Authorization: "Bearer " + token },
       },
-    );
+    ),
+    });
     return resultOfTypes.data.data;
   } catch (error) {
     console.error("❌ testDeleteDelinquencyTypes:", error.response?.data?.error || error.message);

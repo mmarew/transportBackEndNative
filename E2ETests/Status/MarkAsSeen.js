@@ -1,3 +1,5 @@
+"use strict";
+
 // Secondary Status Operations — Mark As Seen
 // These endpoints clear notification badges from the driver/shipper UI.
 // They must run AFTER the relevant event (cancellation, completion, rejection) has occurred.
@@ -5,7 +7,9 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
-const { armExpect, disarmExpect } = require("../Expect");
+const { assert } = require("../Assert");
+const { armExpect, disarmExpect, expectSuccess } = require("../Expect");
+const { report } = require("../Reporter");
 const {
   DRIVER_REQUEST_ENDPOINTS,
 } = require("../../Routes/EndPoints/driverRequest.endpoints");
@@ -26,13 +30,19 @@ const testMarkNegativeStatusAsSeen = async ({ userType = "driver" } = {}) => {
     }
     let driverRequestUniqueId = null;
     try {
-      const notif = await axios.get(backendURL + DRIVER_REQUEST_ENDPOINTS.GET_CANCELLATION_NOTIFICATIONS, authConfig(token));
+      const notif = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + DRIVER_REQUEST_ENDPOINTS.GET_CANCELLATION_NOTIFICATIONS, authConfig(token)),
+    });
       const items = notif?.data?.data || [];
       driverRequestUniqueId = items?.[0]?.driverRequestUniqueId || null;
     } catch { /* ignore */ }
     if (!driverRequestUniqueId) {
       try {
-        const reqs = await axios.get(backendURL + "/api/user/getDriverRequest", authConfig(token));
+        const reqs = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/user/getDriverRequest", authConfig(token)),
+    });
         const data = reqs?.data?.data || [];
         driverRequestUniqueId = data?.[0]?.driverRequestUniqueId || null;
       } catch { /* ignore */ }
@@ -48,12 +58,15 @@ const testMarkNegativeStatusAsSeen = async ({ userType = "driver" } = {}) => {
       urlIncludes: "/markNegativeStatusAsSeen",
     });
     try {
-      const result = await axios.put(
+      const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
         backendURL + DRIVER_REQUEST_ENDPOINTS.MARK_NEGATIVE_STATUS_AS_SEEN,
         { driverRequestUniqueId },
         authConfig(token),
-      );
-      console.log("✅ Driver negative status marked as seen:", result.data?.message || "OK");
+      ),
+    });
+      report.pass("markNegativeStatusAsSeen");
       return result.data;
     } finally {
       disarmExpect();
@@ -82,7 +95,10 @@ const testMarkJourneyCompletionAsSeen = async ({ userType = "shipper" } = {}) =>
     let journeyDecisionUniqueId = null;
     let shipperRequestUniqueId = null;
     try {
-      const reqs = await axios.get(backendURL + SHIPPER_REQUEST_ENDPOINTS.GET_SHIPPER_REQUEST_4_ALL_OR_SINGLE_USER + "?journeyStatusId=6", authConfig(token));
+      const reqs = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + SHIPPER_REQUEST_ENDPOINTS.GET_SHIPPER_REQUEST_4_ALL_OR_SINGLE_USER + "?journeyStatusId=6", authConfig(token)),
+    });
       const items = reqs?.data?.data || [];
       // Each item is { shipperRequest, driverRequests, decisions, journey } — the
       // IDs are nested, not top-level.
@@ -102,12 +118,15 @@ const testMarkJourneyCompletionAsSeen = async ({ userType = "shipper" } = {}) =>
       urlIncludes: "/markJourneyCompletionAsSeen",
     });
     try {
-      const result = await axios.put(
+      const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
         backendURL + SHIPPER_REQUEST_ENDPOINTS.MARK_JOURNEY_COMPLETION_AS_SEEN,
         { journeyDecisionUniqueId, shipperRequestUniqueId, rating: 5 },
         authConfig(token),
-      );
-      console.log("✅ Shipper journey completion marked as seen:", result.data?.message || "OK");
+      ),
+    });
+      report.pass("markJourneyCompletionAsSeen");
       return result.data;
     } finally {
       disarmExpect();
@@ -134,7 +153,10 @@ const testMarkCancellationAsSeen = async ({ userType = "shipper" } = {}) => {
     }
     let journeyDecisionUniqueId = null;
     try {
-      const notif = await axios.get(backendURL + SHIPPER_REQUEST_ENDPOINTS.GET_CANCELLATION_NOTIFICATIONS, authConfig(token));
+      const notif = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + SHIPPER_REQUEST_ENDPOINTS.GET_CANCELLATION_NOTIFICATIONS, authConfig(token)),
+    });
       const items = notif?.data?.data || [];
       journeyDecisionUniqueId = items?.[0]?.journeyDecisionUniqueId || null;
     } catch { /* ignore */ }
@@ -146,12 +168,15 @@ const testMarkCancellationAsSeen = async ({ userType = "shipper" } = {}) => {
       urlIncludes: "/markCancellationAsSeen",
     });
     try {
-      const result = await axios.put(
+      const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
         backendURL + SHIPPER_REQUEST_ENDPOINTS.MARK_CANCELLATION_AS_SEEN,
         { journeyDecisionUniqueId },
         authConfig(token),
-      );
-      console.log("✅ Shipper cancellation marked as seen:", result.data?.message || "OK");
+      ),
+    });
+      report.pass("markCancellationAsSeen");
       return result.data;
     } finally {
       disarmExpect();
@@ -172,14 +197,14 @@ const testGetDriverCancellationNotifications = async ({ userType = "driver" } = 
   try {
     const token = usersData?.[userType]?.token;
     if (!token) throw new Error("token not found");
-    const result = await axios.get(
-      backendURL + DRIVER_REQUEST_ENDPOINTS.GET_CANCELLATION_NOTIFICATIONS,
-      authConfig(token),
-    );
-    console.log("✅ Driver cancellation notifications fetched:", result.data?.data?.length ?? 0);
+    const result = await expectSuccess({
+      label: "driver cancellation notifications fetched",
+      run: () =>
+        axios.get(backendURL + DRIVER_REQUEST_ENDPOINTS.GET_CANCELLATION_NOTIFICATIONS, authConfig(token)),
+    });
+    assert.Exists(result.data, "driver cancellation notifications response missing");
     return result.data;
   } catch (error) {
-    console.error("❌ testGetDriverCancellationNotifications:", error.response?.data?.error || error.message);
     throw error;
   }
 };
@@ -189,14 +214,14 @@ const testGetShipperCancellationNotifications = async ({ userType = "shipper" } 
   try {
     const token = usersData?.[userType]?.token;
     if (!token) throw new Error("token not found");
-    const result = await axios.get(
-      backendURL + SHIPPER_REQUEST_ENDPOINTS.GET_CANCELLATION_NOTIFICATIONS,
-      authConfig(token),
-    );
-    console.log("✅ Shipper cancellation notifications fetched:", result.data?.data?.length ?? 0);
+    const result = await expectSuccess({
+      label: "shipper cancellation notifications fetched",
+      run: () =>
+        axios.get(backendURL + SHIPPER_REQUEST_ENDPOINTS.GET_CANCELLATION_NOTIFICATIONS, authConfig(token)),
+    });
+    assert.Exists(result.data, "shipper cancellation notifications response missing");
     return result.data;
   } catch (error) {
-    console.error("❌ testGetShipperCancellationNotifications:", error.response?.data?.error || error.message);
     throw error;
   }
 };

@@ -4,8 +4,9 @@ const { v4: uuidv4 } = require("uuid");
 const { pool } = require("../../Middleware/Database.config");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { armExpect, disarmExpect, expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
-const { armExpect, disarmExpect } = require("../Expect");
 
 const santimPayConfigured = [
   process.env.SANTIMPAY_MERCHANT_ID,
@@ -45,7 +46,9 @@ const testCreateUserBalance = async () => {
     );
   console.log("\n── POST /api/finance/userBalance ──");
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/api/finance/userBalance",
       {
         driverUniqueId: driverId,
@@ -56,7 +59,8 @@ const testCreateUserBalance = async () => {
         netBalance: 1000,
       },
       authConfig(token),
-    );
+    ),
+    });
     report.pass(`POST /api/finance/userBalance — ${res.data?.message || "ok"}`);
   } catch (err) {
     const msg = errMsg(err);
@@ -80,10 +84,13 @@ const testGetUserBalance = async () => {
     return report.skip("GET /api/finance/userBalance", "no driver token");
   console.log("\n── GET /api/finance/userBalance ──");
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/api/finance/userBalance",
       authConfig(token),
-    );
+    ),
+    });
     report.pass(`GET /api/finance/userBalance — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("GET /api/finance/userBalance", errMsg(err));
@@ -110,7 +117,9 @@ const testCreateUserBalanceTransfer = async () => {
   console.log("\n── POST /api/finance/userBalanceTransfer/:transferredBy ──");
   try {
     const adminToken = usersData?.admin?.token;
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + `/api/finance/userBalanceTransfer/${driverId}`,
       {
         fromDriverUniqueId: driverId,
@@ -119,7 +128,8 @@ const testCreateUserBalanceTransfer = async () => {
         reason: "e2e test transfer",
       },
       authConfig(adminToken || token),
-    );
+    ),
+    });
     createdTransferId =
       res.data?.data?.depositTransferUniqueId ||
       res.data?.data?.[0]?.depositTransferUniqueId;
@@ -146,10 +156,13 @@ const testGetUserBalanceTransfers = async () => {
     );
   console.log("\n── GET /api/finance/userBalanceTransfer ──");
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/api/finance/userBalanceTransfer",
       authConfig(token),
-    );
+    ),
+    });
     report.pass(
       `GET /api/finance/userBalanceTransfer — ${res.data?.message || "ok"}`,
     );
@@ -168,10 +181,13 @@ const testGetUserBalanceTransferById = async () => {
   let tid = createdTransferId;
   if (!tid) {
     try {
-      const list = await axios.get(
+      const list = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
         backendURL + "/api/finance/userBalanceTransfer",
         authConfig(token),
-      );
+      ),
+    });
       tid = firstIdFromList(list, "depositTransferUniqueId");
     } catch {
       /* ignore */
@@ -184,10 +200,13 @@ const testGetUserBalanceTransferById = async () => {
     );
   console.log("\n── GET /api/finance/userBalanceTransfer/:id ──");
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + `/api/finance/userBalanceTransfer/${tid}`,
       authConfig(token),
-    );
+    ),
+    });
     report.pass(
       `GET /api/finance/userBalanceTransfer/:id — ${res.data?.message || "ok"}`,
     );
@@ -206,10 +225,13 @@ const testUpdateUserBalanceTransfer = async () => {
   let tid = createdTransferId;
   if (!tid) {
     try {
-      const list = await axios.get(
+      const list = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
         backendURL + "/api/finance/userBalanceTransfer",
         authConfig(token),
-      );
+      ),
+    });
       tid = firstIdFromList(list, "depositTransferUniqueId");
     } catch {
       /* ignore */
@@ -222,11 +244,14 @@ const testUpdateUserBalanceTransfer = async () => {
     );
   console.log("\n── PUT /api/finance/userBalanceTransfer/:id ──");
   try {
-    const res = await axios.put(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       backendURL + `/api/finance/userBalanceTransfer/${tid}`,
       { amount: 200 },
       authConfig(token),
-    );
+    ),
+    });
     report.pass(
       `PUT /api/finance/userBalanceTransfer — ${res.data?.message || "ok"}`,
     );
@@ -245,10 +270,13 @@ const testDeleteUserBalanceTransfer = async () => {
   let tid = createdTransferId;
   if (!tid) {
     try {
-      const list = await axios.get(
+      const list = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
         backendURL + "/api/finance/userBalanceTransfer",
         authConfig(token),
-      );
+      ),
+    });
       tid = firstIdFromList(list, "depositTransferUniqueId");
     } catch {
       /* ignore */
@@ -261,10 +289,13 @@ const testDeleteUserBalanceTransfer = async () => {
     );
   console.log("\n── DELETE /api/finance/userBalanceTransfer/:id ──");
   try {
-    const res = await axios.delete(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
       backendURL + `/api/finance/userBalanceTransfer/${tid}`,
       authConfig(token),
-    );
+    ),
+    });
     report.pass(
       `DELETE /api/finance/userBalanceTransfer — ${res.data?.message || "ok"}`,
     );
@@ -283,10 +314,13 @@ const testGetBalanceTransfersFrom = async () => {
     );
   console.log("\n── GET /api/finance/userBalanceTransfer/from/:id ──");
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + `/api/finance/userBalanceTransfer/from/${driverId}`,
       authConfig(token),
-    );
+    ),
+    });
     report.pass(
       `GET /api/finance/userBalanceTransfer/from/:id — ${res.data?.message || "ok"}`,
     );
@@ -305,10 +339,13 @@ const testGetBalanceTransfersTo = async () => {
     );
   console.log("\n── GET /api/finance/userBalanceTransfer/to/:id ──");
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + `/api/finance/userBalanceTransfer/to/${driverId}`,
       authConfig(token),
-    );
+    ),
+    });
     report.pass(
       `GET /api/finance/userBalanceTransfer/to/:id — ${res.data?.message || "ok"}`,
     );
@@ -333,19 +370,25 @@ const testCreateUserDeposit = async () => {
   let depositSourceUniqueId = null;
   let accountUniqueId = null;
   try {
-    const sources = await axios.get(
+    const sources = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/api/finance/depositSource",
       authConfig(apiToken),
-    );
+    ),
+    });
     depositSourceUniqueId = firstIdFromList(sources, "depositSourceUniqueId");
   } catch {
     /* ignore */
   }
   try {
-    const accounts = await axios.get(
+    const accounts = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/api/finance/financialInstitutionAccount",
       authConfig(apiToken),
-    );
+    ),
+    });
     accountUniqueId =
       firstIdFromList(accounts, "accountUniqueId") ||
       firstIdFromList(accounts, "financialInstitutionAccountUniqueId");
@@ -363,7 +406,9 @@ const testCreateUserDeposit = async () => {
       "no FinancialInstitutionAccount row available (precondition not met)",
     );
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/api/finance/userDeposit",
       {
         depositAmount: 1000,
@@ -372,7 +417,8 @@ const testCreateUserDeposit = async () => {
         depositURL: "www.example.com?depositUUID=" + uuidv4(),
       },
       authConfig(token),
-    );
+    ),
+    });
     createdDepositId =
       res.data?.data?.userDepositUniqueId ||
       res.data?.data?.[0]?.userDepositUniqueId;
@@ -398,10 +444,13 @@ const testGetUserDeposits = async () => {
     return report.skip("GET /api/finance/userDeposit", "no driver token");
   console.log("\n── GET /api/finance/userDeposit ──");
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/api/finance/userDeposit",
       authConfig(token),
-    );
+    ),
+    });
     report.pass(`GET /api/finance/userDeposit — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("GET /api/finance/userDeposit", errMsg(err));
@@ -415,10 +464,13 @@ const testUpdateUserDeposit = async () => {
   let did = createdDepositId;
   if (!did) {
     try {
-      const list = await axios.get(
+      const list = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
         backendURL + "/api/finance/userDeposit",
         authConfig(usersData.driver?.token),
-      );
+      ),
+    });
       did = firstIdFromList(list, "userDepositUniqueId");
     } catch {
       /* ignore */
@@ -431,11 +483,14 @@ const testUpdateUserDeposit = async () => {
     );
   console.log("\n── PUT /api/finance/userDeposit/:id ──");
   try {
-    const res = await axios.put(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       backendURL + `/api/finance/userDeposit/${did}`,
       { depositStatus: "approved", acceptRejectReason: "e2e approved" },
       authConfig(token),
-    );
+    ),
+    });
     report.pass(`PUT /api/finance/userDeposit — ${res.data?.message || "ok"}`);
   } catch (err) {
     report.fail("PUT /api/finance/userDeposit", errMsg(err));
@@ -449,10 +504,13 @@ const testDeleteUserDeposit = async () => {
   let did = createdDepositId;
   if (!did) {
     try {
-      const list = await axios.get(
+      const list = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
         backendURL + "/api/finance/userDeposit",
         authConfig(usersData.driver?.token),
-      );
+      ),
+    });
       did = firstIdFromList(list, "userDepositUniqueId");
     } catch {
       /* ignore */
@@ -465,10 +523,13 @@ const testDeleteUserDeposit = async () => {
     );
   console.log("\n── DELETE /api/finance/userDeposit/:id ──");
   try {
-    const res = await axios.delete(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
       backendURL + `/api/finance/userDeposit/${did}`,
       authConfig(token),
-    );
+    ),
+    });
     report.pass(
       `DELETE /api/finance/userDeposit — ${res.data?.message || "ok"}`,
     );
@@ -524,11 +585,14 @@ const testInitiateSantimPay = async () => {
   }
   console.log("\n── POST /api/finance/userDeposit/initiateSantimPay ──");
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/api/finance/userDeposit/initiateSantimPay",
       { depositAmount: 1000 },
       authConfig(token),
-    );
+    ),
+    });
     report.pass(
       `POST /api/finance/userDeposit/initiateSantimPay — ${res.data?.message || "ok"}`,
     );
@@ -573,7 +637,9 @@ const testSantimPayWebhook = async () => {
 
   // 1. Unsigned requests must be rejected before any lookup/update.
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/api/finance/userDeposit/santimPay/webhook",
       {
         txnId: `E2E-UNSIGNED-${uuidv4()}`,
@@ -581,7 +647,8 @@ const testSantimPayWebhook = async () => {
         Status: "COMPLETED",
         amount: 1000,
       },
-    );
+    ),
+    });
     const rejected =
       res.data?.status === "error" &&
       /signed-token|signature/i.test(String(res.data?.error || ""));

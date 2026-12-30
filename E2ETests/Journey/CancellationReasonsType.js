@@ -4,6 +4,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const BASE_URL = "/api/admin/cancellationReasons";
 const cache = { data: null };
@@ -13,7 +15,10 @@ const testGetCancellationReasonTypes = async ({ user } = {}) => {
   try {
     const token = user?.token || usersData.admin?.token;
     if (!token) throw new Error("token not found");
-    const result = await axios.get(backendURL + BASE_URL, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + BASE_URL, authConfig(token)),
+    });
     console.log("✅ CancellationReasonTypes fetched:", result.data.data?.length ?? 0);
     cache.data = result.data.data;
     return result.data;
@@ -34,7 +39,10 @@ const testCreateCancellationReasonType = async ({ user, payload } = {}) => {
       requestMode: "both",
       ...payload,
     };
-    const result = await axios.post(backendURL + BASE_URL, defaultPayload, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + BASE_URL, defaultPayload, authConfig(token)),
+    });
     console.log("✅ CancellationReasonType created:", result.data.cancellationReasonTypeUniqueId || result.data.data?.cancellationReasonTypeUniqueId);
     return result.data;
   } catch (error) {
@@ -51,7 +59,10 @@ const testUpdateCancellationReasonType = async ({ user, cancellationReasonTypeUn
     const id = cancellationReasonTypeUniqueId || cache.data?.[0]?.cancellationReasonTypeUniqueId;
     if (!id) throw new Error("No ID found to update");
     const defaultPayload = { cancellationReason: "Updated E2E test cancellation reason", ...payload };
-    const result = await axios.put(`${backendURL}${BASE_URL}/${id}`, defaultPayload, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(`${backendURL}${BASE_URL}/${id}`, defaultPayload, authConfig(token)),
+    });
     console.log("✅ CancellationReasonType updated:", id);
     return result.data;
   } catch (error) {
@@ -67,7 +78,10 @@ const testDeleteCancellationReasonType = async ({ user, cancellationReasonTypeUn
     if (!token) throw new Error("token not found");
     const id = cancellationReasonTypeUniqueId || cache.data?.[0]?.cancellationReasonTypeUniqueId;
     if (!id) throw new Error("No ID found to delete");
-    const result = await axios.delete(`${backendURL}${BASE_URL}/${id}`, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(`${backendURL}${BASE_URL}/${id}`, authConfig(token)),
+    });
     console.log("✅ CancellationReasonType deleted:", id);
     return result.data;
   } catch (error) {

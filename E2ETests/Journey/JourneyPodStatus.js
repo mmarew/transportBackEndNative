@@ -10,6 +10,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const BASE_URL = "/api/journey/pod-status";
 
@@ -19,13 +21,16 @@ const testAdminPodStatus = async () => {
   if (!token) throw new Error("admin token not found");
 
   try {
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + BASE_URL,
       {
         ...authConfig(token),
         params: { page: 1, limit: 10 },
       },
-    );
+    ),
+    });
 
     const data = result.data?.data;
     const pagination = result.data?.pagination;
@@ -67,13 +72,16 @@ const testPodStatusNoneFilter = async () => {
   if (!token) throw new Error("admin token not found");
 
   try {
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + BASE_URL,
       {
         ...authConfig(token),
         params: { podStatus: "NONE", page: 1, limit: 10 },
       },
-    );
+    ),
+    });
 
     const data = result.data?.data;
     if (!Array.isArray(data)) {
@@ -105,13 +113,16 @@ const testPodStatusConfirmedFilter = async () => {
   if (!token) throw new Error("admin token not found");
 
   try {
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + BASE_URL,
       {
         ...authConfig(token),
         params: { podStatus: "CONFIRMED", page: 1, limit: 10 },
       },
-    );
+    ),
+    });
 
     const data = result.data?.data;
     if (!Array.isArray(data)) {
@@ -143,13 +154,16 @@ const testDriverPodScope = async () => {
   if (!token) throw new Error("driver token not found");
 
   try {
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + BASE_URL,
       {
         ...authConfig(token),
         params: { page: 1, limit: 10 },
       },
-    );
+    ),
+    });
 
     const data = result.data?.data;
     if (!Array.isArray(data)) {

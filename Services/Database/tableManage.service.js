@@ -2113,6 +2113,16 @@ const ensureCompanyFinanceExtensions = async (connection) => {
     "accountUniqueId",
     "VARCHAR(36) NULL",
   );
+  await addColumn(
+    "CompanyBalancePosting",
+    "openingBalance",
+    "DECIMAL(14,2) NOT NULL DEFAULT 0.00",
+  );
+  await addColumn(
+    "CompanyBalancePosting",
+    "closingBalance",
+    "DECIMAL(14,2) NOT NULL DEFAULT 0.00",
+  );
 
   const [postingCols] = await connection.query(
     `SELECT column_type AS columnType FROM information_schema.columns

@@ -11,6 +11,8 @@
 "use strict";
 
 const axios = require("axios");
+const { assert } = require("./Assert");
+const { expectSuccess } = require("./Expect");
 const { backendURL, usersData, usersRoles, USER_STATUS } = require("./constants");
 const { authConfig } = require("./Utils");
 const { ensureUser } = require("./Auth/ensureUser");
@@ -58,10 +60,13 @@ const defineFleetUsers = () => {
 // ── HTTP helpers ───────────────────────────────────────────────────────────────
 
 const getVehicleTypes = async () => {
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + "/api/admin/vehicleTypes",
     authConfig(superAdminToken()),
-  );
+  ),
+    });
   const types = res.data?.data;
   if (!types || types.length === 0) {
     throw new Error("No vehicle types seeded");
@@ -70,7 +75,9 @@ const getVehicleTypes = async () => {
 };
 
 const registerVehicle = async (token, vehicleTypeUniqueId) => {
-  const res = await axios.post(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + "/api/user/vehicles/driverUserUniqueId/self",
     {
       licensePlate: "P" + String(Date.now()).slice(-6),
@@ -79,12 +86,16 @@ const registerVehicle = async (token, vehicleTypeUniqueId) => {
       isDriverOwnerOfVehicle: false,
     },
     authConfig(token),
-  );
+  ),
+    });
   return res.data;
 };
 
 const fetchDriverAccount = async (token) => {
-  const res = await axios.get(backendURL + "/api/driver/account", authConfig(token));
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/driver/account", authConfig(token)),
+    });
   return res.data;
 };
 
@@ -132,12 +143,15 @@ const ensureDocuments = async ({ account, token, vehicleUniqueId }) => {
 // Admin: fetch every pending document for a phone and accept it (triggers the
 // status recalculation that flips the driver to ACTIVE once requirements are met).
 const approvePendingDocuments = async ({ phoneNumber }) => {
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL +
       "/api/admin/getUnAuthorizedDriver?phone=" +
       encodeURIComponent(phoneNumber),
     authConfig(adminToken()),
-  );
+  ),
+    });
   const pending = res.data?.data?.[0]?.attachedDocumentsByStatus?.PENDING || [];
   for (const doc of pending) {
     await axios.put(
@@ -154,7 +168,9 @@ const approvePendingDocuments = async ({ phoneNumber }) => {
 };
 
 const forceActivate = async ({ userUniqueId, phoneNumber }) => {
-  const res = await axios.put(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     backendURL + `/api/admin/userRoleStatus/${userUniqueId}`,
     {
       roleId: usersRoles.driverRoleId,
@@ -163,7 +179,8 @@ const forceActivate = async ({ userUniqueId, phoneNumber }) => {
       userRoleStatusDescription: "Fleet driver forced to ACTIVE after provisioning",
     },
     authConfig(superAdminToken()),
-  );
+  ),
+    });
   return res.data;
 };
 

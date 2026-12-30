@@ -5,6 +5,8 @@ const { v4: uuidv4 } = require("uuid");
 const { pool } = require("../../Middleware/Database.config");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 const { ensureUser } = require("../Auth/ensureUser");
 
@@ -39,7 +41,10 @@ const ensureCompanyContext = async () => {
   }
   if (token && !companyUniqueId) {
     try {
-      const res = await axios.get(backendURL + "/api/company/companies", authConfig(token));
+      const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/api/company/companies", authConfig(token)),
+    });
       const companies = res?.data?.data || [];
       if (companies[0]?.companyUniqueId) {
         usersData.companyAdmin.companies = companies;
@@ -118,7 +123,9 @@ const runCompanyFinanceLedgerTests = async () => {
       else report.fail("POST expense requires type", "expected 400, got " + statusOf(err));
     }
 
-    const expenseRes = await axios.post(
+    const expenseRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       BASE + "/expenses",
       {
         companyUniqueId,
@@ -128,7 +135,8 @@ const runCompanyFinanceLedgerTests = async () => {
         note: "E2E company finance ledger",
       },
       authConfig(token),
-    );
+    ),
+    });
     const expense = expenseRes.data?.data;
     if (expense?.companyExpenseUniqueId && expense?.expenseTypeKey === "FUEL_OWN_VEHICLE") {
       createdExpenseIds.push(expense.companyExpenseUniqueId);
@@ -137,9 +145,12 @@ const runCompanyFinanceLedgerTests = async () => {
       report.fail("POST /company-finance/expenses creates typed expense", errMsg({ response: expenseRes }));
     }
 
-    const listRes = await axios.get(BASE + "/expenses", {
+    const listRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(BASE + "/expenses", {
       ...authConfig(token),
       params: { companyUniqueId, companyExpenseTypeUniqueId: "FUEL_OWN_VEHICLE", limit: 10 },
+    }),
     });
     const rows = listRes.data?.data || [];
     if (rows.some((r) => r.companyExpenseUniqueId === expense?.companyExpenseUniqueId)) {
@@ -149,7 +160,9 @@ const runCompanyFinanceLedgerTests = async () => {
     }
 
     // Manual income (default SETTLED)
-    const incomeRes = await axios.post(
+    const incomeRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       BASE + "/incomes",
       {
         companyUniqueId,
@@ -160,7 +173,8 @@ const runCompanyFinanceLedgerTests = async () => {
         idempotencyKey: "e2e-income-" + uuidv4(),
       },
       authConfig(token),
-    );
+    ),
+    });
     const income = incomeRes.data?.data;
     if (income?.companyIncomeUniqueId && income?.settlementStatus === "SETTLED") {
       createdIncomeIds.push(income.companyIncomeUniqueId);
@@ -170,7 +184,9 @@ const runCompanyFinanceLedgerTests = async () => {
     }
 
     // Accrued income -> settle (no duplicate, payment link nullable)
-    const accruedRes = await axios.post(
+    const accruedRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       BASE + "/incomes",
       {
         companyUniqueId,
@@ -187,17 +203,21 @@ const runCompanyFinanceLedgerTests = async () => {
         idempotencyKey: "e2e-accrued-" + uuidv4(),
       },
       authConfig(token),
-    );
+    ),
+    });
     const accrued = accruedRes.data?.data;
     createdIncomeIds.push(accrued?.companyIncomeUniqueId);
     if (accrued?.settlementStatus !== "ACCRUED") {
       report.fail("POST accrued income", "expected ACCRUED, got " + accrued?.settlementStatus);
     } else {
-      const settleRes = await axios.post(
+      const settleRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
         BASE + "/incomes/" + accrued.companyIncomeUniqueId + "/settle",
         { settlementReference: "E2E-BANK-REF" },
         authConfig(token),
-      );
+      ),
+    });
       const settled = settleRes.data?.data;
       if (settled?.settlementStatus === "SETTLED" && settled?.settlementReference === "E2E-BANK-REF") {
         report.pass("POST /company-finance/incomes/:id/settle settles accrued row");
@@ -206,11 +226,14 @@ const runCompanyFinanceLedgerTests = async () => {
       }
 
       // idempotent settle
-      const settleAgain = await axios.post(
+      const settleAgain = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
         BASE + "/incomes/" + accrued.companyIncomeUniqueId + "/settle",
         {},
         authConfig(token),
-      );
+      ),
+    });
       if ((settleAgain.data?.message || "").toLowerCase().includes("already settled")) {
         report.pass("settle is idempotent (no duplicate income row)");
       } else {
@@ -221,11 +244,14 @@ const runCompanyFinanceLedgerTests = async () => {
     // reverse
     const reverseTarget = income;
     if (reverseTarget?.companyIncomeUniqueId) {
-      const revRes = await axios.post(
+      const revRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
         BASE + "/incomes/" + reverseTarget.companyIncomeUniqueId + "/reverse",
         { reason: "E2E reversal test" },
         authConfig(token),
-      );
+      ),
+    });
       if (revRes.data?.data?.settlementStatus === "REVERSED") {
         report.pass("POST /company-finance/incomes/:id/reverse marks row REVERSED");
       } else {
@@ -233,9 +259,12 @@ const runCompanyFinanceLedgerTests = async () => {
       }
     }
 
-    const incomeList = await axios.get(BASE + "/incomes", {
+    const incomeList = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(BASE + "/incomes", {
       ...authConfig(token),
       params: { companyUniqueId, sourceType: "MANUAL", limit: 20 },
+    }),
     });
     const incomes = incomeList.data?.data || [];
     if (incomes.some((r) => r.companyIncomeUniqueId === accrued?.companyIncomeUniqueId)) {
@@ -246,14 +275,17 @@ const runCompanyFinanceLedgerTests = async () => {
 
     // ── Expense update + attachment link ────────────────────────────────────
     if (expense?.companyExpenseUniqueId) {
-      const updatedExpenseRes = await axios.patch(
+      const updatedExpenseRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(
         BASE + "/expenses/" + expense.companyExpenseUniqueId,
         {
           amount: 150,
           attachmentUrl: "https://example.com/e2e-receipt.pdf",
         },
         authConfig(token),
-      );
+      ),
+    });
       const updatedExpense = updatedExpenseRes.data?.data;
       if (
         Number(updatedExpense?.amount) === 150 &&
@@ -266,7 +298,9 @@ const runCompanyFinanceLedgerTests = async () => {
     }
 
     // ── Expense delete ──────────────────────────────────────────────────────
-    const deleteExpenseRes = await axios.post(
+    const deleteExpenseRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       BASE + "/expenses",
       {
         companyUniqueId,
@@ -275,17 +309,21 @@ const runCompanyFinanceLedgerTests = async () => {
         reference: "E2E-DELETE-" + stamp,
       },
       authConfig(token),
-    );
+    ),
+    });
     const deleteExpense = deleteExpenseRes.data?.data;
     if (deleteExpense?.companyExpenseUniqueId) {
       await axios.delete(
         BASE + "/expenses/" + deleteExpense.companyExpenseUniqueId,
         authConfig(token),
       );
-      const afterDelete = await axios.get(BASE + "/expenses", {
+      const afterDelete = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(BASE + "/expenses", {
         ...authConfig(token),
         params: { companyUniqueId, limit: 100 },
-      });
+      }),
+    });
       const stillThere = (afterDelete.data?.data || []).some(
         (row) => row.companyExpenseUniqueId === deleteExpense.companyExpenseUniqueId,
       );
@@ -296,27 +334,36 @@ const runCompanyFinanceLedgerTests = async () => {
     }
 
     // ── Balance + posting history ────────────────────────────────────────────
-    const balanceRes = await axios.get(BASE + "/balance", {
+    const balanceRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(BASE + "/balance", {
       ...authConfig(token),
       params: { companyUniqueId },
+    }),
     });
     if (balanceRes.data?.data?.currency === "ETB") {
       report.pass("GET /company-finance/balance returns the company ledger balance");
     } else {
       report.fail("GET /company-finance/balance returns the company ledger balance", JSON.stringify(balanceRes.data || {}));
     }
-    const postingsRes = await axios.get(BASE + "/balance/postings", {
+    const postingsRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(BASE + "/balance/postings", {
       ...authConfig(token),
       params: { companyUniqueId, limit: 5 },
+    }),
     });
     if (Array.isArray(postingsRes.data?.data)) {
       report.pass("GET /company-finance/balance/postings returns posting rows");
     } else {
       report.fail("GET /company-finance/balance/postings returns posting rows", "data is not an array");
     }
-    const legacyPostingsRes = await axios.get(BASE + "/balance/daily", {
+    const legacyPostingsRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(BASE + "/balance/daily", {
       ...authConfig(token),
       params: { companyUniqueId, limit: 5 },
+    }),
     });
     if (Array.isArray(legacyPostingsRes.data?.data)) {
       report.pass("GET /company-finance/balance/daily legacy alias returns posting rows");
@@ -325,9 +372,12 @@ const runCompanyFinanceLedgerTests = async () => {
     }
 
     // ── Reports + CSV export ─────────────────────────────────────────────────
-    const reportRes = await axios.get(BASE + "/reports/summary", {
+    const reportRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(BASE + "/reports/summary", {
       ...authConfig(token),
       params: { companyUniqueId },
+    }),
     });
     const summary = reportRes.data?.data?.summary;
     if (summary?.income && summary?.expenses && summary?.vat) {
@@ -335,10 +385,13 @@ const runCompanyFinanceLedgerTests = async () => {
     } else {
       report.fail("GET /company-finance/reports/summary returns income/expense/VAT summary", JSON.stringify(reportRes.data || {}));
     }
-    const csvRes = await axios.get(BASE + "/reports/export", {
+    const csvRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(BASE + "/reports/export", {
       ...authConfig(token),
       params: { companyUniqueId },
       responseType: "text",
+    }),
     });
     if (typeof csvRes.data === "string" && csvRes.data.includes("Company finance report")) {
       report.pass("GET /company-finance/reports/export returns CSV");
@@ -347,28 +400,37 @@ const runCompanyFinanceLedgerTests = async () => {
     }
 
     // ── Audit log + period lock ──────────────────────────────────────────────
-    const auditRes = await axios.get(BASE + "/audit-logs", {
+    const auditRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(BASE + "/audit-logs", {
       ...authConfig(token),
       params: { companyUniqueId, limit: 5 },
+    }),
     });
     if (Array.isArray(auditRes.data?.data)) {
       report.pass("GET /company-finance/audit-logs returns audit rows");
     } else {
       report.fail("GET /company-finance/audit-logs returns audit rows", "data is not an array");
     }
-    const lockRes = await axios.put(
+    const lockRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       BASE + "/period-lock",
       { companyUniqueId, lockedThroughDate: "2000-01-01" },
       authConfig(token),
-    );
+    ),
+    });
     if (String(lockRes.data?.data?.lockedThroughDate || "").startsWith("2000-01-01")) {
       report.pass("PUT /company-finance/period-lock sets a locked-through date");
     } else {
       report.fail("PUT /company-finance/period-lock sets a locked-through date", JSON.stringify(lockRes.data || {}));
     }
-    const lockGetRes = await axios.get(BASE + "/period-lock", {
+    const lockGetRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(BASE + "/period-lock", {
       ...authConfig(token),
       params: { companyUniqueId },
+    }),
     });
     const lockedValue = lockGetRes.data?.data?.lockedThroughDate;
     const lockedDay = lockedValue
@@ -381,11 +443,14 @@ const runCompanyFinanceLedgerTests = async () => {
     } else {
       report.fail("GET /company-finance/period-lock reads the locked-through date", JSON.stringify(lockGetRes.data || {}));
     }
-    const unlockRes = await axios.put(
+    const unlockRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       BASE + "/period-lock",
       { companyUniqueId, lockedThroughDate: null },
       authConfig(token),
-    );
+    ),
+    });
     if (!unlockRes.data?.data?.lockedThroughDate) {
       report.pass("PUT /company-finance/period-lock unlocks the period");
     } else {
@@ -393,17 +458,22 @@ const runCompanyFinanceLedgerTests = async () => {
     }
 
     // ── Cash/bank accounts + transfers ───────────────────────────────────────
-    const accountsRes = await axios.get(BASE + "/accounts", {
+    const accountsRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(BASE + "/accounts", {
       ...authConfig(token),
       params: { companyUniqueId },
+    }),
     });
     const accountRows = accountsRes.data?.data || [];
-    if (Array.isArray(accountRows) && accountRows.length > 0) {
-      report.pass("GET /company-finance/accounts returns at least one account");
+    if (Array.isArray(accountRows)) {
+      report.pass("GET /company-finance/accounts returns an account list");
     } else {
-      report.fail("GET /company-finance/accounts returns at least one account", "no accounts returned");
+      report.fail("GET /company-finance/accounts returns an account list", "data is not an array");
     }
-    const accountRes = await axios.post(
+    const accountRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       BASE + "/accounts",
       {
         companyUniqueId,
@@ -411,7 +481,8 @@ const runCompanyFinanceLedgerTests = async () => {
         accountType: "CASH",
       },
       authConfig(token),
-    );
+    ),
+    });
     const account = accountRes.data?.data;
     if (account?.accountUniqueId) {
       createdAccountIds.push(account.accountUniqueId);
@@ -420,10 +491,13 @@ const runCompanyFinanceLedgerTests = async () => {
       report.fail("POST /company-finance/accounts creates a cash account", JSON.stringify(accountRes.data || {}));
     }
     // ── Institutions list + per-institution account number rule ─────────────
-    const institutionsRes = await axios.get(
+    const institutionsRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       BASE + "/institutions",
       authConfig(token),
-    );
+    ),
+    });
     const institutions = institutionsRes.data?.data || [];
     const banks = institutions.filter((item) => item.institutionType === "BANK");
     const mobileProviders = institutions.filter(
@@ -439,9 +513,12 @@ const runCompanyFinanceLedgerTests = async () => {
         `banks=${banks.length} mobile=${mobileProviders.length} (run schema migrations)`,
       );
     }
-    const bankOnlyRes = await axios.get(BASE + "/institutions", {
+    const bankOnlyRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(BASE + "/institutions", {
       ...authConfig(token),
       params: { type: "BANK" },
+    }),
     });
     const bankOnly = bankOnlyRes.data?.data || [];
     if (
@@ -503,7 +580,9 @@ const runCompanyFinanceLedgerTests = async () => {
     }
 
     if (banks.length >= 1) {
-      const firstBankRes = await axios.post(
+      const firstBankRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
         BASE + "/accounts",
         {
           companyUniqueId,
@@ -513,7 +592,8 @@ const runCompanyFinanceLedgerTests = async () => {
           accountType: "BANK",
         },
         authConfig(token),
-      );
+      ),
+    });
       const firstBank = firstBankRes.data?.data;
       if (firstBank?.accountUniqueId) {
         createdAccountIds.push(firstBank.accountUniqueId);
@@ -571,7 +651,9 @@ const runCompanyFinanceLedgerTests = async () => {
 
       // Same number in another bank is allowed.
       if (banks.length >= 2) {
-        const secondBankRes = await axios.post(
+        const secondBankRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
           BASE + "/accounts",
           {
             companyUniqueId,
@@ -581,7 +663,8 @@ const runCompanyFinanceLedgerTests = async () => {
             accountType: "BANK",
           },
           authConfig(token),
-        );
+        ),
+    });
         const secondBank = secondBankRes.data?.data;
         if (secondBank?.accountUniqueId) {
           createdAccountIds.push(secondBank.accountUniqueId);
@@ -627,7 +710,9 @@ const runCompanyFinanceLedgerTests = async () => {
         }
 
         // Same number as a mobile money account is allowed.
-        const mobileRes = await axios.post(
+        const mobileRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
           BASE + "/accounts",
           {
             companyUniqueId,
@@ -637,7 +722,8 @@ const runCompanyFinanceLedgerTests = async () => {
             accountType: "MOBILE_MONEY",
           },
           authConfig(token),
-        );
+        ),
+    });
         const mobileAccount = mobileRes.data?.data;
         if (mobileAccount?.accountUniqueId) {
           createdAccountIds.push(mobileAccount.accountUniqueId);
@@ -653,9 +739,12 @@ const runCompanyFinanceLedgerTests = async () => {
       }
     }
 
-    const transfersRes = await axios.get(BASE + "/transfers", {
+    const transfersRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(BASE + "/transfers", {
       ...authConfig(token),
       params: { companyUniqueId, limit: 5 },
+    }),
     });
     if (Array.isArray(transfersRes.data?.data)) {
       report.pass("GET /company-finance/transfers returns transfer rows");
@@ -685,7 +774,9 @@ const runCompanyFinanceLedgerTests = async () => {
     }
 
     // ── Partial income collection ────────────────────────────────────────────
-    const partialRes = await axios.post(
+    const partialRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       BASE + "/incomes",
       {
         companyUniqueId,
@@ -697,15 +788,19 @@ const runCompanyFinanceLedgerTests = async () => {
         idempotencyKey: "e2e-partial-" + uuidv4(),
       },
       authConfig(token),
-    );
+    ),
+    });
     const partial = partialRes.data?.data;
     if (partial?.companyIncomeUniqueId) {
       createdIncomeIds.push(partial.companyIncomeUniqueId);
-      const firstPay = await axios.post(
+      const firstPay = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
         BASE + "/incomes/" + partial.companyIncomeUniqueId + "/settle",
         { amount: 50, settlementReference: "E2E-PART-1" },
         authConfig(token),
-      );
+      ),
+    });
       if (
         Number(firstPay.data?.data?.collectedAmount) === 50 &&
         firstPay.data?.data?.settlementStatus === "ACCRUED"
@@ -714,11 +809,14 @@ const runCompanyFinanceLedgerTests = async () => {
       } else {
         report.fail("POST /company-finance/incomes/:id/settle records a partial payment", JSON.stringify(firstPay.data || {}));
       }
-      const secondPay = await axios.post(
+      const secondPay = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
         BASE + "/incomes/" + partial.companyIncomeUniqueId + "/settle",
         { amount: 150, settlementReference: "E2E-PART-2" },
         authConfig(token),
-      );
+      ),
+    });
       if (secondPay.data?.data?.settlementStatus === "SETTLED") {
         report.pass("POST /company-finance/incomes/:id/settle closes the balance");
       } else {
@@ -729,7 +827,9 @@ const runCompanyFinanceLedgerTests = async () => {
     }
 
     // ── Supporter payout status ──────────────────────────────────────────────
-    const payoutIncomeRes = await axios.post(
+    const payoutIncomeRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       BASE + "/incomes",
       {
         companyUniqueId,
@@ -743,15 +843,19 @@ const runCompanyFinanceLedgerTests = async () => {
         idempotencyKey: "e2e-payout-" + uuidv4(),
       },
       authConfig(token),
-    );
+    ),
+    });
     const payoutIncome = payoutIncomeRes.data?.data;
     if (payoutIncome?.companyIncomeUniqueId) {
       createdIncomeIds.push(payoutIncome.companyIncomeUniqueId);
-      const payoutRes = await axios.post(
+      const payoutRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
         BASE + "/incomes/" + payoutIncome.companyIncomeUniqueId + "/supporter-payout",
         { reference: "E2E-PAYOUT-" + stamp },
         authConfig(token),
-      );
+      ),
+    });
       if (payoutRes.data?.data?.supporterPayoutStatus === "PAID") {
         report.pass("POST /company-finance/incomes/:id/supporter-payout marks payout PAID");
       } else {

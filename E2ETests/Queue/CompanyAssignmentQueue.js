@@ -36,6 +36,8 @@ const axios = require("axios");
 const { v4: uuidv4 } = require("uuid");
 const { backendURL, usersData, journeyStatusMap } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 const { queueState } = require("./state");
 const { pool } = require("../../Middleware/Database.config");
@@ -166,7 +168,9 @@ const createCompanyTargetOrder = async ({ queueOrganizationUniqueId, vehicleType
 
 /** Company submits a bid against that batch. */
 const submitCompanyBid = async (shipperRequestBatchUniqueId) => {
-  const res = await axios.post(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + COMPANY_BID_ENDPOINTS.CREATE_BID,
     {
       shipperRequestBatchUniqueId,
@@ -174,13 +178,16 @@ const submitCompanyBid = async (shipperRequestBatchUniqueId) => {
       proposedCostPerVehicle: "90000",
     },
     authConfig(companyToken()),
-  );
+  ),
+    });
   return res.data?.data;
 };
 
 /** Shipper selects the company's offer — this mints the ShipperRequest rows. */
 const acceptCompanyOffer = async (companyBidRequestUniqueId) => {
-  const res = await axios.patch(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(
     backendURL +
       COMPANY_BID_ENDPOINTS.UPDATE_BID_STATUS.replace(
         ":companyBidRequestUniqueId",
@@ -188,7 +195,8 @@ const acceptCompanyOffer = async (companyBidRequestUniqueId) => {
       ),
     { bidStatus: "accepted_by_shipper" },
     authConfig(shipperToken()),
-  );
+  ),
+    });
   return res.data?.data;
 };
 
@@ -197,7 +205,9 @@ const createAssignment = async ({
   driverKey = DRIVER_KEY,
 }) => {
   const driver = queueState.drivers[driverKey];
-  const res = await axios.post(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + COMPANY_ASSIGNMENT_ENDPOINTS.CREATE_ASSIGNMENT,
     {
       companyBidRequestUniqueId,
@@ -205,7 +215,8 @@ const createAssignment = async ({
       driverUserUniqueId: driver.userUniqueId,
     },
     authConfig(companyToken()),
-  );
+  ),
+    });
   return res.data?.data;
 };
 
@@ -217,7 +228,9 @@ const createAssignment = async ({
  *   GPS fix at confirm time. Pass `null` to confirm WITHOUT a fix (CAQ-09).
  */
 const confirmAssignment = async (assignmentUniqueId, coords = CONFIRM_COORDS) => {
-  const res = await axios.patch(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(
     backendURL +
       COMPANY_ASSIGNMENT_ENDPOINTS.UPDATE_ASSIGNMENT_STATUS.replace(
         ":assignmentUniqueId",
@@ -234,7 +247,8 @@ const confirmAssignment = async (assignmentUniqueId, coords = CONFIRM_COORDS) =>
         : {}),
     },
     authConfig(companyToken()),
-  );
+  ),
+    });
   return res.data?.data;
 };
 

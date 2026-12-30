@@ -1,6 +1,8 @@
 const axios = require("axios");
 const { usersData, backendURL } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { report } = require("../Reporter");
 
 const testAdminDashboardFlow = async () => {
@@ -36,10 +38,13 @@ const testAdminDashboardFlow = async () => {
 
   // ── Test 2: 200 with valid token ────────────────────────────
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/api/admin/dashboard/organizationCounts",
       config,
-    );
+    ),
+    });
     if (res.status !== 200) {
       report.fail(
         "Dashboard — returns 200 with admin token",
@@ -59,10 +64,13 @@ const testAdminDashboardFlow = async () => {
 
   // ── Test 3: response shape ──────────────────────────────────
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/api/admin/dashboard/organizationCounts",
       config,
-    );
+    ),
+    });
     const d = res.data.data;
 
     const { queueOrganizations, transportCompanies } = d ?? {};
@@ -116,10 +124,13 @@ const testAdminDashboardFlow = async () => {
 
   // ── Test 4: averageRating ───────────────────────────────────
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/api/admin/dashboard/organizationCounts",
       config,
-    );
+    ),
+    });
     const r = res.data.data?.transportCompanies?.averageRating;
     if (r === null || typeof r === "number") {
       if (typeof r === "number" && (r < 0 || r > 5)) {

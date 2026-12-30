@@ -21,7 +21,7 @@ const {
   usersRoles,
 } = require("../constants");
 const { authConfig, getUserUniqueIdByPhone } = require("../Utils");
-const { expectGuardRejection, expectSuccess } = require("../Expect");
+const { expectSuccess, expectGuardRejection } = require("../Expect");
 const { report } = require("../Reporter");
 const {
   authorizeDocumentAccess,
@@ -58,10 +58,13 @@ const resolveUserUniqueId = async (userType, roleId) => {
 };
 
 const getCompanyRoleUniqueId = async (name) => {
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     `${backendURL}${COMPANY_ROLES_PATH}?limit=100`,
     authConfig(adminToken()),
-  );
+  ),
+    });
   const roles = res.data?.data || [];
   const role = roles.find(
     (entry) =>
@@ -79,10 +82,13 @@ const getCompanyMemberships = async (companyUniqueId, userUniqueId) => {
     userUniqueId,
     limit: "100",
   }).toString();
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     `${backendURL}${MEMBERSHIP_PATH}?${query}`,
     authConfig(adminToken()),
-  );
+  ),
+    });
   return Array.isArray(res.data?.data) ? res.data.data : [];
 };
 
@@ -136,10 +142,13 @@ const ensureCompanyMembership = async ({
 };
 
 const getDocumentTypes = async () => {
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     `${backendURL}${DOCUMENT_TYPES_PATH}?limit=100`,
     authConfig(adminToken()),
-  );
+  ),
+    });
   const types = res.data?.data;
   if (!Array.isArray(types) || types.length === 0) {
     throw new Error("No document types are available");
@@ -152,10 +161,13 @@ const getDriverDocumentTypeIds = async (driverUniqueId) => {
     userUniqueId: driverUniqueId,
     limit: "100",
   }).toString();
-  const res = await axios.get(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     `${backendURL}${USER_DOCUMENTS_PATH}?${query}`,
     authConfig(companyAdminToken()),
-  );
+  ),
+    });
   const docs = Array.isArray(res.data?.data) ? res.data.data : [];
   return new Set(docs.map((doc) => String(doc.documentTypeId)));
 };

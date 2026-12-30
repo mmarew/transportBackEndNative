@@ -4,6 +4,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const BASE_URL = "/api/company/admin/delinquency/bans";
 const cache = { data: null };
@@ -15,7 +17,10 @@ const testGetCompanyBans = async ({ user, filters = {} } = {}) => {
     if (!token) throw new Error("token not found");
     const query = new URLSearchParams(filters).toString();
     const url = query ? `${BASE_URL}?${query}` : BASE_URL;
-    const result = await axios.get(backendURL + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
     console.log("✅ Company bans fetched:", result.data.data?.length ?? 0);
     cache.data = result.data.data;
     return result.data;
@@ -49,7 +54,10 @@ const testBanCompany = async ({ user, companyUniqueId, companyDelinquencyUniqueI
       banDurationDays: 3,
       ...payload,
     };
-    const result = await axios.post(backendURL + BASE_URL, defaultPayload, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + BASE_URL, defaultPayload, authConfig(token)),
+    });
     console.log("✅ Company banned:", result.data.companyBanUniqueId || result.data.data?.companyBanUniqueId);
     return result.data;
   } catch (error) {
@@ -65,7 +73,10 @@ const testUnbanCompany = async ({ user, companyBanUniqueId } = {}) => {
     if (!token) throw new Error("token not found");
     const id = companyBanUniqueId || cache.data?.[0]?.companyBanUniqueId;
     if (!id) throw new Error("No companyBanUniqueId found to unban");
-    const result = await axios.patch(`${backendURL}${BASE_URL}/${id}/unban`, {}, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(`${backendURL}${BASE_URL}/${id}/unban`, {}, authConfig(token)),
+    });
     console.log("✅ Company unbanned:", id);
     return result.data;
   } catch (error) {

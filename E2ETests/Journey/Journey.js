@@ -6,6 +6,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const BASE_URL = "/api/journey";
 const cache = { data: null };
@@ -19,7 +21,10 @@ const testGetJourneys = async ({ user, filters = {} } = {}) => {
     const defaultFilters = { roleId: 2, ...filters };
     const query = new URLSearchParams(defaultFilters).toString();
     const url = query ? `${BASE_URL}?${query}` : BASE_URL;
-    const result = await axios.get(backendURL + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
     console.log("✅ Journeys fetched:", result.data.data?.length ?? 0);
     cache.data = result.data.data;
     return result.data;
@@ -42,10 +47,13 @@ const testGetJourneyById = async ({ user, journeyUniqueId } = {}) => {
       cache.data?.[0]?.journey?.journeyUniqueId ||
       cache.data?.[0]?.journeyUniqueId;
     if (!id) throw new Error("No journeyUniqueId found");
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       `${backendURL}${BASE_URL}/${id}`,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ Journey fetched by ID:", id);
     return result.data;
   } catch (error) {
@@ -68,11 +76,14 @@ const testUpdateJourney = async ({ user, journeyUniqueId, payload } = {}) => {
       cache.data?.[0]?.journeyUniqueId;
     if (!id) throw new Error("No journeyUniqueId found to update");
     const defaultPayload = { fare: 5000, ...payload };
-    const result = await axios.put(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       `${backendURL}${BASE_URL}/${id}`,
       defaultPayload,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ Journey updated:", id);
     return result.data;
   } catch (error) {
@@ -94,10 +105,13 @@ const testDeleteJourney = async ({ user, journeyUniqueId } = {}) => {
       cache.data?.[0]?.journey?.journeyUniqueId ||
       cache.data?.[0]?.journeyUniqueId;
     if (!id) throw new Error("No journeyUniqueId found to delete");
-    const result = await axios.delete(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
       `${backendURL}${BASE_URL}/${id}`,
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ Journey deleted:", id);
     return result.data;
   } catch (error) {
@@ -112,10 +126,13 @@ const testGetCompletedJourneys = async ({ user } = {}) => {
   try {
     const token = user?.token || usersData.driver?.token;
     if (!token) throw new Error("token not found");
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/api/driver/getAllCompletedJourney",
       authConfig(token),
-    );
+    ),
+    });
     console.log(
       "✅ Completed journeys fetched:",
       result.data.data?.length ?? 0,
@@ -135,10 +152,13 @@ const testGetOngoingJourney = async ({ user } = {}) => {
   try {
     const token = user?.token || usersData.admin?.token;
     if (!token) throw new Error("token not found");
-    const result = await axios.get(
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/api/user/getOngoingJourney",
       authConfig(token),
-    );
+    ),
+    });
     console.log("✅ Ongoing journey fetched:", result.data.data?.length ?? 0);
     return result.data;
   } catch (error) {

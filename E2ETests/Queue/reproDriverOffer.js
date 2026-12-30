@@ -1,6 +1,8 @@
 "use strict";
 
 const axios = require("axios");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { io } = require("socket.io-client");
 
 const BASE = "http://127.0.0.1:3000";

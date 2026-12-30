@@ -1,5 +1,6 @@
 "use strict";
 
+const { expectSuccess } = require("../Expect");
 // Coverage-gap tests for the remaining standalone endpoints:
 //   GET   /api/deliveryConfirmations/:id/verify-hash
 //   GET   /api/company/assignments/availability
@@ -73,10 +74,13 @@ const testVerifyHash = async () => {
   if (!id) return report.skip(label, "no delivery confirmation exists");
 
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + `/api/deliveryConfirmations/${id}/verify-hash`,
       authConfig(token),
-    );
+    ),
+    });
     const data = res?.data?.data;
     if (
       res.status === 200 &&
@@ -100,11 +104,14 @@ const testAssignmentsAvailability = async () => {
     return report.skip(label, "no company token/companyUniqueId");
   }
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL +
         `/api/company/assignments/availability?companyUniqueId=${companyUniqueId}`,
       authConfig(token),
-    );
+    ),
+    });
     const data = res?.data?.data;
     if (
       res.status === 200 &&
@@ -141,12 +148,15 @@ const testJobsAlongRoute = async () => {
   );
 
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL +
         "/api/shippingRequest/getJobsAlongRoute" +
         "?startLat=9.03&startLng=38.74&endLat=8.54&endLng=39.27&limit=5",
       authConfig(token),
-    );
+    ),
+    });
     const data = res?.data?.data;
     if (res.status === 200 && data !== undefined) {
       report.pass(`${label} — route search answered`);
@@ -167,10 +177,13 @@ const testMeAccount = async () => {
   const token = shipperToken();
   if (!token) return report.skip(label, "no shipper token");
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/me/account",
       authConfig(token),
-    );
+    ),
+    });
     const data = res?.data?.data || res?.data;
     if (res.status === 200 && data && typeof data.status === "number") {
       report.pass(`${label} — status=${data.status}`);
@@ -186,10 +199,13 @@ const testTableColumns = async () => {
   const label = "GET /tableColumns/:tableName";
   const token = adminToken();
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + "/tableColumns/Users",
       authConfig(token),
-    );
+    ),
+    });
     const rows = res?.data?.data;
     if (
       res.status === 200 &&
@@ -212,11 +228,14 @@ const testSmsSenderCrud = async () => {
   let id = null;
 
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/smsSender",
       { phoneNumber, password: "CoveragePass123!" },
       authConfig(token),
-    );
+    ),
+    });
     if (res.status === 200 && res?.data?.token) {
       const [[row]] = await pool.query(
         "SELECT SMSSenderId FROM SMSSender WHERE phoneNumber = ? LIMIT 1",
@@ -236,7 +255,10 @@ const testSmsSenderCrud = async () => {
   if (!id) return;
 
   try {
-    const res = await axios.get(backendURL + "/smsSender", authConfig(token));
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + "/smsSender", authConfig(token)),
+    });
     const rows = res?.data?.data || res?.data || [];
     if (Array.isArray(rows) && rows.some((r) => r.SMSSenderId === id)) {
       report.pass(`${label} — list includes the new sender`);
@@ -272,10 +294,13 @@ const testSmsSenderCrud = async () => {
   );
 
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + `/smsSender/${id}`,
       authConfig(token),
-    );
+    ),
+    });
     report.fail(`${label} — deleted row`, `expected 404, got ${res.status}`);
   } catch (err) {
     if (statusOf(err) === 404) {
@@ -293,11 +318,14 @@ const testVehicleStatusTypeCrud = async () => {
   let id = null;
 
   try {
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/vehicleStatusType",
       { typeName, description: "Coverage-gap throwaway" },
       authConfig(token),
-    );
+    ),
+    });
     id = res?.data?.data?.vehicleStatusTypeUniqueId || null;
     if (res.status === 201 && id) {
       report.pass(`${label} — created (${id})`);
@@ -311,10 +339,13 @@ const testVehicleStatusTypeCrud = async () => {
   if (!id) return;
 
   try {
-    const res = await axios.get(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
       backendURL + `/vehicleStatusTypes?typeName=${encodeURIComponent(typeName)}`,
       authConfig(token),
-    );
+    ),
+    });
     const rows = Array.isArray(res?.data?.data)
       ? res.data.data
       : res?.data?.data?.data || [];
@@ -381,7 +412,9 @@ const testBannedUserDeactivate = async () => {
     );
     if (!role?.userRoleUniqueId) throw new Error("ban target role not found");
 
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       backendURL + "/api/admin/bannedUsers",
       {
         userRoleUniqueId: role.userRoleUniqueId,
@@ -389,7 +422,8 @@ const testBannedUserDeactivate = async () => {
         banDuration: 1,
       },
       authConfig(token),
-    );
+    ),
+    });
     banUniqueId =
       res?.data?.banUniqueId ||
       res?.data?.data?.banUniqueId ||

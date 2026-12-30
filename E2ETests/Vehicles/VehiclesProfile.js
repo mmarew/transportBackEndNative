@@ -5,6 +5,8 @@
 const axios = require("axios");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 
 const cache = { data: null };
 
@@ -15,7 +17,10 @@ const testGetVehicles = async ({ user, filters = {} } = {}) => {
     if (!token) throw new Error("token not found");
     const query = new URLSearchParams(filters).toString();
     const url = query ? `/api/vehicles?${query}` : "/api/vehicles";
-    const result = await axios.get(backendURL + url, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + url, authConfig(token)),
+    });
     console.log("✅ Vehicles fetched:", result.data.data?.length ?? 0);
     cache.data = result.data.data;
     return result.data;
@@ -48,7 +53,10 @@ const testCreateVehicle = async ({ user, payload } = {}) => {
       isDriverOwnerOfVehicle: true,
       ...payload,
     };
-    const result = await axios.post(backendURL + url, defaultPayload, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + url, defaultPayload, authConfig(token)),
+    });
     console.log("✅ Vehicle created:", result.data.vehicleUniqueId || result.data.data?.vehicleUniqueId);
     return result.data;
   } catch (error) {
@@ -67,7 +75,10 @@ const testUpdateVehicle = async ({ user, vehicleUniqueId, payload } = {}) => {
       usersData?.driver?.accountData?.vehicle?.vehicleUniqueId;
     if (!id) throw new Error("No vehicleUniqueId found to update");
     const defaultPayload = { color: "Blue", ...payload };
-    const result = await axios.put(`${backendURL}/api/user/vehicles/${id}`, defaultPayload, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(`${backendURL}/api/user/vehicles/${id}`, defaultPayload, authConfig(token)),
+    });
     console.log("✅ Vehicle updated:", id);
     return result.data;
   } catch (error) {
@@ -83,7 +94,10 @@ const testDeleteVehicle = async ({ user, vehicleUniqueId } = {}) => {
     if (!token) throw new Error("token not found");
     const id = vehicleUniqueId || cache.data?.[0]?.vehicleUniqueId;
     if (!id) throw new Error("No vehicleUniqueId found to delete");
-    const result = await axios.delete(`${backendURL}/api/user/vehicles/${id}`, authConfig(token));
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(`${backendURL}/api/user/vehicles/${id}`, authConfig(token)),
+    });
     console.log("✅ Vehicle deleted:", id);
     return result.data;
   } catch (error) {

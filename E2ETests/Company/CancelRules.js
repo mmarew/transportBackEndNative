@@ -18,7 +18,7 @@ const axios = require("axios");
 const { backendURL, usersData, usersRoles, cancellationReasonsType } = require("../constants");
 const { authConfig, getUserUniqueIdByPhone } = require("../Utils");
 const { report } = require("../Reporter");
-const { expectGuardRejection, expectSuccess } = require("../Expect");
+const { expectSuccess, expectGuardRejection } = require("../Expect");
 const { pool } = require("../../Middleware/Database.config.js");
 const {
   COMPANY_ASSIGNMENT_ENDPOINTS,
@@ -48,10 +48,13 @@ const getBatchRow = (batchUniqueId) =>
 
 const createCompanyBatch = async (companyUniqueId, numberOfVehicles = 2) => {
   const { shipper } = usersData;
-  const vtRes = await axios.get(
+  const vtRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(
     backendURL + "/api/admin/vehicleTypes",
     authConfig(shipper.token),
-  );
+  ),
+    });
   const vehicleTypeUniqueId = vtRes.data.data[0].vehicleTypeUniqueId;
   const batchUniqueId = require("uuid").v4();
   await axios.post(
@@ -80,7 +83,9 @@ const createCompanyBatch = async (companyUniqueId, numberOfVehicles = 2) => {
 };
 
 const submitBid = async (companyUniqueId, batchUniqueId) => {
-  const res = await axios.post(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
     backendURL + "/api/company/bids",
     {
       shipperRequestBatchUniqueId: batchUniqueId,
@@ -88,16 +93,20 @@ const submitBid = async (companyUniqueId, batchUniqueId) => {
       proposedCostPerVehicle: "90000",
     },
     authConfig(usersData.companyAdmin.token),
-  );
+  ),
+    });
   return res.data?.data?.companyBidRequestUniqueId;
 };
 
 const setBidStatus = async (bidUniqueId, bidStatus, token) => {
-  const res = await axios.patch(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.patch(
     backendURL + "/api/company/bids/" + bidUniqueId + "/status",
     { bidStatus },
     authConfig(token),
-  );
+  ),
+    });
   return res.data?.message !== "error";
 };
 
@@ -170,11 +179,14 @@ const runCancelRulesTests = async () => {
       throw new Error("batch B accept failed");
     }
 
-    const cancelRes = await axios.put(
+    const cancelRes = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
       backendURL + "/api/shipperRequestBatch/" + batchB + "/cancel",
       { cancellationReasonsTypeId: 3 },
       authConfig(shipper.token),
-    );
+    ),
+    });
     if (cancelRes.data?.message === "error") {
       throw new Error(JSON.stringify(cancelRes.data).slice(0, 300));
     }

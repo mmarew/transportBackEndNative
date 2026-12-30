@@ -2,6 +2,8 @@
 // Admin issues a ruling: EXONERATED | UPHELD | REDUCED | DISMISSED
 
 const axios = require("axios");
+const { assert } = require("../Assert");
+const { expectSuccess } = require("../Expect");
 const { backendURL, usersData } = require("../constants");
 const { testCreateDelinquency } = require("./Delinquency");
 
@@ -17,8 +19,11 @@ const testGetAdminDecisions = async ({ user, userDelinquencyUniqueId } = {}) => 
     const query = userDelinquencyUniqueId
       ? `?userDelinquencyUniqueId=${userDelinquencyUniqueId}`
       : "";
-    const result = await axios.get(backendURL + BASE_URL + query, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(backendURL + BASE_URL + query, {
       headers: { Authorization: "Bearer " + token },
+    }),
     });
     console.log("✅ Admin decisions fetched:", result.data.data?.length ?? 0);
     decisions.data = result.data.data;
@@ -51,8 +56,11 @@ const testCreateAdminDecision = async ({
       ...(decisionOutcome === "REDUCED" && { delinquencyPointsAfter: 5 }),
     };
 
-    const result = await axios.post(backendURL + BASE_URL, payload, {
+    const result = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(backendURL + BASE_URL, payload, {
       headers: { Authorization: "Bearer " + token },
+    }),
     });
     console.log(
       `✅ Admin decision created [${decisionOutcome}]:`,

@@ -13,11 +13,12 @@ const axios = require("axios");
 const { v4: uuidv4 } = require("uuid");
 const { backendURL, usersData } = require("../constants");
 const { authConfig } = require("../Utils");
+const { assert } = require("../Assert");
+const { expectGuardRejection } = require("../Expect");
 const { pool } = require("../../Middleware/Database.config");
 const {
   SHIPPER_REQUEST_ENDPOINTS,
 } = require("../../Routes/EndPoints/shipperRequest.endpoints");
-const { expectGuardRejection } = require("../Expect");
 
 const CREATE_URL = SHIPPER_REQUEST_ENDPOINTS.CREATE_REQUEST;
 

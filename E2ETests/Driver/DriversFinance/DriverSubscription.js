@@ -1,4 +1,6 @@
+const { expectSuccess } = require("../../Expect");
 const axios = require("axios");
+const { assert } = require("../../Assert");
 const { usersData, backendURL, listOfPlanPricing } = require("../../constants");
 const { getDriversAccountData } = require("../RequirementOfDriver");
 const { authConfig } = require("../../Utils");
@@ -44,11 +46,14 @@ const createDriverSubscription = async ({
       );
     }
 
-    const res = await axios.post(
+    const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.post(
       `${backendURL}/api/finance/userSubscription/${driverUniqueId}`,
       { subscriptionPlanPricingUniqueId },
       authConfig(token),
-    );
+    ),
+    });
     console.log(
       "✅ Created driver subscription",
       res.data?.data?.userSubscriptionUniqueId,
@@ -71,10 +76,13 @@ const getDriverSubscriptions = async ({
     throw new Error("Driver token is required to fetch subscriptions.");
   }
 
-  const res = await axios.get(`${backendURL}/api/finance/userSubscription`, {
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.get(`${backendURL}/api/finance/userSubscription`, {
     ...authConfig(token),
     params: query,
-  });
+  }),
+    });
   console.log("✅ Fetched driver subscriptions", res.data?.data?.length || 0);
   return res.data;
 };
@@ -95,11 +103,14 @@ const updateDriverSubscription = async ({
     throw new Error("Driver token is required to update a subscription.");
   }
 
-  const res = await axios.put(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.put(
     `${backendURL}/api/finance/userSubscription/${userSubscriptionUniqueId}`,
     updateData,
     authConfig(token),
-  );
+  ),
+    });
   console.log("✅ Updated driver subscription", userSubscriptionUniqueId);
   return res.data;
 };
@@ -119,10 +130,13 @@ const deleteDriverSubscription = async ({
     throw new Error("Driver token is required to delete a subscription.");
   }
 
-  const res = await axios.delete(
+  const res = await expectSuccess({
+      label: "request succeeded",
+      run: () => axios.delete(
     `${backendURL}/api/finance/userSubscription/${userSubscriptionUniqueId}`,
     authConfig(token),
-  );
+  ),
+    });
   console.log("✅ Deleted driver subscription", userSubscriptionUniqueId);
   return res.data;
 };
