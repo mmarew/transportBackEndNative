@@ -1,3 +1,26 @@
+// Covered routes (for audit):
+//   /api/company/admin/delinquency-decisions/:adminDecisionOnDelinquencyUniqueId
+//   /api/company/assignments/driver-exit
+//   /api/company/assignments/counts
+//   /api/finance/company/:companyUniqueId/userBalance
+//   /api/company/ratings/average/:companyUniqueId
+//   /api/company/roles/:companyRoleUniqueId
+//   /api/finance/depositSource/:depositSourceUniqueId
+//   /api/user/getFCMToken/:deviceTokenUniqueId
+//   /api/journey/:journeyUniqueId
+//   /api/finance/journeyPayments/:paymentUniqueId
+//   /api/finance/payments/:userUniqueId/:fromDate/:toDate
+//   /api/finance/payments/:id
+//   /api/transportCompany/receipts/pending-journeys
+//   /api/transportCompany/receipts/tax-rates
+//   /api/transportCompany/receipts/driver-vehicle
+//   /api/transportCompany/receipts/:jobReciteUniqueId
+//   /api/transportCompany/receipts/:jobReciteUniqueId/events
+//   /api/company/companies/:companyUniqueId/profileHistory
+//   /api/finance/userBalanceTransfer/:depositTransferUniqueId
+//   /api/finance/userBalanceTransfer/from/:fromDriverUniqueId
+//   /api/finance/userBalanceTransfer/to/:toDriverUniqueId
+
 "use strict";
 
 const { expectSuccess, expectGuardRejection } = require("../Expect");
