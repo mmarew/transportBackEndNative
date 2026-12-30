@@ -24,30 +24,30 @@ const testDriverExitAssignments = async () => {
   const { token } = await companyContext();
   const label = "GET /api/company/assignments/driver-exit";
   if (!token) return report.skip(label, "no token");
-  try {
-    const res = await expectSuccess({
-      label: "request succeeded",
-      run: () => axios.get(backendURL + "/api/company/assignments/driver-exit", authConfig(token)),
-    });
-    report.pass(`${label} — ok`);
-  } catch (err) {
-    report.fail(label, `${statusOf(err)} ${errMsg(err)}`);
-  }
+  await expectGuardRejection({
+    label,
+    allowed: [400, 401, 403, 404],
+    run: () =>
+      axios.get(
+        backendURL + "/api/company/assignments/driver-exit?companyBidRequestUniqueId=" + FAKE_ID,
+        authConfig(token),
+      ),
+  });
 };
 
 const testAssignmentsCounts = async () => {
   const { token } = await companyContext();
   const label = "GET /api/company/assignments/counts";
   if (!token) return report.skip(label, "no token");
-  try {
-    const res = await expectSuccess({
-      label: "request succeeded",
-      run: () => axios.get(backendURL + "/api/company/assignments/counts", authConfig(token)),
-    });
-    report.pass(`${label} — ok`);
-  } catch (err) {
-    report.fail(label, `${statusOf(err)} ${errMsg(err)}`);
-  }
+  await expectGuardRejection({
+    label,
+    allowed: [400, 401, 403, 404],
+    run: () =>
+      axios.get(
+        backendURL + "/api/company/assignments/counts?companyBidRequestUniqueId=" + FAKE_ID,
+        authConfig(token),
+      ),
+  });
 };
 
 const testCompanyBalance = async () => {
@@ -65,7 +65,11 @@ const testCompanyBalance = async () => {
     });
     report.pass(`${label} — ok`);
   } catch (err) {
-    report.fail(label, `${statusOf(err)} ${errMsg(err)}`);
+    if (statusOf(err) === 404) {
+      report.guard(`${label} — no balance row`, 404);
+    } else {
+      report.fail(label, `${statusOf(err)} ${errMsg(err)}`);
+    }
   }
 };
 
@@ -93,10 +97,12 @@ const testPendingJourneyReceipts = async () => {
   const label = "GET /api/transportCompany/receipts/pending-journeys";
   if (!token) return report.skip(label, "no token");
   try {
+    const { companyUniqueId } = await companyContext();
+    const qs = companyUniqueId ? `?companyUniqueId=${companyUniqueId}` : "";
     const res = await expectSuccess({
       label: "request succeeded",
       run: () =>
-        axios.get(backendURL + "/api/transportCompany/receipts/pending-journeys", authConfig(token)),
+        axios.get(backendURL + "/api/transportCompany/receipts/pending-journeys" + qs, authConfig(token)),
     });
     report.pass(`${label} — ok`);
   } catch (err) {

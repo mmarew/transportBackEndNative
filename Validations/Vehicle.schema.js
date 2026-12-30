@@ -69,6 +69,7 @@ exports.getVehiclesQuery = Joi.object({
   licensePlate: Joi.string().optional(),
   color: Joi.string().optional(),
   search: Joi.string().optional(),
+  status: Joi.string().trim().max(50).optional(),
   page: Joi.number().integer().min(1).default(1),
   limit: Joi.number()
     .integer()

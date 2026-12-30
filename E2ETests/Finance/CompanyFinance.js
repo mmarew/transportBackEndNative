@@ -318,7 +318,7 @@ const testCompanyDepositLifecycle = async () => {
 
     await axios.put(
       backendURL + `/api/finance/userDeposit/${userDepositUniqueId}`,
-      { depositStatus: "approved" },
+      { depositStatus: "approved", acceptRejectReason: "E2E approval" },
       authConfig(adminToken),
     );
     report.pass(`${label} — admin approved the company deposit`);

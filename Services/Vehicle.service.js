@@ -477,6 +477,7 @@ const getVehicles = async (query) => {
     color,
     vehicleTypeUniqueId,
     search,
+    status,
   } = query;
 
   const pageNum = parseInt(page);
@@ -535,9 +536,19 @@ const getVehicles = async (query) => {
   }
 
   if (search) {
-    whereConditions.push("(v.licensePlate LIKE ? OR v.color LIKE ?)");
+    whereConditions.push(
+      `(v.licensePlate LIKE ? OR v.color LIKE ? OR vt.vehicleTypeName LIKE ?
+        OR ownerUser.fullName LIKE ? OR ownerUser.phoneNumber LIKE ?
+        OR ownerCompany.companyName LIKE ? OR ownerCompany.companyPhone LIKE ?
+        OR driver.fullName LIKE ? OR driver.phoneNumber LIKE ?)`,
+    );
     const searchParam = `%${search}%`;
-    params.push(searchParam, searchParam);
+    params.push(...Array(9).fill(searchParam));
+  }
+
+  if (status) {
+    whereConditions.push("LOWER(vst.VehicleStatusTypeName) = LOWER(?)");
+    params.push(status);
   }
 
   const whereClause = whereConditions.length
@@ -552,6 +563,13 @@ const getVehicles = async (query) => {
       MAX(vo.ownerUniqueId) as ownerUniqueId,
       MAX(vo.ownerUniqueId) as vehicleOwnerUniqueId,
       MAX(vo.roleId) as vehicleOwnerRoleId,
+      MAX(ownerUser.fullName) as ownerUserFullName,
+      MAX(ownerUser.phoneNumber) as ownerUserPhoneNumber,
+      MAX(ownerCompany.companyName) as ownerCompanyName,
+      MAX(ownerCompany.companyPhone) as ownerCompanyPhone,
+      MAX(ownerCompany.companyEmail) as ownerCompanyEmail,
+      MAX(driver.fullName) as driverFullName,
+      MAX(driver.phoneNumber) as driverPhoneNumber,
       MAX(vs.VehicleStatusTypeId) as VehicleStatusTypeId,
       MAX(vs.statusDescription) as statusDescription,
       MAX(vst.VehicleStatusTypeUniqueId) as VehicleStatusTypeUniqueId,
@@ -560,7 +578,15 @@ const getVehicles = async (query) => {
     FROM Vehicle v
     LEFT JOIN VehicleTypes vt ON v.vehicleTypeUniqueId = vt.vehicleTypeUniqueId
     LEFT JOIN VehicleOwnership vo ON v.vehicleUniqueId = vo.vehicleUniqueId AND vo.ownershipEndDate IS NULL AND vo.vehicleOwnershipDeletedAt IS NULL
+    LEFT JOIN Users ownerUser
+      ON ownerUser.userUniqueId = vo.ownerUniqueId
+      AND vo.roleId IN (${usersRoles.driverRoleId}, ${usersRoles.vehicleOwnerRoleId})
+    LEFT JOIN TransportCompany ownerCompany
+      ON ownerCompany.companyUniqueId = vo.ownerUniqueId
+      AND vo.roleId = ${usersRoles.companyRoleId}
+      AND ownerCompany.isDeleted = 0
     LEFT JOIN VehicleDriver vd ON v.vehicleUniqueId = vd.vehicleUniqueId AND vd.driverLinkStatus = 'active' AND vd.assignmentEndDate IS NULL
+    LEFT JOIN Users driver ON driver.userUniqueId = vd.driverUserUniqueId
     LEFT JOIN (
       SELECT vs.*
       FROM VehicleStatus vs
@@ -583,8 +609,30 @@ const getVehicles = async (query) => {
   const countSql = `
     SELECT COUNT(DISTINCT v.vehicleUniqueId) as total
     FROM Vehicle v
+    LEFT JOIN VehicleTypes vt ON v.vehicleTypeUniqueId = vt.vehicleTypeUniqueId
     LEFT JOIN VehicleOwnership vo ON v.vehicleUniqueId = vo.vehicleUniqueId AND vo.ownershipEndDate IS NULL AND vo.vehicleOwnershipDeletedAt IS NULL
+    LEFT JOIN Users ownerUser
+      ON ownerUser.userUniqueId = vo.ownerUniqueId
+      AND vo.roleId IN (${usersRoles.driverRoleId}, ${usersRoles.vehicleOwnerRoleId})
+    LEFT JOIN TransportCompany ownerCompany
+      ON ownerCompany.companyUniqueId = vo.ownerUniqueId
+      AND vo.roleId = ${usersRoles.companyRoleId}
+      AND ownerCompany.isDeleted = 0
     LEFT JOIN VehicleDriver vd ON v.vehicleUniqueId = vd.vehicleUniqueId AND vd.driverLinkStatus = 'active' AND vd.assignmentEndDate IS NULL
+    LEFT JOIN Users driver ON driver.userUniqueId = vd.driverUserUniqueId
+    LEFT JOIN (
+      SELECT vs.*
+      FROM VehicleStatus vs
+      INNER JOIN (
+        SELECT vehicleUniqueId, MAX(vehicleStatusId) AS latestVehicleStatusId
+        FROM VehicleStatus
+        WHERE statusEndDate IS NULL AND vehicleStatusDeletedAt IS NULL
+        GROUP BY vehicleUniqueId
+      ) latest ON latest.latestVehicleStatusId = vs.vehicleStatusId
+    ) vs ON v.vehicleUniqueId = vs.vehicleUniqueId
+    LEFT JOIN VehicleStatusTypes vst
+      ON vs.VehicleStatusTypeId = vst.VehicleStatusTypeId
+      AND vst.VehicleStatusTypeDeletedAt IS NULL
     ${whereClause}
   `;
   const executor = transactionStorage.getStore() || pool;
@@ -596,9 +644,49 @@ const getVehicles = async (query) => {
   const totalItems = totalRows?.total || 0;
   const totalPages = Math.ceil(totalItems / limitNum) || 1;
 
+  // VehicleOwnership.ownerUniqueId points to TransportCompany for company-owned
+  // vehicles and to Users (driver or other individual) otherwise. Resolve the
+  // owner profile from the roleId discriminator, and fall back to the owner's
+  // identity for the driver columns when a driver owns the vehicle but has no
+  // separate active VehicleDriver assignment.
+  const formattedRows = rows.map((row) => {
+    const ownerRoleId = Number(row.vehicleOwnerRoleId);
+    const isCompany = ownerRoleId === usersRoles.companyRoleId;
+    const isDriverOwner = ownerRoleId === usersRoles.driverRoleId;
+    const ownerType = isCompany
+      ? "company"
+      : isDriverOwner
+        ? "driver"
+        : ownerRoleId === usersRoles.vehicleOwnerRoleId
+          ? "otherindividual"
+          : "unknown";
+
+    const ownerFullName = isCompany
+      ? row.ownerCompanyName
+      : row.ownerUserFullName;
+    const ownerPhoneNumber = isCompany
+      ? row.ownerCompanyPhone
+      : row.ownerUserPhoneNumber;
+
+    return {
+      ...row,
+      ownerType,
+      ownerFullName,
+      ownerPhoneNumber,
+      ownerCompanyName: isCompany ? row.ownerCompanyName : null,
+      ownerCompanyPhone: isCompany ? row.ownerCompanyPhone : null,
+      ownerCompanyEmail: isCompany ? row.ownerCompanyEmail : null,
+      driverFullName:
+        row.driverFullName || (isDriverOwner ? row.ownerUserFullName : null),
+      driverPhoneNumber:
+        row.driverPhoneNumber ||
+        (isDriverOwner ? row.ownerUserPhoneNumber : null),
+    };
+  });
+
   return {
     message: "Vehicles list fetched",
-    data: rows,
+    data: formattedRows,
     pagination: {
       totalItems,
       totalPages,

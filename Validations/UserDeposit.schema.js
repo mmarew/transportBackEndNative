@@ -8,6 +8,13 @@ const YAGOUT_DESCRIPTION_MAX = 500;
 const DEPOSIT_SOURCE_LABEL_MAX = 100;
 const DEPOSIT_URL_MAX = 2048;
 const DEPOSIT_SEARCH_MAX = 100;
+const DEPOSIT_REASON_MAX = 2000; // matches UserDeposit.acceptRejectReason VARCHAR(2000)
+
+const acceptRejectReasonSchema = Joi.string()
+  .trim()
+  .min(1)
+  .max(DEPOSIT_REASON_MAX)
+  .required();
 
 exports.createUserDeposit = Joi.object({
   depositAmount: Joi.number().min(0).required(),
@@ -49,7 +56,7 @@ exports.updateUserDeposit = Joi.object({
       "FAILED",
     )
     .optional(),
-  acceptRejectReason: Joi.string().optional().allow(""),
+  acceptRejectReason: acceptRejectReasonSchema,
 }).unknown(false);
 
 exports.depositParams = Joi.object({
@@ -61,7 +68,7 @@ exports.updateDepositStatus = Joi.object({
   depositStatus: Joi.string()
     .valid("pending", "approved", "rejected")
     .required(), // Adjust allowed values
-  acceptRejectReason: Joi.string().optional().allow(""),
+  acceptRejectReason: acceptRejectReasonSchema,
 }).unknown(true);
 
 exports.initiateSantimPay = Joi.object({

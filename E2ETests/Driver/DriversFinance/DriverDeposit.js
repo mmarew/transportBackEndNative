@@ -19,7 +19,7 @@ const getAdminToken = () => {
 
 const approveDriversDeposit = async ({
   userDepositUniqueId,
-  updateData = { depositStatus: "approved" },
+  updateData = { depositStatus: "approved", acceptRejectReason: "E2E approval" },
 } = {}) => {
   if (!userDepositUniqueId) {
     throw new Error("userDepositUniqueId is required to approve a deposit.");
