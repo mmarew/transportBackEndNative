@@ -317,8 +317,9 @@ const testIndividualDriverRejection = async () => {
   let shipperSocket = null;
 
   try {
-    // 1. Reactivate driver
+    // 1. Reactivate driver and release any leftover active request from Test 1
     await reactivateDriver();
+    await releaseDriverActiveWork();
 
     // 2. Create a shipper request
     console.log("── Creating individual shipper request ──");
@@ -434,8 +435,9 @@ const testCompanyAssignmentRejection = async () => {
   let driverSocket = null;
 
   try {
-    // 1. Reactivate driver
+    // 1. Reactivate driver and release any leftover active request from Test 1
     await reactivateDriver();
+    await releaseDriverActiveWork();
 
     // 2. Create a company_target shipper request
     const companyUniqueId = companyAdmin?.companies?.[0]?.companyUniqueId;
@@ -563,8 +565,9 @@ const testBatchDriverRejection = async () => {
   const BATCH_COORDS = { latitude: 9.6, longitude: 39.5, description: "Batch Test Origin" };
 
   try {
-    // 1. Reactivate driver
+    // 1. Reactivate driver and release any leftover active request from Test 1
     await reactivateDriver();
+    await releaseDriverActiveWork();
 
     // 2. Create a 2-request shipper batch (same shipperRequestBatchUniqueId)
     console.log("── Creating 2-request shipper batch ──");

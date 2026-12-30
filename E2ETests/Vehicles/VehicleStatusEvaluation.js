@@ -411,14 +411,14 @@ const runVehicleStatusEvaluationTests = async ({ reset = true } = {}) => {
       const secondRegistration = await expectSuccess({
       label: "request succeeded",
       run: () => axios.post(
-        backendURL + REGISTER_PATH,
+        backendURL + "/api/user/vehicles/driverUserUniqueId/no-driver-is-assigned-yet",
         {
           vehicleTypeUniqueId: vehicleTypes[0].vehicleTypeUniqueId,
           licensePlate: secondPlate,
           color: "Blue",
-          isDriverOwnerOfVehicle: true,
+          isDriverOwnerOfVehicle: false,
         },
-        authConfig(evalDriverToken()),
+        authConfig(adminToken()),
       ),
     });
       const secondVehicleId = secondRegistration?.data?.data?.vehicleUniqueId;

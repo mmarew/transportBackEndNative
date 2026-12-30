@@ -68,27 +68,48 @@ const onboardQueueDriver = async ({ driverKey, vehicleTypeIndex }) => {
   const vehicleTypeUniqueId = types[vehicleTypeIndex].vehicleTypeUniqueId;
   const token = driverToken(driverKey);
 
-  const plate =
-    "Q" + String(vehicleTypeIndex + 1) + String(Date.now()).slice(-6) + driverKey.replace(/\D/g, "").padStart(2, "0");
-  await axios.post(
-    backendURL + "/api/user/vehicles/driverUserUniqueId/self",
-    {
-      licensePlate: plate,
-      color: "white color",
-      vehicleTypeUniqueId,
-      isDriverOwnerOfVehicle: false,
-    },
-    authConfig(token),
-  );
+  const existingVd = await expectSuccess({
+    label: "request succeeded",
+    run: () =>
+      axios.get(
+        backendURL +
+          "/api/vehicleDriver?driverUserUniqueId=self&driverLinkStatus=active",
+        authConfig(token),
+      ),
+  });
+  let row = Array.isArray(existingVd.data.data)
+    ? existingVd.data.data[0]
+    : existingVd.data.data;
 
-  const vd = await expectSuccess({
+  if (!row?.vehicleDriverUniqueId) {
+    const plate =
+      "Q" +
+      String(vehicleTypeIndex + 1) +
+      String(Date.now()).slice(-6) +
+      driverKey.replace(/\D/g, "").padStart(2, "0");
+    await axios.post(
+      backendURL + "/api/user/vehicles/driverUserUniqueId/self",
+      {
+        licensePlate: plate,
+        color: "white color",
+        vehicleTypeUniqueId,
+        isDriverOwnerOfVehicle: false,
+      },
+      authConfig(token),
+    );
+
+    const vd = await expectSuccess({
       label: "request succeeded",
-      run: () => axios.get(
-    backendURL + "/api/vehicleDriver?driverUserUniqueId=self&driverLinkStatus=active",
-    authConfig(token),
-  ),
+      run: () =>
+        axios.get(
+          backendURL +
+            "/api/vehicleDriver?driverUserUniqueId=self&driverLinkStatus=active",
+          authConfig(token),
+        ),
     });
-  const row = Array.isArray(vd.data.data) ? vd.data.data[0] : vd.data.data;
+    row = Array.isArray(vd.data.data) ? vd.data.data[0] : vd.data.data;
+  }
+
   if (!row?.vehicleDriverUniqueId) {
     throw new Error(`No vehicleDriver row created for ${driverKey}`);
   }

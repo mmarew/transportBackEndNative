@@ -492,7 +492,7 @@ const runVehicleRegistrationTargetTests = async ({
     ));
 
   // VR-09 — a driver can register their own vehicle directly into a company
-  // fleet. Use a fresh driver so the vehicle receives its driver/ownership links.
+  // fleet; it enters as `pending` until a company Owner/Manager approves it.
   await runCase("VR-09 driver registers own vehicle into company fleet", async () => {
     const res = await registerVehicle({
       token: tokenFor("vrDriverFleet"),
@@ -500,11 +500,41 @@ const runVehicleRegistrationTargetTests = async ({
       body: { ...baseBody(), companyUniqueId },
     });
     const vehicleUniqueId = vehicleUniqueIdFrom(res);
-    if ((await activeFleetLinks(vehicleUniqueId, companyUniqueId)) !== 1) {
+    const [pendingRows] = await pool.query(
+      `SELECT companyVehicleUniqueId, approvalStatus, fleetAvailabilityStatus
+       FROM CompanyVehicle
+       WHERE vehicleUniqueId = ? AND companyUniqueId = ? AND companyVehicleDeletedAt IS NULL
+       LIMIT 1`,
+      [vehicleUniqueId, companyUniqueId],
+    );
+    const pendingRow = pendingRows[0];
+    if (!pendingRow) {
       throw new Error("CompanyVehicle row was not created for driver registration");
+    }
+    if (
+      pendingRow.approvalStatus !== "pending" ||
+      pendingRow.fleetAvailabilityStatus !== "inactive"
+    ) {
+      throw new Error(
+        `Expected pending/inactive CompanyVehicle row, got ${pendingRow.approvalStatus}/${pendingRow.fleetAvailabilityStatus}`,
+      );
     }
     if ((await activeDriverLinks(vehicleUniqueId)) !== 1) {
       throw new Error("Driver vehicle link was not created");
+    }
+
+    // Company Owner/Manager approves the driver-submitted vehicle -> becomes active.
+    await expectSuccess({
+      label: "VR-09 company approves driver vehicle",
+      run: () =>
+        axios.patch(
+          `${backendURL}/api/company/fleet/${pendingRow.companyVehicleUniqueId}/approval`,
+          { approvalStatus: "approved" },
+          authConfig(tokenFor("companyAdmin")),
+        ),
+    });
+    if ((await activeFleetLinks(vehicleUniqueId, companyUniqueId)) !== 1) {
+      throw new Error("CompanyVehicle row did not activate after company approval");
     }
     report.pass("VR-09 driver registers own vehicle into company fleet");
   });
@@ -522,78 +552,41 @@ const runVehicleRegistrationTargetTests = async ({
         }),
     ));
 
-  // VR-11 — a driver who registered a vehicle before can still register a
-  // different plate. The new Vehicle row must NOT steal or add a driver link:
-  // the driver keeps exactly one active vehicle.
+  // VR-11 — a driver who already has an active vehicle cannot register a
+  // different plate under that driver (returns 409 Conflict).
   await runCase(
-    "VR-11 new plate for driver with prior vehicle keeps one driver link",
+    "VR-11 new plate for driver with prior vehicle is rejected with 409",
     async () => {
       if (!companyDriverFirstVehicleId) {
         throw new Error("VR-05 did not produce a baseline vehicle");
       }
       const plateB = newPlate();
-      const res = await registerVehicle({
-        token: tokenFor("companyAdmin"),
-        target: companyDriverUid,
-        body: { ...baseBody(), licensePlate: plateB, companyUniqueId },
-      });
-      const vehicleUniqueId = vehicleUniqueIdFrom(res);
-      if (vehicleUniqueId === companyDriverFirstVehicleId) {
-        throw new Error(
-          "Response returned the driver's previous vehicle instead of the new plate",
-        );
-      }
-      if ((await plateById(vehicleUniqueId)) !== plateB) {
-        throw new Error(`Returned vehicle does not carry plate ${plateB}`);
-      }
-      const notice = res.data?.data?.message || "";
-      if (!notice.includes(plateB) || !notice.includes("another active vehicle")) {
-        throw new Error(`Expected a notice about ${plateB} and the driver's other vehicle, got: ${notice}`);
-      }
-      if ((await activeDriverLinks(vehicleUniqueId)) !== 0) {
-        throw new Error("New plate must not be linked to the target driver");
-      }
-      // The driver cannot take a second active link, but the company that
-      // registered the plate is still its legal owner.
-      if ((await activeOwnerships(vehicleUniqueId)) !== 1) {
-        throw new Error(
-          "Expected one company ownership row for the new company plate",
-        );
-      }
-      const [ownerRows] = await pool.query(
-        `SELECT ownerUniqueId, roleId FROM VehicleOwnership
-         WHERE vehicleUniqueId = ? AND vehicleOwnershipDeletedAt IS NULL`,
-        [vehicleUniqueId],
+      await expectRejection(
+        "VR-11 new plate for driver with prior vehicle is rejected with 409",
+        409,
+        () =>
+          registerVehicle({
+            token: tokenFor("companyAdmin"),
+            target: companyDriverUid,
+            body: { ...baseBody(), licensePlate: plateB, companyUniqueId },
+          }),
       );
-      if (
-        ownerRows[0]?.ownerUniqueId !== companyUniqueId ||
-        Number(ownerRows[0]?.roleId) !== usersRoles.companyRoleId
-      ) {
-        throw new Error(
-          "New company plate ownership must be the company (roleId 8)",
-        );
-      }
-      if ((await activeFleetLinks(vehicleUniqueId, companyUniqueId)) !== 1) {
-        throw new Error("New plate was not added to the company fleet");
-      }
       if ((await activeDriverLinks(companyDriverFirstVehicleId)) !== 1) {
         throw new Error("Previously registered vehicle lost its driver link");
       }
       if ((await activeDriverLinksForDriver(companyDriverUid)) !== 1) {
-        throw new Error("Driver now has more than one active vehicle");
+        throw new Error("Driver should still have exactly one active vehicle");
       }
       report.pass(
-        "VR-11 new plate for driver with prior vehicle keeps one driver link",
+        "VR-11 new plate for driver with prior vehicle is rejected with 409",
       );
     },
   );
 
-  // VR-12 — exact production regression: the driver's existing vehicle is in
-  // company A while the new plate is registered into company B. Before the fix
-  // the old vehicle was returned here and assignVehicle threw 409
-  // "Vehicle is already assigned to ...".
+  // VR-12 — a driver with an active vehicle in company A cannot register a
+  // new plate into company B, whereas no-driver-is-assigned-yet succeeds.
   await runCase(
-    "VR-12 new plate into another company does not reuse the old fleet vehicle",
+    "VR-12 new plate into another company is rejected for driver, allowed via no-driver",
     async () => {
       if (!companyDriverFirstVehicleId) {
         throw new Error("VR-05 did not produce a baseline vehicle");
@@ -606,17 +599,32 @@ const runVehicleRegistrationTargetTests = async ({
       const otherCompanyUniqueId = companies[0]?.companyUniqueId;
       if (!otherCompanyUniqueId) {
         report.skip(
-          "VR-12 new plate into another company does not reuse the old fleet vehicle",
+          "VR-12 new plate into another company is rejected for driver, allowed via no-driver",
           "no second active company available",
         );
         return;
       }
 
       const plateC = newPlate();
-      // Platform admin is not restricted to a company it belongs to.
+      await expectRejection(
+        "VR-12 driver with active vehicle cannot register into another company",
+        409,
+        () =>
+          registerVehicle({
+            token: tokenFor("admin"),
+            target: companyDriverUid,
+            body: {
+              ...baseBody(),
+              licensePlate: plateC,
+              companyUniqueId: otherCompanyUniqueId,
+            },
+          }),
+      );
+
+      // Registering the extra company vehicle with NO_DRIVER succeeds cleanly.
       const res = await registerVehicle({
         token: tokenFor("admin"),
-        target: companyDriverUid,
+        target: NO_DRIVER,
         body: {
           ...baseBody(),
           licensePlate: plateC,
@@ -627,18 +635,11 @@ const runVehicleRegistrationTargetTests = async ({
       if ((await plateById(vehicleUniqueId)) !== plateC) {
         throw new Error(`Returned vehicle does not carry plate ${plateC}`);
       }
-      const notice = res.data?.data?.message || "";
-      if (!notice.includes(plateC) || !notice.includes("another active vehicle")) {
-        throw new Error(`Expected a notice about ${plateC} and the driver's other vehicle, got: ${notice}`);
-      }
-      if ((await activeDriverLinks(vehicleUniqueId)) !== 0) {
-        throw new Error("New plate must not be linked to the target driver");
-      }
       if ((await activeDriverLinksForDriver(companyDriverUid)) !== 1) {
         throw new Error("Driver now has more than one active vehicle");
       }
       if ((await activeFleetLinks(vehicleUniqueId, otherCompanyUniqueId)) !== 1) {
-        throw new Error("New plate was not linked to the second company's fleet");
+        throw new Error("New plate was not added to the second company's fleet");
       }
       if (
         (await activeFleetLinks(companyDriverFirstVehicleId, companyUniqueId)) !==
