@@ -16,6 +16,7 @@ const { runCompanyStatusCoverageTests } = require("./CompanyStatuses");
 const { runQueueMembershipCoverageTests } = require("./QueueMembership");
 const { runQueueBiddingCoverageTests } = require("./QueueBidding");
 const { runMiscCoverageTests } = require("./Misc");
+const { runRemainingGetTests } = require("./RemainingGets");
 
 const runCoverageGapTests = async () => {
   console.log("\n=======================================================");
@@ -36,6 +37,7 @@ const runCoverageGapTests = async () => {
     ["runQueueMembershipCoverageTests", runQueueMembershipCoverageTests],
     ["runQueueBiddingCoverageTests", runQueueBiddingCoverageTests],
     ["runMiscCoverageTests", runMiscCoverageTests],
+    ["runRemainingGetTests", runRemainingGetTests],
   ];
 
   for (const [name, suite] of suites) {
