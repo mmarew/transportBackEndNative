@@ -108,7 +108,7 @@ describe("company finance schema", () => {
     expect(commissionDdl).toContain("CREATE TABLE IF NOT EXISTS companyIncomeCommission");
     expect(commissionDdl).toContain("companyIncomeCommissionUniqueId VARCHAR(36) NOT NULL");
     expect(commissionDdl).toContain(
-      "jobSource ENUM('COMPANY_ASSIGNED','SUPPORTER_DIRECT') NOT NULL",
+      "jobSource ENUM('COMPANY_ASSIGNED','SUPPORTER_DIRECT','OTHERS') NOT NULL",
     );
     expect(commissionDdl).toContain("commissionRatePercent DECIMAL(5,2) NOT NULL");
     expect(commissionDdl).toContain("effectiveFrom DATETIME NOT NULL");

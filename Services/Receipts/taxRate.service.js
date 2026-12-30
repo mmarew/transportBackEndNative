@@ -27,6 +27,13 @@ async function ensureTaxRateLookups(executor = db()) {
       [row.taxRateUniqueId, row.taxName, row.rate, currentDate()],
     );
   }
+  // Only VAT 15% and VAT 0% are allowed. Deactivate any old rates (5%, 10%, ...).
+  await executor.query(
+    `UPDATE TaxRate
+        SET isActive = 0, updatedAt = ?
+      WHERE isActive = 1 AND rate NOT IN (0, 15)`,
+    [currentDate()],
+  );
 }
 
 async function listTaxRates() {

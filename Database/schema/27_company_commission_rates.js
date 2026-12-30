@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS companyIncomeCommission (
     companyIncomeCommissionId BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     companyIncomeCommissionUniqueId VARCHAR(36) NOT NULL,
     companyUniqueId VARCHAR(36) NOT NULL,
-    jobSource ENUM('COMPANY_ASSIGNED','SUPPORTER_DIRECT') NOT NULL,
+    jobSource ENUM('COMPANY_ASSIGNED','SUPPORTER_DIRECT','OTHERS') NOT NULL,
     commissionRatePercent DECIMAL(5,2) NOT NULL,
     effectiveFrom DATETIME NOT NULL,
     effectiveTo DATETIME NULL,

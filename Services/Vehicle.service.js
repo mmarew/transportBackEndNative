@@ -31,6 +31,8 @@ const createVehicle = async (data, user, driverUserUniqueId, options = {}) => {
       : data?.isDriverOwnerOfVehicle !== false;
   const companyOwnsVehicle =
     Boolean(companyUniqueId) && !isDriverOwnerOfVehicle;
+  const ownerUserUniqueId =
+    options?.ownerUserUniqueId || data?.ownerUserUniqueId || null;
 
   let vehicleTypeUniqueId = data?.vehicleTypeUniqueId,
     licensePlate = data?.licensePlate,
@@ -113,8 +115,14 @@ const createVehicle = async (data, user, driverUserUniqueId, options = {}) => {
 
   if (vehicleOnly) {
     // A company-registered vehicle with no driver still has a legal owner:
-    // the company. Without this row the company would only have a fleet link.
-    if (companyUniqueId) {
+    // the selected owner person, or the company by default.
+    if (ownerUserUniqueId) {
+      await ensureVehicleOwnership({
+        vehicleUniqueId,
+        ownerUniqueId: ownerUserUniqueId,
+        createdByUserUniqueId: user?.userUniqueId,
+      });
+    } else if (companyUniqueId) {
       await ensureVehicleOwnership({
         vehicleUniqueId,
         ownerUniqueId: companyUniqueId,
@@ -130,7 +138,13 @@ const createVehicle = async (data, user, driverUserUniqueId, options = {}) => {
 
   // Create vehicle ownership record. Omitting roleId lets the service derive
   // driver (2), other individual (4) or company (8) from the owner UUID.
-  if (companyOwnsVehicle) {
+  if (ownerUserUniqueId) {
+    await ensureVehicleOwnership({
+      vehicleUniqueId,
+      ownerUniqueId: ownerUserUniqueId,
+      createdByUserUniqueId: user?.userUniqueId,
+    });
+  } else if (companyOwnsVehicle) {
     await ensureVehicleOwnership({
       vehicleUniqueId,
       ownerUniqueId: companyUniqueId,

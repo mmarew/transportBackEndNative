@@ -1679,7 +1679,14 @@ const reverseCompanyIncome = async (companyIncomeUniqueId, body = {}, user) => {
   return { message: "Company income reversed", data: updated };
 };
 
-const COMMISSION_JOB_SOURCES = ["COMPANY_ASSIGNED", "SUPPORTER_DIRECT"];
+const COMMISSION_JOB_SOURCES = [
+  "COMPANY_ASSIGNED",
+  "SUPPORTER_DIRECT",
+  "OTHERS",
+];
+
+const commissionRateForSource = (jobSource, rate) =>
+  jobSource === "OTHERS" ? 100 : roundMoney(rate);
 
 const listCommissionRates = async (filters = {}, user) => {
   const companyUniqueId = await resolveCompanyUniqueIdForUser(
@@ -1716,10 +1723,11 @@ const createCommissionRate = async (body, user) => {
   const jobSource = body.jobSource;
   if (!COMMISSION_JOB_SOURCES.includes(jobSource)) {
     throw new AppError(
-      "jobSource must be COMPANY_ASSIGNED or SUPPORTER_DIRECT",
+      "jobSource must be COMPANY_ASSIGNED, SUPPORTER_DIRECT or OTHERS",
       AppError.BAD_REQUEST,
     );
   }
+  const rate = commissionRateForSource(jobSource, body.commissionRatePercent);
   const now = currentDate();
   let effectiveFrom;
   if (body.effectiveFrom) {
@@ -1755,12 +1763,7 @@ const createCommissionRate = async (body, user) => {
       WHERE companyUniqueId = ? AND jobSource = ? AND deletedAt IS NULL
         AND commissionRatePercent = ? AND effectiveFrom <> ?
       LIMIT 1`,
-    [
-      companyUniqueId,
-      jobSource,
-      roundMoney(body.commissionRatePercent),
-      effectiveFrom,
-    ],
+    [companyUniqueId, jobSource, rate, effectiveFrom],
   );
   if (duplicateRate?.length) {
     throw new AppError(
@@ -1807,7 +1810,6 @@ const createCommissionRate = async (body, user) => {
 
   if (same?.length) {
     const existing = same[0];
-    const rate = roundMoney(body.commissionRatePercent);
     await db().query(
       `UPDATE companyIncomeCommission
           SET commissionRatePercent = ?, effectiveTo = NULL, isActive = 1,
@@ -1837,7 +1839,7 @@ const createCommissionRate = async (body, user) => {
     companyIncomeCommissionUniqueId: uuidv4(),
     companyUniqueId,
     jobSource,
-    commissionRatePercent: roundMoney(body.commissionRatePercent),
+    commissionRatePercent: rate,
     effectiveFrom,
     effectiveTo: null,
     isActive: 1,
@@ -1867,9 +1869,48 @@ const updateCommissionRate = async (companyIncomeCommissionUniqueId, body = {}, 
   });
 
   const now = currentDate();
+  const jobSource =
+    body.jobSource !== undefined ? body.jobSource : row.jobSource;
+  if (!COMMISSION_JOB_SOURCES.includes(jobSource)) {
+    throw new AppError(
+      "jobSource must be COMPANY_ASSIGNED, SUPPORTER_DIRECT or OTHERS",
+      AppError.BAD_REQUEST,
+    );
+  }
+  const jobSourceChanged = jobSource !== row.jobSource;
+  const rate = commissionRateForSource(
+    jobSource,
+    body.commissionRatePercent !== undefined
+      ? body.commissionRatePercent
+      : row.commissionRatePercent,
+  );
+
+  if (jobSourceChanged) {
+    const [duplicateRate] = await db().query(
+      `SELECT companyIncomeCommissionUniqueId FROM companyIncomeCommission
+        WHERE companyUniqueId = ? AND jobSource = ? AND deletedAt IS NULL
+          AND commissionRatePercent = ? AND effectiveFrom <> ?
+          AND companyIncomeCommissionUniqueId <> ?
+        LIMIT 1`,
+      [
+        row.companyUniqueId,
+        jobSource,
+        rate,
+        row.effectiveFrom,
+        companyIncomeCommissionUniqueId,
+      ],
+    );
+    if (duplicateRate?.length) {
+      throw new AppError(
+        "A rule with the same rate already exists for this job source",
+        AppError.BAD_REQUEST,
+      );
+    }
+  }
+
   let isActive = Number(row.isActive);
   let effectiveTo = row.effectiveTo;
-  let closeOtherOpenRules = false;
+  let closeOtherOpenRules = jobSourceChanged && isActive === 1 && !effectiveTo;
   if (body.isActive !== undefined) {
     isActive = body.isActive ? 1 : 0;
     if (body.isActive) {
@@ -1887,17 +1928,13 @@ const updateCommissionRate = async (companyIncomeCommissionUniqueId, body = {}, 
         WHERE companyUniqueId = ? AND jobSource = ? AND deletedAt IS NULL
           AND effectiveTo IS NULL AND isActive = 1
           AND companyIncomeCommissionUniqueId <> ?`,
-      [now, now, row.companyUniqueId, row.jobSource, companyIncomeCommissionUniqueId],
+      [now, now, row.companyUniqueId, jobSource, companyIncomeCommissionUniqueId],
     );
   }
 
-  const rate =
-    body.commissionRatePercent !== undefined
-      ? roundMoney(body.commissionRatePercent)
-      : row.commissionRatePercent;
   await db().query(
     `UPDATE companyIncomeCommission
-        SET commissionRatePercent = ?, isActive = ?, effectiveTo = ?, note = ?, updatedAt = ?
+        SET commissionRatePercent = ?, isActive = ?, effectiveTo = ?, note = ?, updatedAt = ?, jobSource = ?
       WHERE companyIncomeCommissionUniqueId = ? AND deletedAt IS NULL`,
     [
       rate,
@@ -1905,6 +1942,7 @@ const updateCommissionRate = async (companyIncomeCommissionUniqueId, body = {}, 
       effectiveTo || null,
       body.note !== undefined ? body.note || null : row.note,
       now,
+      jobSource,
       companyIncomeCommissionUniqueId,
     ],
   );

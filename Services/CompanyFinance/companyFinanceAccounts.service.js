@@ -63,6 +63,8 @@ const formatAccount = (row) => ({
   accountType: row.accountType,
   isActive: Number(row.isActive) === 1,
   balance: roundMoney(row.balance),
+  openingBalance: roundMoney(row.openingBalance),
+  openingDate: row.openingDate || null,
   createdAt: row.createdAt || null,
   updatedAt: row.updatedAt || null,
   currency: "ETB",
@@ -84,6 +86,47 @@ const getAccountBalance = async (accountUniqueId, companyUniqueId, executor = db
     [companyUniqueId, accountUniqueId],
   );
   return roundMoney(rows?.[0]?.balance);
+};
+
+const getAccountOpeningPosting = async (accountUniqueId, companyUniqueId) => {
+  const [rows] = await db().query(
+    `SELECT companyBalancePostingUniqueId, amount, sourceDate, balanceDate,
+            description
+       FROM CompanyBalancePosting
+      WHERE companyUniqueId = ? AND accountUniqueId = ?
+        AND sourceType = 'OPENING' AND sourceUniqueId = ?
+      LIMIT 1`,
+    [companyUniqueId, accountUniqueId, `${accountUniqueId}:opening`],
+  );
+  return rows?.[0] || null;
+};
+
+/** Recompute running opening/closing balances for all company postings. */
+const recalculateCompanyBalancePostings = async (companyUniqueId) => {
+  const [rows] = await db().query(
+    `SELECT companyBalancePostingUniqueId, amount, openingBalance, closingBalance
+       FROM CompanyBalancePosting
+      WHERE companyUniqueId = ?
+      ORDER BY companyBalancePostingId ASC`,
+    [companyUniqueId],
+  );
+  let running = 0;
+  for (const row of rows) {
+    const opening = roundMoney(running);
+    const closing = roundMoney(opening + Number(row.amount || 0));
+    if (
+      roundMoney(row.openingBalance) !== opening ||
+      roundMoney(row.closingBalance) !== closing
+    ) {
+      await db().query(
+        `UPDATE CompanyBalancePosting
+            SET openingBalance = ?, closingBalance = ?
+          WHERE companyBalancePostingUniqueId = ?`,
+        [opening, closing, row.companyBalancePostingUniqueId],
+      );
+    }
+    running = closing;
+  }
 };
 
 const listInstitutions = async (filters = {}) => {
@@ -114,7 +157,17 @@ const listAccounts = async (filters = {}, user) => {
             fi.institutionType AS institutionType,
             COALESCE((SELECT SUM(p.amount) FROM CompanyBalancePosting p
                        WHERE p.companyUniqueId = a.companyUniqueId
-                         AND p.accountUniqueId = a.accountUniqueId), 0) AS balance
+                         AND p.accountUniqueId = a.accountUniqueId), 0) AS balance,
+            COALESCE((SELECT p.amount FROM CompanyBalancePosting p
+                       WHERE p.companyUniqueId = a.companyUniqueId
+                         AND p.accountUniqueId = a.accountUniqueId
+                         AND p.sourceType = 'OPENING'
+                       ORDER BY p.companyBalancePostingId DESC LIMIT 1), 0) AS openingBalance,
+            (SELECT p.sourceDate FROM CompanyBalancePosting p
+              WHERE p.companyUniqueId = a.companyUniqueId
+                AND p.accountUniqueId = a.accountUniqueId
+                AND p.sourceType = 'OPENING'
+              ORDER BY p.companyBalancePostingId DESC LIMIT 1) AS openingDate
        FROM CompanyFinanceAccount a
        LEFT JOIN FinanceInstitution fi
          ON fi.institutionUniqueId = a.institutionUniqueId
@@ -226,8 +279,9 @@ const createAccount = async (body = {}, user) => {
   );
 
   const openingBalance = roundMoney(body.openingBalance || 0);
+  const openingDate =
+    openingBalance > 0 ? toEatDate(body.openingDate || now) : null;
   if (openingBalance > 0) {
-    const openingDate = body.openingDate || now;
     await applyCompanyBalancePosting({
       companyUniqueId,
       sourceType: "OPENING",
@@ -245,7 +299,7 @@ const createAccount = async (body = {}, user) => {
     entityType: "ACCOUNT",
     entityUniqueId: accountUniqueId,
     actorUserUniqueId: user?.userUniqueId,
-    newValues: { accountName, accountNumber, institutionUniqueId, accountType, openingBalance },
+    newValues: { accountName, accountNumber, institutionUniqueId, accountType, openingBalance, openingDate },
   });
 
   const balance = await getAccountBalance(accountUniqueId, companyUniqueId);
@@ -262,7 +316,12 @@ const createAccount = async (body = {}, user) => {
   );
   return {
     message: "Finance account created",
-    data: formatAccount({ ...(rows?.[0] || {}), balance }),
+    data: formatAccount({
+      ...(rows?.[0] || {}),
+      balance,
+      openingBalance,
+      openingDate,
+    }),
   };
 };
 
@@ -567,6 +626,61 @@ const updateAccount = async (accountUniqueId, body = {}, user) => {
     ],
   );
 
+  const existingOpening = await getAccountOpeningPosting(
+    accountUniqueId,
+    companyUniqueId,
+  );
+  const hasOpeningUpdate =
+    body.openingBalance !== undefined || body.openingDate !== undefined;
+  if (hasOpeningUpdate) {
+    const nextOpeningBalance =
+      body.openingBalance !== undefined
+        ? roundMoney(body.openingBalance || 0)
+        : roundMoney(existingOpening?.amount || 0);
+    const nextOpeningDate = body.openingDate
+      ? toEatDate(body.openingDate)
+      : existingOpening?.sourceDate ||
+        toEatDate(existingOpening?.balanceDate || new Date());
+    if (nextOpeningBalance > 0) {
+      if (existingOpening) {
+        await db().query(
+          `UPDATE CompanyBalancePosting
+              SET amount = ?, sourceDate = ?, balanceDate = ?, description = ?
+            WHERE companyBalancePostingUniqueId = ?`,
+          [
+            nextOpeningBalance,
+            nextOpeningDate,
+            nextOpeningDate,
+            `Opening balance: ${accountName}`.slice(0, 255),
+            existingOpening.companyBalancePostingUniqueId,
+          ],
+        );
+      } else {
+        await applyCompanyBalancePosting({
+          companyUniqueId,
+          sourceType: "OPENING",
+          sourceUniqueId: `${accountUniqueId}:opening`,
+          amount: nextOpeningBalance,
+          eventDate: nextOpeningDate,
+          description: `Opening balance: ${accountName}`,
+          accountUniqueId,
+        });
+      }
+    } else if (existingOpening) {
+      await db().query(
+        `DELETE FROM CompanyBalancePosting
+          WHERE companyBalancePostingUniqueId = ?`,
+        [existingOpening.companyBalancePostingUniqueId],
+      );
+    }
+    await recalculateCompanyBalancePostings(companyUniqueId);
+  }
+
+  const openingAfter = await getAccountOpeningPosting(
+    accountUniqueId,
+    companyUniqueId,
+  );
+
   await logFinanceAudit({
     companyUniqueId,
     action: "ACCOUNT_UPDATED",
@@ -579,6 +693,8 @@ const updateAccount = async (accountUniqueId, body = {}, user) => {
       institutionUniqueId: existing.institutionUniqueId || null,
       accountType: existing.accountType,
       isActive: Number(existing.isActive) === 1,
+      openingBalance: roundMoney(existingOpening?.amount || 0),
+      openingDate: existingOpening?.sourceDate || null,
     },
     newValues: {
       accountName,
@@ -586,6 +702,8 @@ const updateAccount = async (accountUniqueId, body = {}, user) => {
       institutionUniqueId,
       accountType,
       isActive: isActive === 1,
+      openingBalance: roundMoney(openingAfter?.amount || 0),
+      openingDate: openingAfter?.sourceDate || null,
     },
   });
 
@@ -603,7 +721,12 @@ const updateAccount = async (accountUniqueId, body = {}, user) => {
   );
   return {
     message: "Finance account updated",
-    data: formatAccount({ ...(rows?.[0] || {}), balance }),
+    data: formatAccount({
+      ...(rows?.[0] || {}),
+      balance,
+      openingBalance: roundMoney(openingAfter?.amount || 0),
+      openingDate: openingAfter?.sourceDate || null,
+    }),
   };
 };
 

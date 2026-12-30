@@ -91,21 +91,30 @@ const createVehicleController = async (req, res, next) => {
       });
     }
 
+    const requestedOwnerUserUniqueId =
+      !isDriver && req?.body?.ownerUserUniqueId
+        ? req.body.ownerUserUniqueId
+        : undefined;
+
     const response = await executeInTransaction(
       async () => {
         // 1. Create the vehicle (driver/ownership links are added only for the
         //    driver's first active vehicle, or when no driver is assigned)
+        const createVehicleOptions = {
+          vehicleOnly: noDriverAssigned,
+          companyUniqueId,
+          isDriverOwnerOfVehicle: isDriver
+            ? true
+            : req.body?.isDriverOwnerOfVehicle,
+        };
+        if (requestedOwnerUserUniqueId) {
+          createVehicleOptions.ownerUserUniqueId = requestedOwnerUserUniqueId;
+        }
         const vehicleResponse = await createVehicle(
           req.body,
           user,
           driverUserUniqueId,
-          {
-            vehicleOnly: noDriverAssigned,
-            companyUniqueId,
-            isDriverOwnerOfVehicle: isDriver
-              ? true
-              : req.body?.isDriverOwnerOfVehicle,
-          },
+          createVehicleOptions,
         );
 
         const { vehicleUniqueId } = vehicleResponse.data;

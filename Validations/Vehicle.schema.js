@@ -16,6 +16,7 @@ exports.createVehicle = Joi.object({
   // Optional: Automatically assign this vehicle to a company fleet during creation
   companyUniqueId: uuidSchema.optional(),
   isDriverOwnerOfVehicle: Joi.boolean().optional(),
+  ownerUserUniqueId: uuidSchema.optional(),
   // keep unknown for any additional fields
 }).unknown(true);
 

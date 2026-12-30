@@ -1073,6 +1073,10 @@ const SCHEMA_ENUM_COLUMNS = {
     ],
     modifier: "NOT NULL DEFAULT 'submitted'",
   },
+  "companyIncomeCommission.jobSource": {
+    values: ["COMPANY_ASSIGNED", "SUPPORTER_DIRECT", "OTHERS"],
+    modifier: "NOT NULL",
+  },
 };
 
 const parseLiveEnum = (columnType) => {

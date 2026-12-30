@@ -583,16 +583,6 @@ const taxRateList = [
     rate: 15,
   },
   {
-    taxRateUniqueId: "e8a2b0d2-0028-4000-8000-000000000002",
-    taxName: "VAT 10 percent",
-    rate: 10,
-  },
-  {
-    taxRateUniqueId: "e8a2b0d2-0028-4000-8000-000000000003",
-    taxName: "VAT 5 percent",
-    rate: 5,
-  },
-  {
     taxRateUniqueId: "e8a2b0d2-0028-4000-8000-000000000004",
     taxName: "VAT 0 percent",
     rate: 0,

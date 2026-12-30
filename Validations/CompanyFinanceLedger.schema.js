@@ -166,7 +166,11 @@ exports.reverseIncome = Joi.object({
   reason: Joi.string().trim().min(2).max(500).required(),
 });
 
-const commissionJobSources = ["COMPANY_ASSIGNED", "SUPPORTER_DIRECT"];
+const commissionJobSources = [
+  "COMPANY_ASSIGNED",
+  "SUPPORTER_DIRECT",
+  "OTHERS",
+];
 
 exports.listCommissionsQuery = Joi.object({
   companyUniqueId: uuidSchema.optional(),
@@ -186,6 +190,7 @@ exports.commissionParams = Joi.object({
 });
 
 exports.updateCommissionRate = Joi.object({
+  jobSource: Joi.string().valid(...commissionJobSources).optional(),
   commissionRatePercent: Joi.number().min(0).max(100).precision(2).optional(),
   isActive: Joi.boolean().optional(),
   note: Joi.string().trim().max(500).allow("", null).optional(),
@@ -242,6 +247,8 @@ exports.updateAccount = Joi.object({
   accountType: Joi.string()
     .valid("CASH", "BANK", "MOBILE_MONEY", "OTHER")
     .optional(),
+  openingBalance: Joi.number().min(0).precision(2).optional(),
+  openingDate: Joi.date().iso().optional(),
   isActive: Joi.boolean().optional(),
 }).min(1);
 
