@@ -88,8 +88,6 @@ Router.get(
  * Uploads file management (Admin/SuperAdmin only).
  * GET    /api/admin/system/uploads/files             → JSON list
  * GET    /api/admin/system/uploads/files/:filename   → download one file
- * DELETE /api/admin/system/uploads/files/:filename   → delete one file
- * DELETE /api/admin/system/uploads/files             → delete all files
  */
 Router.get(
   ADMIN_ENDPOINTS.SYSTEM_UPLOAD_FILES,
@@ -104,20 +102,6 @@ Router.get(
   validator(uploadFilenameParams, "params"),
   SystemUploadsController.getUploadedFile,
 );
-Router.delete(
-  ADMIN_ENDPOINTS.SYSTEM_UPLOAD_FILE,
-  verifyTokenOfAxios,
-  verifyIfUserIsAdminOrSupperAdmin,
-  validator(uploadFilenameParams, "params"),
-  SystemUploadsController.deleteUploadedFile,
-);
-Router.delete(
-  ADMIN_ENDPOINTS.SYSTEM_UPLOAD_FILES,
-  verifyTokenOfAxios,
-  verifyIfUserIsAdminOrSupperAdmin,
-  SystemUploadsController.deleteAllUploadedFiles,
-);
-
 /**
  * GET /api/admin/dashboard/organizationCounts
  * @desc    Aggregate statistics for the admin dashboard cards

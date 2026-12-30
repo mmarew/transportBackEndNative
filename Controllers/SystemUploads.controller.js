@@ -39,36 +39,7 @@ const getUploadedFile = async (req, res, next) => {
   }
 };
 
-/**
- * DELETE /api/admin/system/uploads/files/:filename
- * Deletes one uploaded file.
- */
-const deleteUploadedFile = async (req, res, next) => {
-  try {
-    ServerResponder(
-      res,
-      await systemUploadsService.deleteFile(req.params.filename),
-    );
-  } catch (error) {
-    next(error);
-  }
-};
-
-/**
- * DELETE /api/admin/system/uploads/files
- * Deletes every uploaded file. `.gitkeep` and subdirectories are preserved.
- */
-const deleteAllUploadedFiles = async (req, res, next) => {
-  try {
-    ServerResponder(res, await systemUploadsService.deleteAllFiles());
-  } catch (error) {
-    next(error);
-  }
-};
-
 module.exports = {
   listUploadedFiles,
   getUploadedFile,
-  deleteUploadedFile,
-  deleteAllUploadedFiles,
 };

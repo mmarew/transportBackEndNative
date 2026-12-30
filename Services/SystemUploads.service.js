@@ -166,72 +166,10 @@ const createSystemUploadsService = ({
     };
   };
 
-  /** Deletes one file. Missing files return 404, already-deleted is explicit. */
-  const deleteFile = async (filename) => {
-    const file = await getFile(filename);
-    try {
-      await fsp.unlink(file.filePath);
-    } catch (error) {
-      if (error.code === "ENOENT") {
-        throw new AppError("File not found", AppError.NOT_FOUND);
-      }
-      throw error;
-    }
-
-    logger.info("Uploaded file deleted", { filename: file.name });
-    return {
-      message: "Uploaded file deleted successfully",
-      data: { filename: file.name },
-    };
-  };
-
-  /**
-   * Deletes every regular file directly inside the uploads folder.
-   * `.gitkeep` and subdirectories are kept; failures are reported per file
-   * instead of aborting midway.
-   */
-  const deleteAllFiles = async () => {
-    await ensureRootDir();
-    const entries = await fsp.readdir(rootDir, { withFileTypes: true });
-    const deleted = [];
-    const failed = [];
-
-    for (const entry of entries) {
-      if (!entry.isFile() || PROTECTED_FILENAMES.has(entry.name)) continue;
-
-      const filePath = path.join(rootDir, entry.name);
-      try {
-        const stats = await fsp.lstat(filePath);
-        if (!stats.isFile() || stats.isSymbolicLink()) continue;
-        await fsp.unlink(filePath);
-        deleted.push(entry.name);
-      } catch (error) {
-        if (error.code === "ENOENT") continue;
-        failed.push({ name: entry.name, error: error.message });
-      }
-    }
-
-    logger.info("All uploaded files deleted", {
-      deletedCount: deleted.length,
-      failedCount: failed.length,
-    });
-
-    return {
-      message: "All uploaded files deleted successfully",
-      data: {
-        deletedCount: deleted.length,
-        deleted,
-        failed,
-      },
-    };
-  };
-
   return {
     rootDir,
     listFiles,
     getFile,
-    deleteFile,
-    deleteAllFiles,
   };
 };
 

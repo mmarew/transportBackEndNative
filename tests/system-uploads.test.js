@@ -76,36 +76,6 @@ describe("SystemUploads.service", () => {
     });
   });
 
-  it("deletes one file without touching the others", async () => {
-    fs.writeFileSync(path.join(uploadsDir, "a.txt"), "alpha");
-    fs.writeFileSync(path.join(uploadsDir, "b.txt"), "beta");
-
-    const result = await service.deleteFile("a.txt");
-
-    expect(result.data.filename).toBe("a.txt");
-    expect(fs.existsSync(path.join(uploadsDir, "a.txt"))).toBe(false);
-    expect(fs.existsSync(path.join(uploadsDir, "b.txt"))).toBe(true);
-    await expect(service.deleteFile("a.txt")).rejects.toMatchObject({
-      statusCode: 404,
-    });
-  });
-
-  it("deletes every file while preserving .gitkeep and subdirectories", async () => {
-    fs.writeFileSync(path.join(uploadsDir, ".gitkeep"), "");
-    fs.writeFileSync(path.join(uploadsDir, "a.txt"), "alpha");
-    fs.writeFileSync(path.join(uploadsDir, "b.txt"), "beta");
-    fs.mkdirSync(path.join(uploadsDir, "nested"));
-
-    const result = await service.deleteAllFiles();
-
-    expect(result.data.deleted.sort()).toEqual(["a.txt", "b.txt"]);
-    expect(result.data.failed).toEqual([]);
-    expect(fs.existsSync(path.join(uploadsDir, "a.txt"))).toBe(false);
-    expect(fs.existsSync(path.join(uploadsDir, "b.txt"))).toBe(false);
-    expect(fs.existsSync(path.join(uploadsDir, ".gitkeep"))).toBe(true);
-    expect(fs.existsSync(path.join(uploadsDir, "nested"))).toBe(true);
-  });
-
   it("formats sizes for display", () => {
     expect(formatBytes(0)).toBe("0 B");
     expect(formatBytes(5)).toBe("5 B");
