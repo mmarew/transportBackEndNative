@@ -116,14 +116,17 @@ const requireAdminSession = (req, res, next) => {
   });
 };
 
-const isCompanyAdminDriverSearch = (method, path, query) => {
+// Company admins search drivers (roleId=2) or any user for the vehicle owner
+// picker (no roleId filter). A role filter other than driver stays admin-only.
+const isCompanyAdminUserSearch = (method, path, query) => {
   if (method !== "GET" || path !== "/getUserByFilterDetailed") return false;
   const roleId = query?.roleId;
+  if (roleId === undefined || roleId === "") return true;
   const roleIds = Array.isArray(roleId) ? roleId : [roleId];
   return roleIds.map(String).includes("2");
 };
 
-const requireDriverSearchAccess = (req, res, next) => {
+const requireCompanyAdminSearchAccess = (req, res, next) => {
   verifyTokenOfAxios(req, res, (tokenError) => {
     if (tokenError) return next(tokenError);
     const roleId = Number(req?.user?.roleId);
@@ -171,9 +174,9 @@ const verifyPlatformAdminAccess = (req, res, next) => {
     return verifyTokenOfAxios(req, res, next);
   }
 
-  // Company admins may search driver accounts (roleId=2) for vehicle assignment.
-  if (isCompanyAdminDriverSearch(method, path, req.query)) {
-    return requireDriverSearchAccess(req, res, next);
+  // Company admins may search user accounts for fleet assignment and owner selection.
+  if (isCompanyAdminUserSearch(method, path, req.query)) {
+    return requireCompanyAdminSearchAccess(req, res, next);
   }
 
   // Default for every other /api/admin/* path.

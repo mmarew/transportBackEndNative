@@ -3,6 +3,7 @@ const {
   updateVehicle,
   deleteVehicle,
   getVehicles,
+  ensureVehicleOwnerUser,
 } = require("../Services/Vehicle.service");
 const ServerResponder = require("../Utils/ServerResponder");
 const { usersRoles } = require("../Utils/ListOfSeedData");
@@ -95,9 +96,40 @@ const createVehicleController = async (req, res, next) => {
       !isDriver && req?.body?.ownerUserUniqueId
         ? req.body.ownerUserUniqueId
         : undefined;
+    const ownerFullName = !isDriver ? req?.body?.ownerFullName : undefined;
+    const ownerPhoneNumber = !isDriver ? req?.body?.ownerPhoneNumber : undefined;
+    if (!isDriver && (ownerFullName || ownerPhoneNumber) && !(ownerFullName && ownerPhoneNumber)) {
+      return next(
+        new AppError(
+          "Vehicle owner full name and phone number are required together",
+          AppError.BAD_REQUEST,
+        ),
+      );
+    }
+    if (
+      !isDriver &&
+      ownerPhoneNumber &&
+      !/^\+2519\d{8}$/.test(String(ownerPhoneNumber).trim())
+    ) {
+      return next(
+        new AppError(
+          "ownerPhoneNumber must be +251 followed by 9 digits starting with 9",
+          AppError.BAD_REQUEST,
+        ),
+      );
+    }
 
     const response = await executeInTransaction(
       async () => {
+        let ownerUserUniqueId = requestedOwnerUserUniqueId;
+        if (!ownerUserUniqueId && ownerFullName && ownerPhoneNumber) {
+          ownerUserUniqueId = await ensureVehicleOwnerUser({
+            fullName: ownerFullName,
+            phoneNumber: ownerPhoneNumber,
+            actorUserUniqueId: user?.userUniqueId,
+          });
+        }
+
         // 1. Create the vehicle (driver/ownership links are added only for the
         //    driver's first active vehicle, or when no driver is assigned)
         const createVehicleOptions = {
@@ -107,8 +139,8 @@ const createVehicleController = async (req, res, next) => {
             ? true
             : req.body?.isDriverOwnerOfVehicle,
         };
-        if (requestedOwnerUserUniqueId) {
-          createVehicleOptions.ownerUserUniqueId = requestedOwnerUserUniqueId;
+        if (ownerUserUniqueId) {
+          createVehicleOptions.ownerUserUniqueId = ownerUserUniqueId;
         }
         const vehicleResponse = await createVehicle(
           req.body,

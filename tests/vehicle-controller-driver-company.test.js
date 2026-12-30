@@ -5,6 +5,7 @@ jest.mock("../Services/Vehicle.service", () => ({
   updateVehicle: jest.fn(),
   deleteVehicle: jest.fn(),
   getVehicles: jest.fn(),
+  ensureVehicleOwnerUser: jest.fn(),
 }));
 jest.mock("../Utils/ServerResponder", () => jest.fn());
 jest.mock("../Utils/DatabaseTransaction", () => ({
@@ -20,7 +21,10 @@ jest.mock("../Services/DriverCompanyAssociation.service", () => ({
   assertDriverHasNoOtherActiveCompanyAssociation: jest.fn(),
 }));
 
-const { createVehicle } = require("../Services/Vehicle.service");
+const {
+  createVehicle,
+  ensureVehicleOwnerUser,
+} = require("../Services/Vehicle.service");
 const ServerResponder = require("../Utils/ServerResponder");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 const { assignVehicle } = require("../Services/CompanyVehicle.service");
@@ -50,6 +54,7 @@ describe("driver company vehicle registration", () => {
       data: { vehicleUniqueId: "vehicle-1" },
     });
     assignVehicle.mockResolvedValue({ message: "Vehicle assigned" });
+    ensureVehicleOwnerUser.mockResolvedValue("owner-1");
   });
 
   test("allows a driver to register their own vehicle into a company fleet", async () => {
@@ -110,6 +115,45 @@ describe("driver company vehicle registration", () => {
       createdByUserUniqueId: user.userUniqueId,
       pendingApproval: true,
     });
+  });
+
+  test("registers another person as vehicle owner from name and phone", async () => {
+    const next = jest.fn();
+    const adminUser = { userUniqueId: "company-admin-1", roleId: 7 };
+    const ownerBody = {
+      ...body,
+      isDriverOwnerOfVehicle: false,
+      ownerFullName: "Dawit",
+      ownerPhoneNumber: "+251911000222",
+    };
+
+    await createVehicleController(
+      {
+        params: { driverUserUniqueId: "driver-1" },
+        user: adminUser,
+        body: ownerBody,
+      },
+      res,
+      next,
+    );
+
+    expect(next).not.toHaveBeenCalled();
+    expect(ensureVehicleOwnerUser).toHaveBeenCalledWith({
+      fullName: "Dawit",
+      phoneNumber: "+251911000222",
+      actorUserUniqueId: "company-admin-1",
+    });
+    expect(createVehicle).toHaveBeenCalledWith(
+      ownerBody,
+      adminUser,
+      "driver-1",
+      {
+        vehicleOnly: false,
+        companyUniqueId: body.companyUniqueId,
+        isDriverOwnerOfVehicle: false,
+        ownerUserUniqueId: "owner-1",
+      },
+    );
   });
 
   test("still rejects a driver trying to register for another driver", async () => {

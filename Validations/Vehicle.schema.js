@@ -1,7 +1,11 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
 const { PAGINATION, VEHICLE_REGISTRATION } = require("../Utils/Constants");
-const { requiredTextSchema, optionalTextSchema } = require("./Common.schema");
+const {
+  requiredTextSchema,
+  optionalTextSchema,
+  optionalNameSchema,
+} = require("./Common.schema");
 
 // Vehicle.licensePlate and Vehicle.color are VARCHAR(50). Capping here keeps an
 // overlong value a clean 400 instead of a MySQL data-too-long error (500).
@@ -17,6 +21,15 @@ exports.createVehicle = Joi.object({
   companyUniqueId: uuidSchema.optional(),
   isDriverOwnerOfVehicle: Joi.boolean().optional(),
   ownerUserUniqueId: uuidSchema.optional(),
+  ownerFullName: optionalNameSchema("ownerFullName").optional(),
+  ownerPhoneNumber: Joi.string()
+    .trim()
+    .pattern(/^\+2519\d{8}$/)
+    .messages({
+      "string.pattern.base":
+        "ownerPhoneNumber must be +251 followed by 9 digits starting with 9",
+    })
+    .optional(),
   // keep unknown for any additional fields
 }).unknown(true);
 

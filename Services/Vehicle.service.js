@@ -7,7 +7,7 @@ const { createVehicleOwnership } = require("./VehicleOwnership.service");
 const { recalculateVehicleStatus } = require("./VehicleStatus.service");
 const { removeWhiteSpace } = require("../Validator/Validation");
 const { createVehicleDriver } = require("./VehicleDriver.service");
-const { usersRoles } = require("../Utils/ListOfSeedData");
+const { usersRoles, USER_STATUS } = require("../Utils/ListOfSeedData");
 const { pool } = require("../Middleware/Database.config");
 const AppError = require("../Utils/AppError");
 const { transactionStorage } = require("../Utils/TransactionContext");
@@ -17,6 +17,11 @@ const { performJoinSelect } = require("../CRUD/Read/ReadData");
 const { pickSortColumn, pickSortOrder } = require("../Utils/SafeSort");
 const { insertHistoryRecord } = require("./History/History.service");
 const { assertCompanyManageAccess } = require("./CompanyHelper.service");
+const {
+  normalizePhoneNumber,
+  phoneNumberVariants,
+  assertValidPhoneNumber,
+} = require("../Utils/PhoneNumber");
 
 // create vehicle and create ownership based on status of vehicle.
 // `options.vehicleOnly` registers the vehicle without a driver link. Company
@@ -603,9 +608,56 @@ const getVehicles = async (query) => {
   };
 };
 
+// Find the person by phone, or register them with the vehicleOwner role. An
+// existing account keeps its roles and gets the vehicleOwner role added.
+const ensureVehicleOwnerUser = async ({
+  fullName,
+  phoneNumber,
+  actorUserUniqueId,
+}) => {
+  const trimmedName = String(fullName || "").trim();
+  if (!trimmedName) {
+    throw new AppError("Vehicle owner full name is required", AppError.BAD_REQUEST);
+  }
+  const validPhone = assertValidPhoneNumber(phoneNumber, "ownerPhoneNumber");
+  if (!/^\+2519\d{8}$/.test(validPhone)) {
+    throw new AppError(
+      "ownerPhoneNumber must be +251 followed by 9 digits starting with 9",
+      AppError.BAD_REQUEST,
+    );
+  }
+  const canonicalPhone = normalizePhoneNumber(validPhone);
+
+  const { createUserByAdminOrSuperAdmin } = require("./User/User.registry.service");
+  await createUserByAdminOrSuperAdmin({
+    body: {
+      fullName: trimmedName,
+      phoneNumber: canonicalPhone,
+      roleId: usersRoles.vehicleOwnerRoleId,
+      statusId: USER_STATUS.ACTIVE,
+    },
+    userUniqueId: actorUserUniqueId,
+    userRoleStatusDescription: "Vehicle owner registered with a vehicle",
+  });
+
+  const users = await getData({
+    tableName: "Users",
+    conditions: { phoneNumber: phoneNumberVariants(canonicalPhone) },
+  });
+  const owner = users?.[0];
+  if (!owner?.userUniqueId) {
+    throw new AppError(
+      "Vehicle owner user could not be registered",
+      AppError.INTERNAL_SERVER_ERROR,
+    );
+  }
+  return owner.userUniqueId;
+};
+
 module.exports = {
   createVehicle,
   updateVehicle,
   deleteVehicle,
   getVehicles,
+  ensureVehicleOwnerUser,
 };
