@@ -184,6 +184,20 @@ const onStartUp = async () => {
       runImmediately: true,
     });
 
+    // Start Maintenance Reminder Service — notifies about due vehicle service.
+    try {
+      const {
+        startMaintenanceReminderService,
+      } = require("./Services/MaintenanceReminder.service");
+      global.maintenanceReminderControl = startMaintenanceReminderService({
+        runImmediately: true,
+      });
+    } catch (reminderStartError) {
+      logger.error("Maintenance reminder service failed to start", {
+        message: reminderStartError.message,
+      });
+    }
+
     // Start Telegram bot polling (approve/reject via the alert buttons).
     // No-op when Telegram isn't configured or TELEGRAM_POLLING=false.
     try {
@@ -302,6 +316,10 @@ const startServer = async () => {
       // Stop session cleanup if it's running
       if (global.sessionCleanupControl) {
         global.sessionCleanupControl.stop();
+      }
+      // Stop maintenance reminder service if it's running
+      if (global.maintenanceReminderControl) {
+        global.maintenanceReminderControl.stop();
       }
       // Stop SantimPay reconciliation if it's running
       if (global.santimPayReconciliationControl) {

@@ -1,6 +1,7 @@
 "use strict";
 const service = require("../Services/CompanyVehicle.service");
 const maintenanceService = require("../Services/VehicleMaintenance.service");
+const maintenanceReminderService = require("../Services/MaintenanceReminder.service");
 const fleetLocationService = require("../Services/CompanyFleetLocation.service");
 const fleetReportService = require("../Services/CompanyFleetReport.service");
 const ServerResponder = require("../Utils/ServerResponder");
@@ -225,6 +226,41 @@ exports.deleteMaintenance = async (req, res, next) => {
         req.user,
       ),
     );
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.getMaintenanceReminders = async (req, res, next) => {
+  try {
+    const daysAhead = Number(req.query.daysAhead) || 7;
+    const companyUniqueId = req.query.companyUniqueId || null;
+    const data = await maintenanceReminderService.getDueMaintenanceVehicles(
+      daysAhead,
+      companyUniqueId,
+    );
+    ServerResponder(res, {
+      message: "Maintenance reminders fetched successfully",
+      data,
+    });
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.runMaintenanceReminders = async (req, res, next) => {
+  try {
+    const daysAhead = Number(req.body?.daysAhead || req.query.daysAhead) || 7;
+    const companyUniqueId = req.body?.companyUniqueId || req.query.companyUniqueId || null;
+    const result = await maintenanceReminderService.runMaintenanceReminderCheck({
+      daysAhead,
+      companyUniqueId,
+      trigger: "manual",
+    });
+    ServerResponder(res, {
+      message: "Maintenance reminders processed",
+      data: result,
+    });
   } catch (e) {
     next(e);
   }

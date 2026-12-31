@@ -125,6 +125,22 @@ router.delete(
 );
 
 /**
+ * @route   GET /api/company/fleet/maintenance/reminders
+ */
+router.get(
+  EP.ROUTER.MAINTENANCE_REMINDERS,
+  controller.getMaintenanceReminders,
+);
+
+/**
+ * @route   POST /api/company/fleet/maintenance/reminders/run
+ */
+router.post(
+  EP.ROUTER.MAINTENANCE_REMINDERS_RUN,
+  controller.runMaintenanceReminders,
+);
+
+/**
  * @route   POST /api/company/fleet/bulk-remove
  */
 router.post(

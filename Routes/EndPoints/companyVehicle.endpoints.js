@@ -14,6 +14,8 @@ const COMPANY_VEHICLE_ENDPOINTS = {
   MAINTENANCE: "/api/company/fleet/:companyVehicleUniqueId/maintenance",
   MAINTENANCE_BY_ID:
     "/api/company/fleet/:companyVehicleUniqueId/maintenance/:maintenanceUniqueId",
+  MAINTENANCE_REMINDERS: "/api/company/fleet/maintenance/reminders",
+  MAINTENANCE_REMINDERS_RUN: "/api/company/fleet/maintenance/reminders/run",
 
   // Relative paths — used by Express router (already mounted at /api/company/fleet)
   ROUTER: {
@@ -31,6 +33,8 @@ const COMPANY_VEHICLE_ENDPOINTS = {
     MAINTENANCE: "/:companyVehicleUniqueId/maintenance",
     MAINTENANCE_BY_ID:
       "/:companyVehicleUniqueId/maintenance/:maintenanceUniqueId",
+    MAINTENANCE_REMINDERS: "/maintenance/reminders",
+    MAINTENANCE_REMINDERS_RUN: "/maintenance/reminders/run",
   },
 
   // Mount prefix — used by company/index.js
