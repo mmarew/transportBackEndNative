@@ -157,6 +157,15 @@ router.post(
 );
 
 /**
+ * @route   GET /api/company/fleet/:companyVehicleUniqueId/history
+ */
+router.get(
+  EP.ROUTER.FLEET_AUDIT_HISTORY,
+  validator(maintenanceSchema.maintenanceByVehicleParams, "params"),
+  controller.getFleetAuditHistory,
+);
+
+/**
  * @route   POST /api/company/fleet/bulk-remove
  */
 router.post(

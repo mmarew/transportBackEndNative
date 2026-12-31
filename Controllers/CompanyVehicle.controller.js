@@ -5,6 +5,8 @@ const maintenanceReminderService = require("../Services/MaintenanceReminder.serv
 const documentExpiryReminderService = require("../Services/DocumentExpiryReminder.service");
 const fleetLocationService = require("../Services/CompanyFleetLocation.service");
 const fleetReportService = require("../Services/CompanyFleetReport.service");
+const fleetHistoryService = require("../Services/CompanyFleetHistory.service");
+const finance = require("../Services/CompanyFinance/companyFinance.service");
 const ServerResponder = require("../Utils/ServerResponder");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 const { HTTP_STATUS } = require("../Utils/Constants");
@@ -235,7 +237,10 @@ exports.deleteMaintenance = async (req, res, next) => {
 exports.getMaintenanceReminders = async (req, res, next) => {
   try {
     const daysAhead = Number(req.query.daysAhead) || 7;
-    const companyUniqueId = req.query.companyUniqueId || null;
+    let companyUniqueId = req.query.companyUniqueId || null;
+    if (!companyUniqueId && !(Number(req.user?.roleId) === 3 || Number(req.user?.roleId) === 6)) {
+      companyUniqueId = await finance.resolveCompanyUniqueIdForUser(req.user, null);
+    }
     const data = await maintenanceReminderService.getDueMaintenanceVehicles(
       daysAhead,
       companyUniqueId,
@@ -252,7 +257,10 @@ exports.getMaintenanceReminders = async (req, res, next) => {
 exports.runMaintenanceReminders = async (req, res, next) => {
   try {
     const daysAhead = Number(req.body?.daysAhead || req.query.daysAhead) || 7;
-    const companyUniqueId = req.body?.companyUniqueId || req.query.companyUniqueId || null;
+    let companyUniqueId = req.body?.companyUniqueId || req.query.companyUniqueId || null;
+    if (!companyUniqueId && !(Number(req.user?.roleId) === 3 || Number(req.user?.roleId) === 6)) {
+      companyUniqueId = await finance.resolveCompanyUniqueIdForUser(req.user, null);
+    }
     const result = await maintenanceReminderService.runMaintenanceReminderCheck({
       daysAhead,
       companyUniqueId,
@@ -270,7 +278,10 @@ exports.runMaintenanceReminders = async (req, res, next) => {
 exports.getDocumentExpiryReminders = async (req, res, next) => {
   try {
     const daysAhead = Number(req.query.daysAhead) || 30;
-    const companyUniqueId = req.query.companyUniqueId || null;
+    let companyUniqueId = req.query.companyUniqueId || null;
+    if (!companyUniqueId && !(Number(req.user?.roleId) === 3 || Number(req.user?.roleId) === 6)) {
+      companyUniqueId = await finance.resolveCompanyUniqueIdForUser(req.user, null);
+    }
     const data = await documentExpiryReminderService.getDueDocumentExpiryVehicles(
       daysAhead,
       companyUniqueId,
@@ -287,7 +298,10 @@ exports.getDocumentExpiryReminders = async (req, res, next) => {
 exports.runDocumentExpiryReminders = async (req, res, next) => {
   try {
     const daysAhead = Number(req.body?.daysAhead || req.query.daysAhead) || 30;
-    const companyUniqueId = req.body?.companyUniqueId || req.query.companyUniqueId || null;
+    let companyUniqueId = req.body?.companyUniqueId || req.query.companyUniqueId || null;
+    if (!companyUniqueId && !(Number(req.user?.roleId) === 3 || Number(req.user?.roleId) === 6)) {
+      companyUniqueId = await finance.resolveCompanyUniqueIdForUser(req.user, null);
+    }
     const result = await documentExpiryReminderService.runDocumentExpiryReminderCheck({
       daysAhead,
       companyUniqueId,
@@ -297,6 +311,20 @@ exports.runDocumentExpiryReminders = async (req, res, next) => {
       message: "Document expiry reminders processed",
       data: result,
     });
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.getFleetAuditHistory = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await fleetHistoryService.getFleetAuditHistory(
+        req.params.companyVehicleUniqueId,
+        req.user,
+      ),
+    );
   } catch (e) {
     next(e);
   }
