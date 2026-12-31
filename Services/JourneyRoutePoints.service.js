@@ -8,6 +8,9 @@ const { getData } = require("../CRUD/Read/ReadData");
 const AppError = require("../Utils/AppError");
 const logger = require("../Utils/logger");
 const { DOMAIN } = require("../Utils/Constants");
+const {
+  recordCompanyVehicleLocationFromJourney,
+} = require("./CompanyFleetLocation.service");
 
 // Create a new journey route point
 exports.createJourneyRoutePoint = async (body, connection = null) => {
@@ -70,6 +73,13 @@ exports.createJourneyRoutePoint = async (body, connection = null) => {
     ];
 
     await queryExecutor.query(sql, values);
+    // Keep the company fleet vehicle's last position for the fleet map.
+    await recordCompanyVehicleLocationFromJourney({
+      journeyDecisionUniqueId,
+      latitude,
+      longitude,
+      recordedAt: currentDate(),
+    });
     // Send notification if shipper phone number is provided
     // Note: Notifications sent outside transaction to avoid blocking
     if (shipperPhoneNumber) {

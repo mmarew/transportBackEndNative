@@ -42,8 +42,29 @@ exports.getCompanyVehiclesQuery = Joi.object({
   approvalStatus: fleetApprovalStatusSchema.optional(),
   // Independent of the fleet-pool flag; active uses the driver's current role status.
   driverStatus: Joi.string().valid("all", "active", "inactive").optional(),
+  search: Joi.string().trim().max(100).allow("").optional(),
+  sortBy: Joi.string()
+    .valid(
+      "licensePlate",
+      "vehicleTypeName",
+      "driverFullName",
+      "assignmentStatus",
+      "documentExpiry",
+      "lastActivity",
+      "nextServiceDueDate",
+    )
+    .optional(),
+  sortOrder: Joi.string().valid("asc", "desc").optional(),
+  expiringSoon: Joi.boolean().optional(),
+  maintenanceDue: Joi.boolean().optional(),
   page: Joi.number().integer().min(1).default(1).optional(),
   limit: Joi.number().integer().min(1).max(PAGINATION.MAX_PAGE_SIZE).default(PAGINATION.DEFAULT_PAGE_SIZE).optional(),
+}).unknown(true);
+
+exports.getFleetReportQuery = Joi.object({
+  companyUniqueId: uuidSchema.optional(),
+  fromDate: Joi.date().iso().optional(),
+  toDate: Joi.date().iso().optional(),
 }).unknown(true);
 
 exports.moveVehicle = Joi.object({
@@ -84,3 +105,15 @@ exports.approveCompanyVehicle = Joi.object({
   approvalStatus: Joi.string().valid("approved", "rejected").required(),
   approvalReason: Joi.string().trim().max(500).optional().allow("", null),
 }).unknown(false);
+
+// POST /api/company/fleet/bulk-remove and /bulk-deactivate
+exports.bulkFleetIds = Joi.object({
+  companyVehicleUniqueIds: Joi.array()
+    .items(uuidSchema)
+    .min(1)
+    .max(100)
+    .unique()
+    .required(),
+}).unknown(false).messages({
+  "object.unknown": "Unknown field provided",
+});

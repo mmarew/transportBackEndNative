@@ -308,6 +308,23 @@ const transitionLoadingStage = (stage) => async (body) => {
       }
     }
 
+    // Company fleet map: keep this loading-stage fix for the fleet vehicle.
+    try {
+      const {
+        recordCompanyVehicleLocationFromJourney,
+        // eslint-disable-next-line global-require
+      } = require("../../CompanyFleetLocation.service");
+      await recordCompanyVehicleLocationFromJourney({
+        journeyDecisionUniqueId: body.journeyDecisionUniqueId,
+        latitude,
+        longitude,
+      });
+    } catch (locationRecordError) {
+      logger.debug("Could not record company fleet location", {
+        error: locationRecordError.message,
+      });
+    }
+
     // 🔴 Live mirror: push the driver's position to the shipper at the exact
     // moment of this loading stage, so the shipper's map shows the driver move
     // (same event the driver's LocationTracker streams continuously between

@@ -1,5 +1,8 @@
 "use strict";
 const service = require("../Services/CompanyVehicle.service");
+const maintenanceService = require("../Services/VehicleMaintenance.service");
+const fleetLocationService = require("../Services/CompanyFleetLocation.service");
+const fleetReportService = require("../Services/CompanyFleetReport.service");
 const ServerResponder = require("../Utils/ServerResponder");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 const { HTTP_STATUS } = require("../Utils/Constants");
@@ -136,6 +139,148 @@ exports.removeVehicle = async (req, res, next) => {
       ),
     );
     ServerResponder(res, result);
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.getFleetReport = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await fleetReportService.getFleetReport(req.query, req.user),
+    );
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.getVehicleLocation = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await fleetLocationService.getFleetVehicleLocation(
+        req.params.companyVehicleUniqueId,
+        req.user,
+      ),
+    );
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.listMaintenance = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await maintenanceService.listMaintenance(
+        req.params.companyVehicleUniqueId,
+        req.user,
+      ),
+    );
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.createMaintenance = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await maintenanceService.createMaintenance(
+        req.params.companyVehicleUniqueId,
+        req.body,
+        req.user,
+      ),
+      HTTP_STATUS.CREATED,
+    );
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.updateMaintenance = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await maintenanceService.updateMaintenance(
+        req.params.companyVehicleUniqueId,
+        req.params.maintenanceUniqueId,
+        req.body,
+        req.user,
+      ),
+    );
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.deleteMaintenance = async (req, res, next) => {
+  try {
+    ServerResponder(
+      res,
+      await maintenanceService.deleteMaintenance(
+        req.params.companyVehicleUniqueId,
+        req.params.maintenanceUniqueId,
+        req.user,
+      ),
+    );
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.bulkRemoveVehicles = async (req, res, next) => {
+  try {
+    const ids = req.body.companyVehicleUniqueIds || [];
+    const data = [];
+    for (const companyVehicleUniqueId of ids) {
+      try {
+        await executeInTransaction(() =>
+          service.removeVehicle(
+            companyVehicleUniqueId,
+            req.user.userUniqueId,
+            req.user,
+          ),
+        );
+        data.push({ companyVehicleUniqueId, success: true });
+      } catch (err) {
+        data.push({
+          companyVehicleUniqueId,
+          success: false,
+          message: err.message,
+        });
+      }
+    }
+    ServerResponder(res, { message: "Bulk remove completed", data });
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.bulkDeactivateVehicles = async (req, res, next) => {
+  try {
+    const ids = req.body.companyVehicleUniqueIds || [];
+    const data = [];
+    for (const companyVehicleUniqueId of ids) {
+      try {
+        await executeInTransaction(() =>
+          service.updateCompanyVehicle(
+            companyVehicleUniqueId,
+            { fleetAvailabilityStatus: "inactive" },
+            req.user,
+          ),
+        );
+        data.push({ companyVehicleUniqueId, success: true });
+      } catch (err) {
+        data.push({
+          companyVehicleUniqueId,
+          success: false,
+          message: err.message,
+        });
+      }
+    }
+    ServerResponder(res, { message: "Bulk deactivate completed", data });
   } catch (e) {
     next(e);
   }

@@ -27,7 +27,7 @@ const PUBLIC_CREATE_ROLES = new Set([
 // Suites that need throwaway users (queue, vehicle-registration targets) add
 // their own keys to usersData. Any prefix here is created via the public
 // endpoint just like the canonical roles above.
-const DYNAMIC_USER_PREFIXES = ["queueDriver", "vrDriver"];
+const DYNAMIC_USER_PREFIXES = ["queueDriver", "vrDriver", "fdrDriver"];
 const ADMIN_CREATE_ROLES = new Set(["admin"]);
 // Pre-seeded by the backend (createTables → createUserSystem), never created
 // via an API endpoint — verify + login only.

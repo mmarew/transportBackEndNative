@@ -42,4 +42,5 @@ module.exports = [
   require("./27_company_commission_rates"),
   require("./28_tax_rates"),
   require("./29_company_finance_extensions"),
+  require("./30_vehicle_maintenance"),
 ];

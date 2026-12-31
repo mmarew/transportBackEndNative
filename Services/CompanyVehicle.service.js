@@ -647,6 +647,25 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
     clauses.push("cv.vehicleUniqueId = ?");
     params.push(filters.vehicleUniqueId);
   }
+  const searchTerm =
+    typeof filters.search === "string" ? filters.search.trim() : "";
+  if (searchTerm) {
+    const term = `%${searchTerm}%`;
+    clauses.push(
+      "(v.licensePlate LIKE ? OR vt.vehicleTypeName LIKE ? OR u.fullName LIKE ? OR u.phoneNumber LIKE ?)",
+    );
+    params.push(term, term, term, term);
+  }
+  if (filters.expiringSoon === true || filters.expiringSoon === "true") {
+    clauses.push(
+      "EXISTS (SELECT 1 FROM AttachedDocuments ad WHERE ad.ownerType = 'vehicle' AND ad.ownerUniqueId = cv.vehicleUniqueId AND ad.documentExpirationDate IS NOT NULL AND ad.attachedDocumentAcceptance <> 'REJECTED' AND ad.documentExpirationDate <= DATE_ADD(CURDATE(), INTERVAL 30 DAY))",
+    );
+  }
+  if (filters.maintenanceDue === true || filters.maintenanceDue === "true") {
+    clauses.push(
+      "(SELECT vm.nextDueDate FROM VehicleMaintenance vm WHERE vm.vehicleUniqueId = cv.vehicleUniqueId AND vm.maintenanceDeletedAt IS NULL AND vm.nextDueDate IS NOT NULL ORDER BY vm.maintenanceDate DESC, vm.maintenanceId DESC LIMIT 1) <= CURDATE()",
+    );
+  }
   const statusFilter = resolveFleetAvailabilityStatus(filters, {
     required: false,
   });
@@ -677,6 +696,21 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
   }
 
   const where = `WHERE ${clauses.join(" AND ")}`;
+  const sortColumns = {
+    licensePlate: "v.licensePlate",
+    vehicleTypeName: "vt.vehicleTypeName",
+    driverFullName: "u.fullName",
+    assignmentStatus: "cv.fleetAvailabilityStatus",
+    documentExpiry: "nearestDocumentExpiry",
+    nextServiceDueDate: "nextServiceDueDate",
+    lastActivity:
+      "COALESCE(cv.companyVehicleUpdatedAt, cv.companyVehicleCreatedAt)",
+  };
+  const sortColumn =
+    sortColumns[filters.sortBy] || "cv.companyVehicleCreatedAt";
+  const sortOrder =
+    String(filters.sortOrder || "").toLowerCase() === "asc" ? "ASC" : "DESC";
+  const orderBy = `ORDER BY ${sortColumn} ${sortOrder}`;
   const result = await paginatedQuery(
     `SELECT cv.*,
             v.licensePlate, v.color,
@@ -701,7 +735,20 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
                AND cv.approvalStatus = 'approved'
                 THEN cv.fleetAvailabilityStatus
               ELSE 'inactive'
-            END AS effectiveFleetAvailabilityStatus
+            END AS effectiveFleetAvailabilityStatus,
+            (SELECT MIN(ad.documentExpirationDate)
+               FROM AttachedDocuments ad
+              WHERE ad.ownerType = 'vehicle'
+                AND ad.ownerUniqueId = cv.vehicleUniqueId
+                AND ad.documentExpirationDate IS NOT NULL
+                AND ad.attachedDocumentAcceptance <> 'REJECTED') AS nearestDocumentExpiry,
+            (SELECT vm.nextDueDate
+               FROM VehicleMaintenance vm
+              WHERE vm.vehicleUniqueId = cv.vehicleUniqueId
+                AND vm.maintenanceDeletedAt IS NULL
+                AND vm.nextDueDate IS NOT NULL
+              ORDER BY vm.maintenanceDate DESC, vm.maintenanceId DESC
+              LIMIT 1) AS nextServiceDueDate
      FROM CompanyVehicle cv
      JOIN Vehicle v ON cv.vehicleUniqueId = v.vehicleUniqueId
      JOIN VehicleTypes vt ON v.vehicleTypeUniqueId = vt.vehicleTypeUniqueId
@@ -731,7 +778,7 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
             ON vst.VehicleStatusTypeId = vs.VehicleStatusTypeId
            AND vst.VehicleStatusTypeDeletedAt IS NULL
      ${where}
-     ORDER BY cv.companyVehicleCreatedAt DESC`,
+     ${orderBy}`,
     `SELECT COUNT(DISTINCT cv.companyVehicleUniqueId) AS total FROM CompanyVehicle cv
      JOIN Vehicle v ON cv.vehicleUniqueId = v.vehicleUniqueId
      JOIN VehicleTypes vt ON v.vehicleTypeUniqueId = vt.vehicleTypeUniqueId
@@ -799,20 +846,29 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
     }
   }
 
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
   result.data = result.data.map((row) => {
     const trip = tripsByVehicle.get(row.vehicleUniqueId) || null;
+    const dueDate = row.nextServiceDueDate
+      ? new Date(row.nextServiceDueDate)
+      : null;
+    if (dueDate) dueDate.setHours(0, 0, 0, 0);
+    const serviceDue = Boolean(dueDate && dueDate <= today);
     return {
       ...row,
       tripActive: Boolean(trip),
       tripAssignmentStatus: trip ? trip.tripAssignmentStatus : null,
       tripJourneyStatusId: trip ? trip.tripJourneyStatusId : null,
       tripJourneyStatusName: trip ? trip.tripJourneyStatusName : null,
+      serviceDue,
       // Dispatch can assign this truck only when approved, pool flag is active,
-      // and no live assignment already holds it.
+      // no live assignment holds it, and no service is due.
       isAssignable:
         row.approvalStatus === "approved" &&
         row.fleetAvailabilityStatus === "active" &&
-        !trip,
+        !trip &&
+        !serviceDue,
       lastActivityAt: trip?.tripUpdatedAt || row.companyVehicleUpdatedAt || null,
     };
   });

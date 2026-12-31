@@ -11,6 +11,9 @@ const {
   sendSocketIONotificationToDriver,
 } = require("../Utils/Notifications");
 const { saveLastLocation } = require("../Utils/LastLocationStore");
+const {
+  recordCompanyVehicleLocationFromJourney,
+} = require("../Services/CompanyFleetLocation.service");
 const messageTypes = require("../Utils/MessageTypes");
 
 const logger = require("../Utils/logger");
@@ -343,6 +346,13 @@ async function initSocket({ httpServer }) {
             );
           }
         }
+
+        // Company fleet map: store the live fix for the truck on this journey.
+        await recordCompanyVehicleLocationFromJourney({
+          journeyDecisionUniqueId: data?.journeyDecisionUniqueId,
+          latitude: data?.latitude,
+          longitude: data?.longitude,
+        });
 
         let delivered = false;
         if (phoneNumberOfShipper) {

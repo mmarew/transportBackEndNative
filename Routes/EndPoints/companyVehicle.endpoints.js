@@ -7,6 +7,13 @@ const COMPANY_VEHICLE_ENDPOINTS = {
   APPROVE_OR_REJECT_VEHICLE: "/api/company/fleet/:companyVehicleUniqueId/approval",
   REPLACE_DRIVER: "/api/company/fleet/:companyVehicleUniqueId/replace-driver",
   REMOVE_VEHICLE: "/api/company/fleet/:companyVehicleUniqueId",
+  BULK_REMOVE: "/api/company/fleet/bulk-remove",
+  BULK_DEACTIVATE: "/api/company/fleet/bulk-deactivate",
+  REPORT: "/api/company/fleet/report",
+  LOCATION: "/api/company/fleet/:companyVehicleUniqueId/location",
+  MAINTENANCE: "/api/company/fleet/:companyVehicleUniqueId/maintenance",
+  MAINTENANCE_BY_ID:
+    "/api/company/fleet/:companyVehicleUniqueId/maintenance/:maintenanceUniqueId",
 
   // Relative paths — used by Express router (already mounted at /api/company/fleet)
   ROUTER: {
@@ -17,6 +24,13 @@ const COMPANY_VEHICLE_ENDPOINTS = {
     APPROVE_OR_REJECT_VEHICLE: "/:companyVehicleUniqueId/approval",
     REPLACE_DRIVER: "/:companyVehicleUniqueId/replace-driver",
     REMOVE_VEHICLE: "/:companyVehicleUniqueId",
+    BULK_REMOVE: "/bulk-remove",
+    BULK_DEACTIVATE: "/bulk-deactivate",
+    REPORT: "/report",
+    LOCATION: "/:companyVehicleUniqueId/location",
+    MAINTENANCE: "/:companyVehicleUniqueId/maintenance",
+    MAINTENANCE_BY_ID:
+      "/:companyVehicleUniqueId/maintenance/:maintenanceUniqueId",
   },
 
   // Mount prefix — used by company/index.js

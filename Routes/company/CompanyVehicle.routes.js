@@ -4,6 +4,7 @@ const express = require("express");
 const router = express.Router();
 const controller = require("../../Controllers/CompanyVehicle.controller");
 const schema = require("../../Validations/CompanyVehicle.schema");
+const maintenanceSchema = require("../../Validations/VehicleMaintenance.schema");
 const { validator } = require("../../Middleware/Validator");
 const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
 const { COMPANY_VEHICLE_ENDPOINTS: EP } = require("../EndPoints/companyVehicle.endpoints");
@@ -22,6 +23,16 @@ router.get(
   EP.ROUTER.GET_COMPANY_VEHICLES,
   validator(schema.getCompanyVehiclesQuery, "query"),
   controller.getCompanyVehicles,
+);
+
+/**
+ * @route   GET /api/company/fleet/report
+ * @desc    Per-vehicle utilization and cost for a date range.
+ */
+router.get(
+  EP.ROUTER.REPORT,
+  validator(schema.getFleetReportQuery, "query"),
+  controller.getFleetReport,
 );
 
 /**
@@ -64,6 +75,71 @@ router.patch(
   validator(schema.companyVehicleParams, "params"),
   validator(schema.approveCompanyVehicle),
   controller.updateCompanyVehicleApproval,
+);
+
+/**
+ * @route   GET /api/company/fleet/:companyVehicleUniqueId/location
+ */
+router.get(
+  EP.ROUTER.LOCATION,
+  validator(maintenanceSchema.maintenanceByVehicleParams, "params"),
+  controller.getVehicleLocation,
+);
+
+/**
+ * @route   GET /api/company/fleet/:companyVehicleUniqueId/maintenance
+ */
+router.get(
+  EP.ROUTER.MAINTENANCE,
+  validator(maintenanceSchema.maintenanceByVehicleParams, "params"),
+  controller.listMaintenance,
+);
+
+/**
+ * @route   POST /api/company/fleet/:companyVehicleUniqueId/maintenance
+ */
+router.post(
+  EP.ROUTER.MAINTENANCE,
+  validator(maintenanceSchema.maintenanceByVehicleParams, "params"),
+  validator(maintenanceSchema.createMaintenance),
+  controller.createMaintenance,
+);
+
+/**
+ * @route   PATCH /api/company/fleet/:companyVehicleUniqueId/maintenance/:maintenanceUniqueId
+ */
+router.patch(
+  EP.ROUTER.MAINTENANCE_BY_ID,
+  validator(maintenanceSchema.maintenanceByIdParams, "params"),
+  validator(maintenanceSchema.updateMaintenance),
+  controller.updateMaintenance,
+);
+
+/**
+ * @route   DELETE /api/company/fleet/:companyVehicleUniqueId/maintenance/:maintenanceUniqueId
+ */
+router.delete(
+  EP.ROUTER.MAINTENANCE_BY_ID,
+  validator(maintenanceSchema.maintenanceByIdParams, "params"),
+  controller.deleteMaintenance,
+);
+
+/**
+ * @route   POST /api/company/fleet/bulk-remove
+ */
+router.post(
+  EP.ROUTER.BULK_REMOVE,
+  validator(schema.bulkFleetIds),
+  controller.bulkRemoveVehicles,
+);
+
+/**
+ * @route   POST /api/company/fleet/bulk-deactivate
+ */
+router.post(
+  EP.ROUTER.BULK_DEACTIVATE,
+  validator(schema.bulkFleetIds),
+  controller.bulkDeactivateVehicles,
 );
 
 /**

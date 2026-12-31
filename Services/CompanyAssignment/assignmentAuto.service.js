@@ -214,7 +214,16 @@ exports.autoAssignBatch = async (data) => {
            AND cba2.assignmentDeletedAt IS NULL
            AND jd2.journeyDecisionDeletedAt IS NULL
            AND jd2.journeyStatusId IN (${ACTIVE_JOURNEY_STATUSES.join(", ")})
-       )`,
+       )
+       -- Layer 1c: due service blocks dispatch.
+       AND COALESCE((
+         SELECT vm.nextDueDate FROM VehicleMaintenance vm
+         WHERE vm.vehicleUniqueId = cv.vehicleUniqueId
+           AND vm.maintenanceDeletedAt IS NULL
+           AND vm.nextDueDate IS NOT NULL
+         ORDER BY vm.maintenanceDate DESC, vm.maintenanceId DESC
+         LIMIT 1
+       ), '9999-12-31') > CURDATE()`,
     [companyUniqueId, bid.vehicleTypeUniqueId],
   );
 

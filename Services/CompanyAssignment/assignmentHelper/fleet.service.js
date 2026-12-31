@@ -35,7 +35,13 @@ const assertAssignableVehicle = async ({ companyUniqueId, vehicleUniqueId, compa
   const [[vehicle]] = companyVehicleUniqueId
     ? await db().query(
         `SELECT cv.vehicleUniqueId, cv.companyUniqueId, cv.fleetAvailabilityStatus,
-                cv.approvalStatus, cv.companyVehicleDeletedAt
+                cv.approvalStatus, cv.companyVehicleDeletedAt,
+                (SELECT vm.nextDueDate FROM VehicleMaintenance vm
+                  WHERE vm.vehicleUniqueId = cv.vehicleUniqueId
+                    AND vm.maintenanceDeletedAt IS NULL
+                    AND vm.nextDueDate IS NOT NULL
+                  ORDER BY vm.maintenanceDate DESC, vm.maintenanceId DESC
+                  LIMIT 1) AS nextServiceDueDate
            FROM CompanyVehicle cv
           WHERE cv.companyVehicleUniqueId = ?
           LIMIT 1`,
@@ -43,7 +49,13 @@ const assertAssignableVehicle = async ({ companyUniqueId, vehicleUniqueId, compa
       )
     : await db().query(
         `SELECT cv.vehicleUniqueId, cv.companyUniqueId, cv.fleetAvailabilityStatus,
-                cv.approvalStatus, cv.companyVehicleDeletedAt
+                cv.approvalStatus, cv.companyVehicleDeletedAt,
+                (SELECT vm.nextDueDate FROM VehicleMaintenance vm
+                  WHERE vm.vehicleUniqueId = cv.vehicleUniqueId
+                    AND vm.maintenanceDeletedAt IS NULL
+                    AND vm.nextDueDate IS NOT NULL
+                  ORDER BY vm.maintenanceDate DESC, vm.maintenanceId DESC
+                  LIMIT 1) AS nextServiceDueDate
            FROM CompanyVehicle cv
           WHERE cv.vehicleUniqueId = ?
             AND cv.companyVehicleDeletedAt IS NULL
@@ -75,6 +87,19 @@ const assertAssignableVehicle = async ({ companyUniqueId, vehicleUniqueId, compa
       "Vehicle is not active in the fleet. A dispatcher must re-free it (PATCH /api/company/fleet/:companyVehicleUniqueId) before it can be assigned.",
       AppError.CONFLICT,
     );
+  }
+
+  if (vehicle.nextServiceDueDate) {
+    const dueDate = new Date(vehicle.nextServiceDueDate);
+    dueDate.setHours(0, 0, 0, 0);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (dueDate <= today) {
+      throw new AppError(
+        "Vehicle has a service due. Complete the maintenance before dispatch.",
+        AppError.CONFLICT,
+      );
+    }
   }
 
   return vehicle;
