@@ -116,6 +116,11 @@ const messageTypes = {
     details:
       "When driver is moving from place to place its current location is being updated to shipper",
   },
+  update_drivers_location_to_company: {
+    message: "Update drivers location to company.",
+    details:
+      "When driver is moving from place to place its current location is being updated to the transport company tracking the journey",
+  },
   driver_not_selected_in_bid: {
     message: "Driver not selected in bid",
     details: "Shipper selected another driver's offer during bid selection",

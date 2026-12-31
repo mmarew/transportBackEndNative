@@ -1,10 +1,14 @@
 const { pool } = require("../Middleware/Database.config");
 const { transactionStorage } = require("../Utils/TransactionContext");
 const { v4: uuidv4 } = require("uuid");
-const { sendSocketIONotificationToShipper } = require("../Utils/Notifications");
+const {
+  sendSocketIONotificationToShipper,
+  sendSocketIONotificationToCompany,
+} = require("../Utils/Notifications");
 const messageTypes = require("../Utils/MessageTypes.js");
 const { currentDate } = require("../Utils/CurrentDate");
 const { getData } = require("../CRUD/Read/ReadData");
+const { db, assertCompanyAccess } = require("./CompanyHelper.service");
 const AppError = require("../Utils/AppError");
 const logger = require("../Utils/logger");
 const { DOMAIN } = require("../Utils/Constants");
@@ -106,6 +110,44 @@ exports.createJourneyRoutePoint = async (body, connection = null) => {
       }
     }
 
+    // Push the same fix to the transport company tracking the journey, if any.
+    // Resolve the owning company from the journey decision's fleet assignment.
+    try {
+      const [companyRows] = await db().query(
+        `SELECT cbr.companyUniqueId
+           FROM CompanyBidVehicleAssignment cba
+           JOIN CompanyBidRequest cbr
+             ON cbr.companyBidRequestUniqueId = cba.companyBidRequestUniqueId
+          WHERE cba.journeyDecisionUniqueId = ?
+            AND cba.assignmentDeletedAt IS NULL
+          ORDER BY cba.assignmentId DESC
+          LIMIT 1`,
+        [journeyDecisionUniqueId],
+      );
+      const companyUniqueId = companyRows?.[0]?.companyUniqueId || null;
+      if (companyUniqueId) {
+        await sendSocketIONotificationToCompany({
+          companyUniqueId,
+          eventName: "locationUpdateToCompany",
+          message: {
+            ...additionalData,
+            journeyRoutePointsUniqueId,
+            journeyDecisionUniqueId,
+            latitude,
+            longitude,
+            message: "Driver location updated",
+            messageTypes: messageTypes.update_drivers_location_to_company,
+          },
+        });
+      }
+    } catch (companyNotificationError) {
+      logger.error("Error sending company location update notification", {
+        error: companyNotificationError.message,
+        stack: companyNotificationError.stack,
+      });
+      // Log notification error but don't fail the entire operation
+    }
+
     return {
       success: true,
       message: "Journey route point created successfully",
@@ -125,8 +167,50 @@ exports.createJourneyRoutePoint = async (body, connection = null) => {
 };
 
 // Get all route points for a specific journey
-exports.getJourneyRoutePoints = async (journeyDecisionUniqueId) => {
+// `user` is optional: when the journey is linked to a company fleet vehicle,
+// only active members of that company (or platform admins) may read it.
+exports.getJourneyRoutePoints = async (journeyDecisionUniqueId, user = {}) => {
   try {
+    // Company scoping: resolve the owning company and the assigned driver/shipper
+    // from the journey decision. Individual-driver journeys have no company link
+    // and stay readable by any authenticated caller.
+    const [companyRows] = await db().query(
+      `SELECT cbr.companyUniqueId
+         FROM CompanyBidVehicleAssignment cba
+         JOIN CompanyBidRequest cbr
+           ON cbr.companyBidRequestUniqueId = cba.companyBidRequestUniqueId
+        WHERE cba.journeyDecisionUniqueId = ?
+          AND cba.assignmentDeletedAt IS NULL
+        ORDER BY cba.assignmentId DESC
+        LIMIT 1`,
+      [journeyDecisionUniqueId],
+    );
+    const ownedCompanyUniqueId = companyRows?.[0]?.companyUniqueId || null;
+
+    // Resolve the driver and shipper who own this journey so they can still read
+    // their own route points even when the job is company-linked.
+    const [ownerRows] = await db().query(
+      `SELECT dr.userUniqueId AS driverUserUniqueId,
+              sr.userUniqueId AS shipperUserUniqueId
+         FROM JourneyDecisions jd
+         JOIN DriverRequest dr ON dr.driverRequestId = jd.driverRequestId
+         JOIN ShipperRequest sr ON sr.shipperRequestId = jd.shipperRequestId
+        WHERE jd.journeyDecisionUniqueId = ?
+        LIMIT 1`,
+      [journeyDecisionUniqueId],
+    );
+    const driverUserUniqueId = ownerRows?.[0]?.driverUserUniqueId || null;
+    const shipperUserUniqueId = ownerRows?.[0]?.shipperUserUniqueId || null;
+
+    const callerId = user?.userUniqueId;
+    const isOwner =
+      !!callerId &&
+      (callerId === driverUserUniqueId || callerId === shipperUserUniqueId);
+
+    if (ownedCompanyUniqueId && !isOwner) {
+      await assertCompanyAccess(user || {}, ownedCompanyUniqueId);
+    }
+
     const executor = transactionStorage.getStore() || pool;
     const sql = `SELECT * FROM JourneyRoutePoints WHERE journeyDecisionUniqueId = ? ORDER BY timestamp`;
     const [result] = await executor.query(sql, [journeyDecisionUniqueId]);

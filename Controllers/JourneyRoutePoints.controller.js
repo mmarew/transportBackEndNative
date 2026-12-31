@@ -28,6 +28,7 @@ exports.getJourneyRoutePoints = async (req, res, next) => {
     const { journeyDecisionUniqueId } = req.query;
     const result = await journeyRoutePointsService.getJourneyRoutePoints(
       journeyDecisionUniqueId,
+      req.user,
     );
     ServerResponder(res, result);
   } catch (error) {

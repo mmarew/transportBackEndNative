@@ -9,6 +9,7 @@ const { removeSocket } = require("../Utils/WsConnectionStore");
 const {
   sendSocketIONotificationToShipper,
   sendSocketIONotificationToDriver,
+  sendSocketIONotificationToCompany,
 } = require("../Utils/Notifications");
 const { saveLastLocation } = require("../Utils/LastLocationStore");
 const {
@@ -394,6 +395,79 @@ async function initSocket({ httpServer }) {
         }
       } catch (error) {
         logger.error("locationUpdateToShipper error", {
+          socketId: socket.id,
+          error: error.message,
+        });
+        if (typeof ack === "function") {
+          ack({ status: "error", delivered: false, message: error.message });
+        }
+      }
+    });
+
+    socket.on("locationUpdateToCompany", async (data, ack) => {
+      try {
+        // Company fleet map: store the live fix for the truck on this journey.
+        await recordCompanyVehicleLocationFromJourney({
+          journeyDecisionUniqueId: data?.journeyDecisionUniqueId,
+          latitude: data?.latitude,
+          longitude: data?.longitude,
+        });
+
+        // Resolve the owning company from the payload or the journey decision.
+        let companyUniqueId = data?.companyUniqueId || null;
+        if (!companyUniqueId && data?.journeyDecisionUniqueId) {
+          try {
+            const { db } = require("../Services/CompanyHelper.service");
+            const [rows] = await db().query(
+              `SELECT cbr.companyUniqueId
+                 FROM CompanyBidVehicleAssignment cba
+                 JOIN CompanyBidRequest cbr
+                   ON cbr.companyBidRequestUniqueId = cba.companyBidRequestUniqueId
+                WHERE cba.journeyDecisionUniqueId = ?
+                  AND cba.assignmentDeletedAt IS NULL
+                ORDER BY cba.assignmentId DESC
+                LIMIT 1`,
+              [data.journeyDecisionUniqueId],
+            );
+            companyUniqueId = rows?.[0]?.companyUniqueId || null;
+          } catch (lookupError) {
+            logger.warn("Could not resolve company for location update", {
+              error: lookupError.message,
+            });
+          }
+        }
+
+        let delivered = false;
+        if (companyUniqueId) {
+          const result = await sendSocketIONotificationToCompany({
+            companyUniqueId,
+            eventName: "locationUpdateToCompany",
+            message: {
+              ...data,
+              message: "Driver location updated",
+              messageTypes: messageTypes.update_drivers_location_to_company,
+            },
+          });
+          delivered =
+            Array.isArray(result?.data) && result.data.length > 0;
+          logger.debug("Location update notification sent to company", {
+            companyUniqueId,
+            delivered,
+          });
+        }
+
+        socket.emit("locationUpdateToCompany", data);
+        if (typeof ack === "function") {
+          ack({
+            status: "success",
+            delivered,
+            message: delivered
+              ? "delivered"
+              : "company offline — kept for replay",
+          });
+        }
+      } catch (error) {
+        logger.error("locationUpdateToCompany error", {
           socketId: socket.id,
           error: error.message,
         });
