@@ -3,6 +3,25 @@ const service = require("../Services/CompanyVehicle.service");
 const ServerResponder = require("../Utils/ServerResponder");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 const { HTTP_STATUS } = require("../Utils/Constants");
+const { accountStatus } = require("../Services/Account");
+const { usersRoles } = require("../Utils/ListOfSeedData");
+const logger = require("../Utils/logger");
+
+// Recalculate a driver's status on the pool after the swap commits.
+const refreshDriverStatus = async (driverUserUniqueId) => {
+  if (!driverUserUniqueId) return;
+  try {
+    await accountStatus({
+      ownerUserUniqueId: driverUserUniqueId,
+      body: { roleId: usersRoles.driverRoleId },
+    });
+  } catch (err) {
+    logger.warn("Driver status refresh failed (non-critical)", {
+      driverUserUniqueId,
+      error: err.message,
+    });
+  }
+};
 
 exports.assignVehicle = async (req, res, next) => {
   try {
@@ -75,6 +94,33 @@ exports.updateCompanyVehicleApproval = async (req, res, next) => {
       ),
     );
     ServerResponder(res, result);
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.replaceFleetDriver = async (req, res, next) => {
+  try {
+    const result = await executeInTransaction(() =>
+      service.replaceFleetDriver({
+        companyVehicleUniqueId: req.params.companyVehicleUniqueId,
+        driverUserUniqueId: req.body.driverUserUniqueId,
+        assignmentStartDate: req.body.assignmentStartDate,
+        user: req.user,
+        changedByUserUniqueId: req.user.userUniqueId,
+      }),
+    );
+
+    const { driverUserUniqueId, previousDriverUserUniqueId } = result?.data || {};
+    if (
+      previousDriverUserUniqueId &&
+      previousDriverUserUniqueId !== driverUserUniqueId
+    ) {
+      await refreshDriverStatus(previousDriverUserUniqueId);
+    }
+    await refreshDriverStatus(driverUserUniqueId);
+
+    ServerResponder(res, result, HTTP_STATUS.CREATED);
   } catch (e) {
     next(e);
   }

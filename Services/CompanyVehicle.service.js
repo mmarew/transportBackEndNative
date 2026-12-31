@@ -25,6 +25,9 @@ const FLEET_MANAGER_ROLE_IDS = [
   companyRoles.dispatcherUniqueId,
 ];
 const { insertHistoryRecord } = require("./History/History.service");
+const { replaceFleetDriver } = require("./CompanyFleetDriverReplace.service");
+
+exports.replaceFleetDriver = replaceFleetDriver;
 const {
   OWNER_ROLE_IDS,
   getActiveOwnership,

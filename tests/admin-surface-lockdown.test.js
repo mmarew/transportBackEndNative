@@ -109,6 +109,24 @@ describe("central /api/admin authorization gate (CWE-862)", () => {
     expect(next).toHaveBeenCalledWith();
   });
 
+  it("routes a company admin role-filtered user search through the admin check", () => {
+    verifyTokenOfAxios.mockImplementation((req, res, next) => {
+      req.user = { userUniqueId: "company-admin-1", roleId: 7 };
+      next();
+    });
+
+    const next = runGuard(
+      buildReq({
+        method: "GET",
+        urlPath: "/getUserByFilterDetailed",
+        query: { search: "+251911", roleId: "2" },
+      }),
+    );
+
+    expect(verifyAdminsIdentity).toHaveBeenCalledTimes(1);
+    expect(next).toHaveBeenCalledWith();
+  });
+
   it("propagates a token failure without running the admin check", () => {
     const tokenError = new AppError("Authorization header missing", 401);
     verifyTokenOfAxios.mockImplementation((req, res, next) => next(tokenError));

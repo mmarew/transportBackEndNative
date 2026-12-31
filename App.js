@@ -53,7 +53,9 @@ const assertProductionSafety = () => {
   }
 
   if (Config.TEST.OTP) {
-    violations.push("TEST_OTP is set (remove any static test OTP from prod env)");
+    violations.push(
+      "TEST_OTP is set (remove any static test OTP from prod env)",
+    );
   }
 
   if (process.env.ENABLE_LOCAL_DEV_ORIGINS === "true") {

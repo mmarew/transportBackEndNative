@@ -116,14 +116,14 @@ const requireAdminSession = (req, res, next) => {
   });
 };
 
-// Company admins search drivers (roleId=2) or any user for the vehicle owner
-// picker (no roleId filter). A role filter other than driver stays admin-only.
+// Company admins may use the detailed user filter only for the vehicle owner
+// picker (no roleId filter). Role-filtered searches, including drivers, are
+// admin-only. Company-side driver search uses GET /api/company/memberships so
+// it stays scoped to the caller's company.
 const isCompanyAdminUserSearch = (method, path, query) => {
   if (method !== "GET" || path !== "/getUserByFilterDetailed") return false;
   const roleId = query?.roleId;
-  if (roleId === undefined || roleId === "") return true;
-  const roleIds = Array.isArray(roleId) ? roleId : [roleId];
-  return roleIds.map(String).includes("2");
+  return roleId === undefined || roleId === "";
 };
 
 const requireCompanyAdminSearchAccess = (req, res, next) => {

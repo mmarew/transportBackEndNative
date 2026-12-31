@@ -58,6 +58,8 @@ exports.getMembersQuery = Joi.object({
   // Legacy alias for companyRoleUniqueId.
   membershipRole: uuidSchema.optional(),
   companyRoleName: Joi.string().trim().min(1).optional(),
+  // Free-text search over member name, phone number or email.
+  search: Joi.string().trim().max(100).optional(),
   membershipStatus: Joi.string().valid("active", "inactive").optional(),
   page: Joi.number().integer().min(1).default(1).optional(),
   limit: Joi.number().integer().min(1).max(PAGINATION.MAX_PAGE_SIZE).default(PAGINATION.DEFAULT_PAGE_SIZE).optional(),

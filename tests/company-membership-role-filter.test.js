@@ -80,4 +80,22 @@ describe("CompanyMembership.getMembers role filtering", () => {
     expect(queries[0].sql).toContain("cm.companyRoleUniqueId = ?");
     expect(queries[0].params).toContain(DRIVER_ROLE_ID);
   });
+
+  test("filters members by search over name, phone and email in both queries", async () => {
+    await getMembers(
+      { companyUniqueId: COMPANY_ID, companyRoleName: "driver", search: "+251922" },
+      { roleId: 7, userUniqueId: "company-admin-1" },
+    );
+
+    expect(queries).toHaveLength(2);
+    for (const q of queries) {
+      expect(q.sql).toContain(
+        "(u.fullName LIKE ? OR u.phoneNumber LIKE ? OR u.email LIKE ?)",
+      );
+      expect(q.params.filter((p) => p === "%+251922%")).toHaveLength(3);
+    }
+    expect(queries[1].sql).toContain(
+      "JOIN Users u ON cm.userUniqueId = u.userUniqueId",
+    );
+  });
 });

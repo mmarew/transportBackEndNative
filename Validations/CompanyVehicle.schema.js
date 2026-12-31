@@ -70,6 +70,16 @@ exports.updateCompanyVehicle = Joi.object({
     "object.unknown": "Unknown field provided",
   });
 
+// POST /api/company/fleet/:companyVehicleUniqueId/replace-driver
+exports.replaceFleetDriver = Joi.object({
+  driverUserUniqueId: uuidSchema.required(),
+  assignmentStartDate: Joi.date().iso().optional(),
+})
+  .unknown(false)
+  .messages({
+    "object.unknown": "Unknown field provided",
+  });
+
 exports.approveCompanyVehicle = Joi.object({
   approvalStatus: Joi.string().valid("approved", "rejected").required(),
   approvalReason: Joi.string().trim().max(500).optional().allow("", null),

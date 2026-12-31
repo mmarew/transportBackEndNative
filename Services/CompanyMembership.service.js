@@ -148,6 +148,16 @@ exports.getMembers = async (filters = {}, user = {}) => {
     clauses.push("cm.membershipStatus = ?");
     params.push(filters.membershipStatus);
   }
+  if (filters.search) {
+    const search = String(filters.search).trim();
+    if (search) {
+      clauses.push(
+        "(u.fullName LIKE ? OR u.phoneNumber LIKE ? OR u.email LIKE ?)",
+      );
+      const like = `%${search}%`;
+      params.push(like, like, like);
+    }
+  }
 
   const where = `WHERE ${clauses.join(" AND ")}`;
   return paginatedQuery(
@@ -170,6 +180,7 @@ exports.getMembers = async (filters = {}, user = {}) => {
      ORDER BY cm.membershipCreatedAt DESC`,
     `SELECT COUNT(*) AS total FROM CompanyMembership cm
      JOIN CompanyRoles cr ON cm.companyRoleUniqueId = cr.companyRoleUniqueId
+     JOIN Users u ON cm.userUniqueId = u.userUniqueId
      ${where}`,
     params,
     page,

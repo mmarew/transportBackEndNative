@@ -119,6 +119,9 @@ const {
 const {
   runVehicleDriverCreateTests,
 } = require("./Vehicles/VehicleDriverCreate");
+const {
+  runFleetDriverReplaceTests,
+} = require("./Vehicles/FleetDriverReplace");
 const { runCoverageGapTests } = require("./CoverageGaps");
 const { runReceiptTests } = require("./Receipts");
 
@@ -469,6 +472,12 @@ const initiateTest = async () => {
     // Provisions its own driver/vehicle and cleans up its link.
     await safe("runVehicleDriverCreateTests", () =>
       runVehicleDriverCreateTests({ reset: false }),
+    )();
+
+    // ── POST /api/company/fleet/:companyVehicleUniqueId/replace-driver ───
+    // Self-contained: provisions its own drivers, company and fleet vehicles.
+    await safe("runFleetDriverReplaceTests", () =>
+      runFleetDriverReplaceTests({ reset: false }),
     )();
 
     // ── Coverage gap: routes registered but never referenced by the main

@@ -44,6 +44,21 @@ router.patch(
  * @route   PATCH /api/company/fleet/:companyVehicleUniqueId/approval
  * @desc    Approve or reject a driver-submitted company vehicle link (Owner/Manager only).
  */
+/**
+ * @route   POST /api/company/fleet/:companyVehicleUniqueId/replace-driver
+ * @desc    Replace the driver linked to a fleet vehicle in one transaction.
+ *          Owner/Manager/Dispatcher of the company, or a platform admin.
+ */
+router.post(
+  EP.ROUTER.REPLACE_DRIVER,
+  validator(schema.companyVehicleParams, "params"),
+  validator(schema.replaceFleetDriver),
+  controller.replaceFleetDriver,
+);
+
+/**
+ * @route   PATCH /api/company/fleet/:companyVehicleUniqueId/approval
+ */
 router.patch(
   EP.ROUTER.APPROVE_OR_REJECT_VEHICLE,
   validator(schema.companyVehicleParams, "params"),
