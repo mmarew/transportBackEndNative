@@ -43,6 +43,20 @@ exports.generateReceipt = async (req, res, next) => {
       }
     }
     ServerResponder(res, finalResult);
+
+    // Post-commit, fire-and-forget invoice email to the customer on the receipt
+    // snapshot. Idempotent replays ("Receipt already exists") never re-send.
+    if (result?.message === "Receipt generated" && finalResult?.data?.jobReciteUniqueId) {
+      const {
+        sendReceiptInvoiceEmail,
+      } = require("../Utils/CustomerEmailNotifications");
+      sendReceiptInvoiceEmail(finalResult.data).catch((error) => {
+        logger.warn("Receipt invoice email dispatch failed", {
+          jobReciteUniqueId: finalResult.data.jobReciteUniqueId,
+          error: error.message,
+        });
+      });
+    }
   } catch (error) {
     next(error);
   }

@@ -3,6 +3,7 @@ module.exports = {
   setupFiles: ["<rootDir>/tests/setup.js"],
   setupFilesAfterEnv: ["<rootDir>/tests/setupAfterEnv.js"],
   testMatch: ["**/tests/**/*.test.js"],
+  testPathIgnorePatterns: ["/node_modules/", "/backups/"],
   collectCoverageFrom: [
     "controllers/**/*.js",
     "models/**/*.js",

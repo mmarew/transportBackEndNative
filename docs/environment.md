@@ -50,12 +50,35 @@ SUPER_ADMIN_EMAIL=admin@yourdomain.com      # Admin email address
 
 ## External Services
 
-### SMS Service (Africa's Talking)
+### SMS Service (Africa's Talking / AfroMessage)
 ```bash
 SMS_TOKEN=your_sms_api_token
 AFRO_BASE_URL=https://api.africastalking.com
 SMS_SENDER=TRANSPORT
 OTP_TEMPLATE=Your OTP code is: {code}
+```
+
+### Email Service (Resend primary + Brevo fallback)
+See `EMAIL_SETUP.md` for Hostinger hPanel DNS and Dokploy setup.
+
+```bash
+SMTP_HOST=smtp.resend.com                       # Resend SMTP (or smtp-relay.brevo.com)
+SMTP_PORT=465                                   # 465 = implicit TLS, 587 = STARTTLS
+SMTP_USER=resend                                # Brevo: full sender email
+SMTP_PASS=re_your_api_key                       # Brevo: SMTP key
+SMTP_FROM="Dynamics Transport <no-reply@dynamicsroute.tech>"
+
+# Optional automatic fallback when the primary SMTP fails
+SMTP_FALLBACK_HOST=smtp-relay.brevo.com
+SMTP_FALLBACK_PORT=587
+SMTP_FALLBACK_USER=no-reply@dynamicsroute.tech
+SMTP_FALLBACK_PASS=your_brevo_smtp_key
+
+# Optional HTTPS transport (if VPS blocks outbound SMTP ports)
+EMAIL_API_PROVIDER=resend
+EMAIL_API_KEY=re_your_api_key
+EMAIL_API_BASE_URL=https://api.resend.com
+EMAIL_TIMEOUT_MS=15000
 ```
 
 ### Push Notifications (Firebase)

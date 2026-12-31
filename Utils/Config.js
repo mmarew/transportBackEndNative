@@ -170,13 +170,26 @@ const Config = {
     OTP_TEMPLATE: process.env.OTP_TEMPLATE || "",
   },
 
-  // Email Service (SMTP)
+  // Email Service (SMTP + optional HTTP API / fallback provider).
+  // Primary SMTP works with Resend (smtp.resend.com:465, user "resend",
+  // pass = re_... API key) or Brevo (smtp-relay.brevo.com:587).
+  // Set EMAIL_API_PROVIDER=resend + EMAIL_API_KEY to send over HTTPS instead
+  // (useful if a VPS blocks outbound SMTP ports). SMTP_FALLBACK_* is used
+  // automatically when the primary provider fails.
   SMTP: {
     HOST: process.env.SMTP_HOST,
     PORT: process.env.SMTP_PORT || 587,
     USER: process.env.SMTP_USER,
     PASS: process.env.SMTP_PASS,
     FROM: process.env.SMTP_FROM,
+    FALLBACK_HOST: process.env.SMTP_FALLBACK_HOST,
+    FALLBACK_PORT: process.env.SMTP_FALLBACK_PORT || 587,
+    FALLBACK_USER: process.env.SMTP_FALLBACK_USER,
+    FALLBACK_PASS: process.env.SMTP_FALLBACK_PASS,
+    API_PROVIDER: (process.env.EMAIL_API_PROVIDER || "").toLowerCase(),
+    API_KEY: process.env.EMAIL_API_KEY || process.env.RESEND_API_KEY,
+    API_BASE_URL: process.env.EMAIL_API_BASE_URL || "https://api.resend.com",
+    TIMEOUT_MS: Number(process.env.EMAIL_TIMEOUT_MS) || 15000,
   },
 
   // TEST/DEV ONLY: When true and NODE_ENV !== "production", the configured

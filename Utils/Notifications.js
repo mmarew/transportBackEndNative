@@ -62,6 +62,7 @@ const { journeyStatusMap } = require("./ListOfSeedData");
 const { SocketUserTypes } = require("./SocketUserTypes");
 const { notifyQueueOrgAdmins } = require("./QueueSocket");
 const messageTypes = require("./MessageTypes");
+const { sendTrackingStatusEmail } = require("./CustomerEmailNotifications");
 
 // Regular expression to validate phone numbers (only digits, between 9 and 15 digits)
 const phoneNumberRegex = /^[0-9]{9,15}$/;
@@ -572,6 +573,20 @@ const broadcastJourneyStatusChanged = async ({
         eventName,
         messageType: "journey_status_changed",
         message: JSON.stringify(envelope),
+      }),
+    );
+  }
+
+  // Offline customer tracking email — intentionally not awaited so SMTP latency
+  // never slows down the socket/fan-out lanes. Skips placeholder addresses and
+  // non-milestone statuses inside CustomerEmailNotifications.
+  if (shipperRequestUniqueId && journeyUniqueId && journeyStatusId) {
+    lane("shipperEmail", () =>
+      sendTrackingStatusEmail({
+        shipperRequestUniqueId,
+        journeyUniqueId,
+        journeyStatusId,
+        message: journeyStatusMessage?.messageTypes?.message || null,
       }),
     );
   }
