@@ -198,6 +198,20 @@ const onStartUp = async () => {
       });
     }
 
+    // Start Document Expiry Reminder Service — notifies about expiring documents.
+    try {
+      const {
+        startDocumentExpiryReminderService,
+      } = require("./Services/DocumentExpiryReminder.service");
+      global.documentExpiryReminderControl = startDocumentExpiryReminderService({
+        runImmediately: true,
+      });
+    } catch (docExpiryStartError) {
+      logger.error("Document expiry reminder service failed to start", {
+        message: docExpiryStartError.message,
+      });
+    }
+
     // Start Telegram bot polling (approve/reject via the alert buttons).
     // No-op when Telegram isn't configured or TELEGRAM_POLLING=false.
     try {

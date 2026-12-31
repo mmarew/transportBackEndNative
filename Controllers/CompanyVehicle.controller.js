@@ -2,6 +2,7 @@
 const service = require("../Services/CompanyVehicle.service");
 const maintenanceService = require("../Services/VehicleMaintenance.service");
 const maintenanceReminderService = require("../Services/MaintenanceReminder.service");
+const documentExpiryReminderService = require("../Services/DocumentExpiryReminder.service");
 const fleetLocationService = require("../Services/CompanyFleetLocation.service");
 const fleetReportService = require("../Services/CompanyFleetReport.service");
 const ServerResponder = require("../Utils/ServerResponder");
@@ -259,6 +260,41 @@ exports.runMaintenanceReminders = async (req, res, next) => {
     });
     ServerResponder(res, {
       message: "Maintenance reminders processed",
+      data: result,
+    });
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.getDocumentExpiryReminders = async (req, res, next) => {
+  try {
+    const daysAhead = Number(req.query.daysAhead) || 30;
+    const companyUniqueId = req.query.companyUniqueId || null;
+    const data = await documentExpiryReminderService.getDueDocumentExpiryVehicles(
+      daysAhead,
+      companyUniqueId,
+    );
+    ServerResponder(res, {
+      message: "Document expiry reminders fetched successfully",
+      data,
+    });
+  } catch (e) {
+    next(e);
+  }
+};
+
+exports.runDocumentExpiryReminders = async (req, res, next) => {
+  try {
+    const daysAhead = Number(req.body?.daysAhead || req.query.daysAhead) || 30;
+    const companyUniqueId = req.body?.companyUniqueId || req.query.companyUniqueId || null;
+    const result = await documentExpiryReminderService.runDocumentExpiryReminderCheck({
+      daysAhead,
+      companyUniqueId,
+      trigger: "manual",
+    });
+    ServerResponder(res, {
+      message: "Document expiry reminders processed",
       data: result,
     });
   } catch (e) {

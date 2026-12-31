@@ -141,6 +141,22 @@ router.post(
 );
 
 /**
+ * @route   GET /api/company/fleet/documents/expiry/reminders
+ */
+router.get(
+  EP.ROUTER.DOCUMENT_EXPIRY_REMINDERS,
+  controller.getDocumentExpiryReminders,
+);
+
+/**
+ * @route   POST /api/company/fleet/documents/expiry/reminders/run
+ */
+router.post(
+  EP.ROUTER.DOCUMENT_EXPIRY_REMINDERS_RUN,
+  controller.runDocumentExpiryReminders,
+);
+
+/**
  * @route   POST /api/company/fleet/bulk-remove
  */
 router.post(
