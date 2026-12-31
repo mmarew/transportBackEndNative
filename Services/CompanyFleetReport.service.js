@@ -229,6 +229,73 @@ const getFleetReport = async (filters = {}, user = {}) => {
   totals.costPerKm =
     totals.distanceKm > 0 ? round(totals.totalCost / totals.distanceKm) : null;
 
+  // Cost and fuel alerts: simple rules that flag vehicles or the fleet when
+  // spending looks out of line. These are hints for the dispatcher, not errors.
+  const alerts = [];
+  const costPerKmValues = vehicles
+    .map((v) => v.costPerKm)
+    .filter((v) => v !== null && Number.isFinite(v));
+  const avgCostPerKm =
+    costPerKmValues.length > 0
+      ? costPerKmValues.reduce((a, b) => a + b, 0) / costPerKmValues.length
+      : null;
+
+  for (const vehicle of vehicles) {
+    const spend = vehicle.fuelCost + vehicle.repairCost + vehicle.maintenanceCost;
+    if (vehicle.distanceKm === 0 && spend > 0) {
+      alerts.push({
+        type: "cost_without_distance",
+        severity: "warning",
+        vehicleUniqueId: vehicle.vehicleUniqueId,
+        licensePlate: vehicle.licensePlate,
+        message: `${vehicle.licensePlate}: costs recorded but no GPS distance in range.`,
+      });
+    }
+    if (
+      avgCostPerKm !== null &&
+      vehicle.costPerKm !== null &&
+      vehicle.costPerKm > avgCostPerKm * 1.5
+    ) {
+      alerts.push({
+        type: "high_cost_per_km",
+        severity: "warning",
+        vehicleUniqueId: vehicle.vehicleUniqueId,
+        licensePlate: vehicle.licensePlate,
+        message: `${vehicle.licensePlate}: cost per km is well above the fleet average.`,
+      });
+    }
+    if (
+      vehicle.maintenanceCost > 0 &&
+      vehicle.maintenanceCost > vehicle.fuelCost &&
+      vehicle.fuelCost >= 0
+    ) {
+      alerts.push({
+        type: "maintenance_exceeds_fuel",
+        severity: "info",
+        vehicleUniqueId: vehicle.vehicleUniqueId,
+        licensePlate: vehicle.licensePlate,
+        message: `${vehicle.licensePlate}: maintenance cost is higher than fuel cost.`,
+      });
+    }
+    if (vehicle.trips > 0 && vehicle.totalCost === 0) {
+      alerts.push({
+        type: "missing_costs",
+        severity: "info",
+        vehicleUniqueId: vehicle.vehicleUniqueId,
+        licensePlate: vehicle.licensePlate,
+        message: `${vehicle.licensePlate}: trips recorded but no costs in range.`,
+      });
+    }
+  }
+
+  if (totals.totalCost > 0 && totals.distanceKm === 0) {
+    alerts.push({
+      type: "fleet_cost_without_distance",
+      severity: "warning",
+      message: "Fleet has costs but no recorded GPS distance in range.",
+    });
+  }
+
   return {
     message: "success",
     data: {
@@ -238,6 +305,7 @@ const getFleetReport = async (filters = {}, user = {}) => {
       currency: "ETB",
       vehicles,
       totals,
+      alerts,
     },
   };
 };
