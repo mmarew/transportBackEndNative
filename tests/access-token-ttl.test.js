@@ -2,10 +2,8 @@
 
 /**
  * CWE-613 regression coverage: admin access JWTs must be short-lived and the
- * env cannot override that. Drivers and shippers keep a 365-day access token,
- * and every other role keeps 24 hours, because those apps do not call the
- * refresh endpoint. Refresh tokens (not the access token) keep an admin session
- * alive; see Utils/SessionRegistry.js.
+ * env cannot override that. Every role is clamped to a 15-30 minute access-token
+ * lifetime. Refresh tokens keep the session alive; see Utils/SessionRegistry.js.
  */
 describe("CWE-613 access token lifetime", () => {
   const ADMIN_ROLE_ID = 3;
@@ -51,20 +49,29 @@ describe("CWE-613 access token lifetime", () => {
     expect(getAccessTokenTtlSeconds(ADMIN_ROLE_ID)).toBe(30 * 60);
   });
 
-  test("admin clamps an unsafe short configuration up to the 5 minute minimum", () => {
+  test("admin clamps an unsafe short configuration up to the 15 minute minimum", () => {
     const { getAccessTokenTtlSeconds } = loadPolicy({ adminTtl: "10s" });
-    expect(getAccessTokenTtlSeconds(ADMIN_ROLE_ID)).toBe(5 * 60);
+    expect(getAccessTokenTtlSeconds(ADMIN_ROLE_ID)).toBe(15 * 60);
   });
 
-  test("driver and shipper keep a 24-hour access token", () => {
+  test("driver and shipper access tokens are clamped to 30 minutes", () => {
     const { getAccessTokenTtlSeconds } = loadPolicy();
-    expect(getAccessTokenTtlSeconds(DRIVER_ROLE_ID)).toBe(24 * 60 * 60);
-    expect(getAccessTokenTtlSeconds(SHIPPER_ROLE_ID)).toBe(24 * 60 * 60);
+    expect(getAccessTokenTtlSeconds(DRIVER_ROLE_ID)).toBe(30 * 60);
+    expect(getAccessTokenTtlSeconds(SHIPPER_ROLE_ID)).toBe(30 * 60);
   });
 
-  test("other roles keep the previous 24-hour access token", () => {
+  test("other roles keep short access tokens", () => {
     const { getAccessTokenTtlSeconds } = loadPolicy();
-    expect(getAccessTokenTtlSeconds(COMPANY_ADMIN_ROLE_ID)).toBe(24 * 60 * 60);
+    expect(getAccessTokenTtlSeconds(COMPANY_ADMIN_ROLE_ID)).toBe(30 * 60);
+  });
+
+  test("unsafe one-year role configuration is clamped to 30 minutes", () => {
+    const { getAccessTokenTtlSeconds } = loadPolicy({
+      driverShipperTtl: "365d",
+      otherTtl: "365d",
+    });
+    expect(getAccessTokenTtlSeconds(DRIVER_ROLE_ID)).toBe(30 * 60);
+    expect(getAccessTokenTtlSeconds(COMPANY_ADMIN_ROLE_ID)).toBe(30 * 60);
   });
 
   test("minted admin JWT lifetime matches the policy", () => {
@@ -81,7 +88,7 @@ describe("CWE-613 access token lifetime", () => {
     expect(decoded.exp - decoded.iat).toBe(15 * 60);
   });
 
-  test("minted driver JWT keeps the 24-hour lifetime", () => {
+  test("minted driver JWT is short-lived", () => {
     loadPolicy();
     const jwt = require("jsonwebtoken");
     const createJWT = require("../Utils/CreateJWT");
@@ -92,7 +99,7 @@ describe("CWE-613 access token lifetime", () => {
       sessionUniqueId: "session-1",
     });
     const decoded = jwt.decode(token);
-    expect(decoded.exp - decoded.iat).toBe(24 * 60 * 60);
+    expect(decoded.exp - decoded.iat).toBe(30 * 60);
   });
 
   test("tokens carry the session id used for immediate revocation", () => {

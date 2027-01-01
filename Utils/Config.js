@@ -61,16 +61,14 @@ const Config = {
   API_KEY: process.env.API_KEY,
   // Access-token lifetime for admins and super admins (CWE-613). The access
   // JWT is short-lived and is renewed with a refresh token, so a stolen access
-  // token is useless after this window. Clamped to 5-30 minutes in
+  // token is useless after this window. Clamped to 15-30 minutes in
   // Utils/SessionPolicy.js.
   SESSION_TTL_ACCESS: process.env.SESSION_TTL_ACCESS || "30m",
-  // Access-token lifetime for driver and shipper apps. These apps do not
-  // refresh, so they keep the previous long login window.
+  // Legacy per-role access-token settings. All roles are clamped to 15-30
+  // minutes by SessionPolicy; prefer SESSION_TTL_ACCESS for new deployments.
   SESSION_TTL_ACCESS_DRIVER_SHIPPER:
-    process.env.SESSION_TTL_ACCESS_DRIVER_SHIPPER || "24h",
-  // Access-token lifetime for every other role. These apps do not refresh, so
-  // they keep the previous 24-hour login window.
-  SESSION_TTL_ACCESS_OTHERS: process.env.SESSION_TTL_ACCESS_OTHERS || "24h",
+    process.env.SESSION_TTL_ACCESS_DRIVER_SHIPPER || "30m",
+  SESSION_TTL_ACCESS_OTHERS: process.env.SESSION_TTL_ACCESS_OTHERS || "30m",
   // Absolute session (refresh-token) lifetime: the refresh token and the
   // UserSessions row it renews. System admins (roles 3 & 6) keep a short TTL;
   // everyone else (drivers, shippers, company/queue admins, ...) gets the long

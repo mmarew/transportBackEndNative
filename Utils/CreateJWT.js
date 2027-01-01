@@ -14,11 +14,9 @@ const createJWT = (userData) => {
     const AppError = require("./AppError");
     throw new AppError("All fields are required to create jwt", AppError.BAD_REQUEST);
   }
-  // CWE-613: admin access tokens are short-lived (default 30m, see
-  // SessionPolicy). Every other role keeps the previous 24-hour window because
-  // those apps do not refresh. The refresh token renews an admin token and
-  // lives as long as the UserSessions row. Mobile apps keep the token in the
-  // response body; web apps get a matching session cookie.
+  // CWE-613: access tokens are limited to 15-30 minutes for every role.
+  // Refresh tokens renew the session while the server-side UserSessions row
+  // remains live, and mobile/web clients receive them via their supported flow.
   const token = jwt.sign(
     {
       data: { userUniqueId, phoneNumber, roleId },
