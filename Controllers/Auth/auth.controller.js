@@ -46,11 +46,14 @@ const createUser = async (req, res, next) => {
         requestedFrom: "user",
       });
     });
+    // CWE-204 / PII: never serialize account data to the client for a public
+    // registration. Delivery details stay server-side for OTP dispatch only.
+    const deliveryData = response?.data ? { ...response.data } : null;
     // Handle deferred SMS and Email after transaction commit
     if (response?.deferredOTP) {
       const { sendSms } = require("../../Utils/smsSender");
       const { sendEmail } = require("../../Utils/emailSender");
-      const { phoneNumber, email, isEmailVerified } = response.data || {};
+      const { phoneNumber, email, isEmailVerified } = deliveryData || {};
       const {
         phoneVerificationOTP,
         emailVerificationOTP,
@@ -107,7 +110,18 @@ const createUser = async (req, res, next) => {
 
       delete response.deferredOTP;
     }
-    ServerResponder(res, response);
+    // CWE-204: drop account PII from the public response. deliveryData is kept
+    // out of the wire payload (mirrors loginUser) so registration cannot be
+    // used to enumerate or disclose existing accounts.
+    delete response.data;
+    if (deliveryData) response.deliveryData = deliveryData;
+    const { deliveryData: _dd, ...publicResponse } = response || {};
+    void _dd;
+    // Keep a generic, non-disclosing message identical for new and existing accounts.
+    if (!publicResponse.message) {
+      publicResponse.message = "OTP sent successfully";
+    }
+    ServerResponder(res, publicResponse);
   } catch (error) {
     next(error);
   }

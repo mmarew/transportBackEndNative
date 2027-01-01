@@ -206,16 +206,13 @@ const runAdminRouteAuthorizationTests = async () => {
     }
   }
 
-  // Vehicle types are non-sensitive reference data every authenticated client
-  // needs, so a shipper may read them. Writes stay admin-only (probed below).
+  // Vehicle types on the admin surface are admin-only (CWE-862). Non-admin
+  // clients use /api/users/vehicleTypes for reference data.
   try {
-    await callGet("/api/admin/vehicleTypes", shipperToken, [200]);
-    report.pass("shipper can read GET /api/admin/vehicleTypes (reference data)");
+    await callGet("/api/admin/vehicleTypes", shipperToken, [401, 403]);
+    report.pass("shipper denied on GET /api/admin/vehicleTypes");
   } catch (error) {
-    report.fail(
-      "shipper can read GET /api/admin/vehicleTypes (reference data)",
-      error.message,
-    );
+    report.fail("shipper denied on GET /api/admin/vehicleTypes", error.message);
   }
 
   // Writes on the admin surface are admin-only even for routes that previously

@@ -46,6 +46,7 @@ const prepareAndCreateNewBalance = async ({
   transactionUniqueId,
   transactionType,
   userBalanceCreatedBy,
+  allowNegative = true,
 }) => {
   const owner = resolvePaymentOwner({
     ownerType,
@@ -83,6 +84,17 @@ const prepareAndCreateNewBalance = async ({
     addOrDeduct === "add"
       ? netBalance + Number(amount)
       : netBalance - Number(amount);
+
+  if (
+    addOrDeduct === "deduct" &&
+    !allowNegative &&
+    newBalance < 0
+  ) {
+    throw new AppError(
+      "Insufficient balance for this transfer",
+      AppError.BAD_REQUEST,
+    );
+  }
 
   if (addOrDeduct === "add" && newBalance <= 0 && Number(amount) > 0) {
     throw new AppError(

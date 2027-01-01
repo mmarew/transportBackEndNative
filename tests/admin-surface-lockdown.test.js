@@ -230,11 +230,11 @@ describe("central /api/admin authorization gate (CWE-862)", () => {
     expect(verifyTokenOfAxios).not.toHaveBeenCalled();
   });
 
-  it("allows any authenticated session to read vehicle-type reference data", () => {
+  it("requires an admin to read vehicle-type reference data", () => {
     const next = runGuard(buildReq({ method: "GET", urlPath: "/vehicleTypes" }));
 
     expect(verifyTokenOfAxios).toHaveBeenCalledTimes(1);
-    expect(verifyAdminsIdentity).not.toHaveBeenCalled();
+    expect(verifyAdminsIdentity).toHaveBeenCalledTimes(1);
     expect(next).toHaveBeenCalledWith();
   });
 

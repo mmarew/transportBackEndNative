@@ -16,6 +16,7 @@ const createTransfer = async (
   transferredAmount,
   reason,
   transferredBy,
+  allowNegativeBalance = true,
 ) => {
   const depositTransferUniqueId = uuidv4();
 
@@ -29,6 +30,7 @@ const createTransfer = async (
       transactionUniqueId: depositTransferUniqueId,
       transactionType: "Transfer",
       userBalanceCreatedBy: transferredBy || fromDriverUniqueId,
+      allowNegative: allowNegativeBalance,
     });
 
     // 2. Add balance to receiver

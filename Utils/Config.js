@@ -67,7 +67,7 @@ const Config = {
   // Access-token lifetime for driver and shipper apps. These apps do not
   // refresh, so they keep the previous long login window.
   SESSION_TTL_ACCESS_DRIVER_SHIPPER:
-    process.env.SESSION_TTL_ACCESS_DRIVER_SHIPPER || "365d",
+    process.env.SESSION_TTL_ACCESS_DRIVER_SHIPPER || "24h",
   // Access-token lifetime for every other role. These apps do not refresh, so
   // they keep the previous 24-hour login window.
   SESSION_TTL_ACCESS_OTHERS: process.env.SESSION_TTL_ACCESS_OTHERS || "24h",

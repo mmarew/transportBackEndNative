@@ -3,37 +3,78 @@ const ServerResponder = require("../Utils/ServerResponder");
 const AppError = require("../Utils/AppError");
 const { usersRoles } = require("../Utils/ListOfSeedData");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
+const {
+  resolvePaymentOwner,
+  ownerExists,
+} = require("../Services/PaymentOwner.service");
 
 const isPlatformAdmin = (user) =>
   [usersRoles.adminRoleId, usersRoles.supperAdminRoleId].includes(
     Number(user?.roleId),
   );
 
+const isAllowedTransferActor = (user) =>
+  isPlatformAdmin(user) ||
+  [usersRoles.driverRoleId, usersRoles.systemRoleId].includes(
+    Number(user?.roleId),
+  );
+
 exports.createTransfer = async (req, res, next) => {
   try {
-    const { fromDriverUniqueId, toDriverUniqueId, transferredAmount, reason } =
-      req.body;
-    let transferredBy = req?.params?.transferredBy;
+    const { toDriverUniqueId, transferredAmount, reason } = req.body;
     const user = req.user;
     const userUniqueId = user?.userUniqueId;
-    if (transferredBy === "self") {
-      transferredBy = userUniqueId;
+
+    if (!userUniqueId) {
+      throw new AppError("Authorization header missing", AppError.UNAUTHORIZED);
     }
 
-    if (
-      !isPlatformAdmin(user) &&
-      (fromDriverUniqueId !== userUniqueId || transferredBy !== userUniqueId)
-    ) {
+    if (!isAllowedTransferActor(user)) {
       throw new AppError("Access denied", AppError.FORBIDDEN);
     }
+
+    // Derive the source account from the authenticated session, never from
+    // client input. Admins may still target any existing account; non-admins
+    // may only move funds out of their own account.
+    const fromDriverUniqueId = isPlatformAdmin(user)
+      ? req.body?.fromDriverUniqueId || userUniqueId
+      : userUniqueId;
+
+    // Target account must be supplied by the caller, but it is validated
+    // against server-side ownership records before any balance movement.
+    const resolvedToDriverUniqueId =
+      toDriverUniqueId === "self" ? userUniqueId : toDriverUniqueId;
+
+    if (!resolvedToDriverUniqueId) {
+      throw new AppError("Target account is required", AppError.BAD_REQUEST);
+    }
+
+    const fromOwner = resolvePaymentOwner({ driverUniqueId: fromDriverUniqueId });
+    const toOwner = resolvePaymentOwner({ driverUniqueId: resolvedToDriverUniqueId });
+
+    const fromExists = await ownerExists(fromOwner);
+    const toExists = await ownerExists(toOwner);
+    if (!fromExists || !toExists) {
+      throw new AppError("Payment owner not found", AppError.NOT_FOUND);
+    }
+
+    // Non-admin actors can only source funds from their own account.
+    if (!isPlatformAdmin(user) && fromDriverUniqueId !== userUniqueId) {
+      throw new AppError("Access denied", AppError.FORBIDDEN);
+    }
+
+    // The initiating user is always recorded as transferredBy, regardless of
+    // any value supplied in the URL or request body.
+    const transferredBy = userUniqueId;
 
     const result = await executeInTransaction(async () => {
       return await service.createTransfer(
         fromDriverUniqueId,
-        toDriverUniqueId,
+        resolvedToDriverUniqueId,
         transferredAmount,
         reason,
         transferredBy,
+        fromDriverUniqueId === resolvedToDriverUniqueId,
       );
     });
 
@@ -91,11 +132,11 @@ exports.getTransferByUniqueId = async (req, res, next) => {
     const { depositTransferUniqueId } = req.params;
     const result = await service.getTransferByUniqueId(depositTransferUniqueId);
     const user = req?.user;
-    if (!isPlatformAdmin(user) && result?.data) {
+    if (!isPlatformAdmin(user) && result) {
       const selfId = user?.userUniqueId;
       if (
-        result.data.fromDriverUniqueId !== selfId &&
-        result.data.toDriverUniqueId !== selfId
+        result.fromDriverUniqueId !== selfId &&
+        result.toDriverUniqueId !== selfId
       ) {
         throw new AppError("Access denied", AppError.FORBIDDEN);
       }
@@ -151,6 +192,10 @@ exports.updateTransferByUniqueId = async (req, res, next) => {
     const user = req.user;
     const userUniqueId = user?.userUniqueId;
 
+    if (!isPlatformAdmin(user)) {
+      throw new AppError("Access denied", AppError.FORBIDDEN);
+    }
+
     const result = await executeInTransaction(async () => {
       return await service.updateTransferByUniqueId(
         depositTransferUniqueId,
@@ -167,6 +212,12 @@ exports.updateTransferByUniqueId = async (req, res, next) => {
 exports.deleteTransferByUniqueId = async (req, res, next) => {
   try {
     const { depositTransferUniqueId } = req.params;
+    const user = req.user;
+
+    if (!isPlatformAdmin(user)) {
+      throw new AppError("Access denied", AppError.FORBIDDEN);
+    }
+
     const result = await executeInTransaction(async () => {
       return await service.deleteTransferByUniqueId(
         depositTransferUniqueId,

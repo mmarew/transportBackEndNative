@@ -59,7 +59,7 @@ const parseTokenLifetime = (value) => {
 // refresh token still exists for all roles.
 const ACCESS_TTL_MIN_MS = 5 * 60 * 1000;
 const ACCESS_TTL_MAX_MS = 30 * 60 * 1000;
-const DRIVER_SHIPPER_ACCESS_TTL_FALLBACK_MS = 365 * 24 * 60 * 60 * 1000;
+const DRIVER_SHIPPER_ACCESS_TTL_FALLBACK_MS = 24 * 60 * 60 * 1000;
 const OTHER_ACCESS_TTL_FALLBACK_MS = 24 * 60 * 60 * 1000;
 
 const DRIVER_SHIPPER_ROLE_IDS = new Set([

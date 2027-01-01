@@ -33,8 +33,10 @@ const { verifyAdminsIdentity } = require("./VerifyUsersIdentity");
 const ADMIN_MOUNT = "/api/admin";
 const SAFE_MIGRATION_PATH = "/createTable";
 const DEV_TOOL_PREFIX = "/dev";
-// Authenticated (but not admin-only) reference-data reads. See header comment.
-const AUTHENTICATED_READ_PATHS = new Set(["/vehicleTypes"]);
+// No path under /api/admin is readable by a non-admin session. Reference data
+// that every client needs is served from its own non-admin router (e.g.
+// /api/users/vehicleTypes), so the admin surface stays admin-only (CWE-862).
+const AUTHENTICATED_READ_PATHS = new Set([]);
 
 const DATABASE_MAINTENANCE_PREFIXES = [
   "/dropTables",

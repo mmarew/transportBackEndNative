@@ -56,10 +56,10 @@ describe("CWE-613 access token lifetime", () => {
     expect(getAccessTokenTtlSeconds(ADMIN_ROLE_ID)).toBe(5 * 60);
   });
 
-  test("driver and shipper keep a 365-day access token", () => {
+  test("driver and shipper keep a 24-hour access token", () => {
     const { getAccessTokenTtlSeconds } = loadPolicy();
-    expect(getAccessTokenTtlSeconds(DRIVER_ROLE_ID)).toBe(365 * 24 * 60 * 60);
-    expect(getAccessTokenTtlSeconds(SHIPPER_ROLE_ID)).toBe(365 * 24 * 60 * 60);
+    expect(getAccessTokenTtlSeconds(DRIVER_ROLE_ID)).toBe(24 * 60 * 60);
+    expect(getAccessTokenTtlSeconds(SHIPPER_ROLE_ID)).toBe(24 * 60 * 60);
   });
 
   test("other roles keep the previous 24-hour access token", () => {
@@ -81,7 +81,7 @@ describe("CWE-613 access token lifetime", () => {
     expect(decoded.exp - decoded.iat).toBe(15 * 60);
   });
 
-  test("minted driver JWT keeps the 365-day lifetime", () => {
+  test("minted driver JWT keeps the 24-hour lifetime", () => {
     loadPolicy();
     const jwt = require("jsonwebtoken");
     const createJWT = require("../Utils/CreateJWT");
@@ -92,7 +92,7 @@ describe("CWE-613 access token lifetime", () => {
       sessionUniqueId: "session-1",
     });
     const decoded = jwt.decode(token);
-    expect(decoded.exp - decoded.iat).toBe(365 * 24 * 60 * 60);
+    expect(decoded.exp - decoded.iat).toBe(24 * 60 * 60);
   });
 
   test("tokens carry the session id used for immediate revocation", () => {

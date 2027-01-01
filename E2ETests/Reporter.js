@@ -14,7 +14,9 @@ const report = {
   guard(label, status) {
     stats.passed++;
     stats.guards++;
-    console.log(`  🛡 GUARD OK: ${label} — rejected with ${status} as designed`);
+    console.log(
+      `  🛡 GUARD OK: ${label} — rejected with ${status} as designed`,
+    );
   },
   fail(label, err) {
     stats.failed++;
