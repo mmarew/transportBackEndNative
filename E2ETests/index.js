@@ -122,9 +122,7 @@ const {
 const {
   runVehicleDriverCreateTests,
 } = require("./Vehicles/VehicleDriverCreate");
-const {
-  runFleetDriverReplaceTests,
-} = require("./Vehicles/FleetDriverReplace");
+const { runFleetDriverReplaceTests } = require("./Vehicles/FleetDriverReplace");
 const {
   runFleetMaintenanceReportTests,
 } = require("./Vehicles/FleetMaintenanceReport");

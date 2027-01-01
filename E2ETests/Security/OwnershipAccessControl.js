@@ -177,6 +177,50 @@ const runOwnershipAccessControlTests = async () => {
     await assertForbidden("Cat7 Core: foreign batch update denied for shipper", "patch", `/api/shipperRequestBatch/${foreignBatch.batchUniqueId}`, shipperToken, { totalVehicles: 2 });
   }
 
+  // Object-level IDOR & audit immutability checks (CWE-639)
+  const [[anyBalance]] = await pool.query(
+    `SELECT userBalanceUniqueId FROM UserBalance WHERE userBalanceDeletedAt IS NULL LIMIT 1`,
+  );
+  if (anyBalance) {
+    await assertForbidden(
+      "Cat4 Finance: IDOR PUT userBalance denied for shipper",
+      "put",
+      `/api/finance/userBalance/${anyBalance.userBalanceUniqueId}`,
+      shipperToken,
+      {
+        userUniqueId: driverId || shipperId,
+        transactionType: "Deposit",
+        transactionUniqueId: anyBalance.userBalanceUniqueId,
+        transactionTime: new Date().toISOString(),
+        netBalance: 999999,
+      },
+    );
+  }
+  const [[anyVehicleDriver]] = await pool.query(
+    `SELECT vehicleDriverUniqueId FROM VehicleDriver WHERE vehicleDriverDeletedAt IS NULL LIMIT 1`,
+  );
+  if (anyVehicleDriver) {
+    await assertForbidden(
+      "Cat7 Core: IDOR PUT vehicleDriver denied for shipper",
+      "put",
+      `/api/vehicleDriver/${anyVehicleDriver.vehicleDriverUniqueId}`,
+      shipperToken,
+      { driverLinkStatus: "inactive" },
+    );
+  }
+  const [[anyVehicleStatus]] = await pool.query(
+    `SELECT vehicleStatusUniqueId FROM VehicleStatus WHERE vehicleStatusDeletedAt IS NULL LIMIT 1`,
+  );
+  if (anyVehicleStatus) {
+    await assertForbidden(
+      "Cat7 Core: IDOR PUT vehicleStatus denied for shipper",
+      "put",
+      `/api/vehicleStatus/${anyVehicleStatus.vehicleStatusUniqueId}`,
+      shipperToken,
+      { statusDescription: "tampered" },
+    );
+  }
+
   // Positive sanity: Admin can still read admin-only endpoints
   if (adminToken) {
     const res = await expectSuccess({

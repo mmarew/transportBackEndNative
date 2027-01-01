@@ -9,20 +9,21 @@ const updateUserBalance = async (userBalanceUniqueId, data) => {
     sourceTable: "UserBalance",
     conditions: { userBalanceUniqueId },
     changeType: "UPDATE",
-    changedByUserId: undefined,
+    changedByUserId: data.userBalanceCreatedOrUpdatedBy,
   });
   const sql = `
     UPDATE UserBalance
     SET userUniqueId = ?, transactionType = ?, 
         transactionUniqueId = ?, transactionTime = ?, netBalance = ?,
-        userBalanceCreatedBy = ?,
-        userBalanceCreatedAt = ?
+        userBalanceUpdatedBy = ?,
+        userBalanceUpdatedAt = ?
     WHERE userBalanceUniqueId = ?
   `;
   // Keep the values in the same order as the placeholders above:
   //   1 userUniqueId, 2 transactionType, 3 transactionUniqueId,
-  //   4 transactionTime, 5 netBalance, 6 createdBy, 7 createdAt,
+  //   4 transactionTime, 5 netBalance, 6 updatedBy, 7 updatedAt,
   //   8 WHERE userBalanceUniqueId.
+  // userBalanceCreatedBy and userBalanceCreatedAt are immutable audit fields.
   const values = [
     data.userUniqueId,
     data.transactionType,
