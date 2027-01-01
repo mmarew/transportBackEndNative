@@ -145,6 +145,7 @@ exports.getAllJourneyPayments = async ({
   paymentTimeTo,
   driverUniqueId,
   shipperUniqueId,
+  viewerUniqueId,
 } = {}) => {
   // Validate pagination
   const validatedPage = Math.max(1, parseInt(page));
@@ -199,6 +200,13 @@ exports.getAllJourneyPayments = async ({
   if (shipperUniqueId) {
     conditions.push("sr.userUniqueId = ?");
     values.push(shipperUniqueId);
+  }
+
+  // Non-admin callers may only see payments for journeys they are part of
+  // (as driver or shipper).
+  if (viewerUniqueId) {
+    conditions.push("(dr.userUniqueId = ? OR sr.userUniqueId = ?)");
+    values.push(viewerUniqueId, viewerUniqueId);
   }
 
   const whereClause =

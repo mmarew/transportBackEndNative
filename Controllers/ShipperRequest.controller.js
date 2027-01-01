@@ -192,12 +192,22 @@ const getShipperRequest4allOrSingleUser = async (req, res, next) => {
     const isPrivilegedCaller =
       req.user.roleId === usersRoles.adminRoleId ||
       req.user.roleId === usersRoles.supperAdminRoleId;
+    const isQueueStaff =
+      req.user.roleId === usersRoles.queueOrgAdminRoleId ||
+      req.user.roleId === usersRoles.queueDispatcherRoleId;
     if (isPrivilegedCaller && !shipperUserUniqueId) {
       target = "all";
       userUniqueId = undefined;
     } else if (shipperUserUniqueId && shipperUserUniqueId !== "self") {
-      // Privileged caller (or anyone) inspecting one specific shipper
+      if (!isPrivilegedCaller && !isQueueStaff && shipperUserUniqueId !== req.user.userUniqueId) {
+        return next(new AppError("Access denied", AppError.FORBIDDEN));
+      }
       userUniqueId = shipperUserUniqueId;
+    } else if (!isPrivilegedCaller && !isQueueStaff) {
+      if (target === "all") {
+        return next(new AppError("Access denied", AppError.FORBIDDEN));
+      }
+      target = "self";
     }
     let journeyStatusIds = req.query.journeyStatusId;
     if (journeyStatusIds) {
@@ -245,8 +255,45 @@ const getShipperRequest4allOrSingleUser = async (req, res, next) => {
   }
 };
 
+const assertShipperRequestAccess = async (shipperRequestUniqueId, user) => {
+  const { userUniqueId, roleId } = user || {};
+  if (
+    roleId === usersRoles.adminRoleId ||
+    roleId === usersRoles.supperAdminRoleId
+  ) {
+    return;
+  }
+  const { pool } = require("../Middleware/Database.config");
+  const [[row]] = await pool.query(
+    `SELECT sr.userUniqueId, srb.queueOrganizationUniqueId
+     FROM ShipperRequest sr
+     LEFT JOIN ShipperRequestBatch srb ON srb.batchUniqueId = sr.shipperRequestBatchUniqueId
+     WHERE sr.shipperRequestUniqueId = ? AND sr.shipperRequestDeletedAt IS NULL
+     LIMIT 1`,
+    [shipperRequestUniqueId],
+  );
+  if (!row) {
+    throw new AppError("Shipper request not found", AppError.NOT_FOUND);
+  }
+  if (
+    roleId === usersRoles.queueOrgAdminRoleId ||
+    roleId === usersRoles.queueDispatcherRoleId
+  ) {
+    if (!row.queueOrganizationUniqueId) {
+      throw new AppError("Access denied", AppError.FORBIDDEN);
+    }
+    const { resolveQueueStaffOrgScope } = require("../Services/QueueOrganization/helpers");
+    await resolveQueueStaffOrgScope(userUniqueId, row.queueOrganizationUniqueId);
+    return;
+  }
+  if (row.userUniqueId !== userUniqueId) {
+    throw new AppError("Access denied", AppError.FORBIDDEN);
+  }
+};
+
 const updateRequestById = async (req, res, next) => {
   try {
+    await assertShipperRequestAccess(req.params.id, req.user);
     const result = await executeInTransaction(async () => {
       return await ShipperService.updateRequestById(req.params.id, req.body);
     });
@@ -258,6 +305,7 @@ const updateRequestById = async (req, res, next) => {
 
 const deleteRequest = async (req, res, next) => {
   try {
+    await assertShipperRequestAccess(req.params.id, req.user);
     const result = await executeInTransaction(async () => {
       return await ShipperService.deleteRequest(req.params.id);
     });
@@ -455,10 +503,6 @@ const markCancellationAsSeenController = async (req, res, next) => {
 const getAllActiveRequestsController = async (req, res, next) => {
   try {
     const filters = {
-      userUniqueId: req.query.userUniqueId,
-      email: req.query.email,
-      phoneNumber: req.query.phoneNumber,
-      fullName: req.query.fullName,
       vehicleTypeUniqueId: req.query.vehicleTypeUniqueId,
       journeyStatusId: req.query.journeyStatusId,
       shippableItemName: req.query.shippableItemName,

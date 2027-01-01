@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const ratingsController = require("../Controllers/Ratings.controller");
 const { verifyTokenOfAxios } = require("../Middleware/VerifyToken");
+const { requireRatingOwnerOrAdmin } = require("../Middleware/RequireResourceAccess");
 
 // Create a new rating
 const { validator } = require("../Middleware/Validator");
@@ -35,6 +36,7 @@ router.put(
   verifyTokenOfAxios,
   validator(ratingParams, "params"),
   validator(updateRating),
+  requireRatingOwnerOrAdmin(),
   ratingsController.updateRating,
 );
 
@@ -43,6 +45,7 @@ router.delete(
   RATINGS_ENDPOINTS.DELETE_RATING,
   verifyTokenOfAxios,
   validator(ratingParams, "params"),
+  requireRatingOwnerOrAdmin(),
   ratingsController.deleteRating,
 );
 

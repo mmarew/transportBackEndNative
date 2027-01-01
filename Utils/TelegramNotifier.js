@@ -30,6 +30,9 @@ const escapeMarkdownV2 = (value) => {
 };
 
 const isConfigured = () => {
+  if (process.env.NODE_ENV === "development") {
+    return false;
+  }
   const hasToken = Boolean(process.env.TELEGRAM_BOT_TOKEN);
   const hasChatId = Boolean(process.env.TELEGRAM_CHAT_ID);
   const disabled = process.env.TELEGRAM_ALERTS_ENABLED === "false";

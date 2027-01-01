@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const controller = require("../../Controllers/UserRefund.controller");
-const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../../Middleware/VerifyToken");
 
 const { validator } = require("../../Middleware/Validator");
 const {
@@ -26,6 +26,7 @@ router.post(
 router.patch(
   EP.ROUTER.UPDATE_USER_REFUND,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(userRefundParams, "params"),
   validator(updateUserRefund),
   controller.updateUserRefundByUniqueId,
@@ -44,6 +45,7 @@ router.get(
 router.delete(
   EP.ROUTER.DELETE_USER_REFUND,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(userRefundParams, "params"),
   controller.deleteRefundByUniqueId,
 );

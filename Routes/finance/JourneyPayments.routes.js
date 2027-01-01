@@ -17,7 +17,7 @@
 const express = require("express");
 const router = express.Router();
 const journeyPaymentsController = require("../../Controllers/JourneyPayments.controller");
-const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../../Middleware/VerifyToken");
 
 const { validator } = require("../../Middleware/Validator");
 const {
@@ -32,6 +32,7 @@ const { JOURNEY_PAYMENTS_ENDPOINTS: EP } = require("../EndPoints/journeyPayments
 router.post(
   EP.ROUTER.CREATE_JOURNEY_PAYMENT,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(createJourneyPayment),
   journeyPaymentsController.createJourneyPayment,
 );
@@ -56,6 +57,7 @@ router.get(
 router.put(
   EP.ROUTER.UPDATE_JOURNEY_PAYMENT,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(journeyPaymentParams, "params"),
   validator(updateJourneyPayment),
   journeyPaymentsController.updateJourneyPayment,
@@ -65,6 +67,7 @@ router.put(
 router.delete(
   EP.ROUTER.DELETE_JOURNEY_PAYMENT,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(journeyPaymentParams, "params"),
   journeyPaymentsController.deleteJourneyPayment,
 );

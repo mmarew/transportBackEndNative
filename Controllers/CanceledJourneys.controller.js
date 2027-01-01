@@ -98,6 +98,15 @@ const getCanceledJourneyByFilter = async (req, res, next) => {
     if (filters.userUniqueId === "self") {
       filters.userUniqueId = user.userUniqueId;
     }
+    const isAdmin =
+      Number(user?.roleId) === usersRolesList.admin.roleId ||
+      Number(user?.roleId) === usersRolesList.supperAdmin.roleId;
+    if (!isAdmin) {
+      if (filters.userUniqueId && filters.userUniqueId !== user?.userUniqueId) {
+        return next(new AppError("Access denied", AppError.FORBIDDEN));
+      }
+      filters.userUniqueId = user?.userUniqueId;
+    }
 
     const result =
       await canceledJourneyService.getCanceledJourneyByFilter(filters);

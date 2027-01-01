@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const controller = require("../../Controllers/UserBalanceTransfer.controller");
-const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../../Middleware/VerifyToken");
 
 // Create
 const { validator } = require("../../Middleware/Validator");
@@ -60,6 +60,7 @@ router.get(
 router.put(
   EP.ROUTER.UPDATE_TRANSFER,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(transferParams, "params"),
   validator(updateTransfer),
   controller.updateTransferByUniqueId,
@@ -69,6 +70,7 @@ router.put(
 router.delete(
   EP.ROUTER.DELETE_TRANSFER,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(transferParams, "params"),
   controller.deleteTransferByUniqueId,
 );

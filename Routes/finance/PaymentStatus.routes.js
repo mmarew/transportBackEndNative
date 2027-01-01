@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const paymentStatusController = require("../../Controllers/PaymentStatus.controller");
-const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../../Middleware/VerifyToken");
 
 // Create a new payment status
 const { validator } = require("../../Middleware/Validator");
@@ -17,6 +17,7 @@ const { PAYMENT_STATUS_ENDPOINTS: EP } = require("../EndPoints/paymentStatus.end
 router.post(
   EP.ROUTER.CREATE_PAYMENT_STATUS,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(createPaymentStatus),
   paymentStatusController.createPaymentStatus,
 );
@@ -33,6 +34,7 @@ router.get(
 router.put(
   EP.ROUTER.UPDATE_PAYMENT_STATUS,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(paymentStatusParams, "params"),
   validator(updatePaymentStatus),
   paymentStatusController.updatePaymentStatus,
@@ -42,6 +44,7 @@ router.put(
 router.delete(
   EP.ROUTER.DELETE_PAYMENT_STATUS,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(paymentStatusParams, "params"),
   paymentStatusController.deletePaymentStatus,
 );

@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const userBalanceController = require("../../Controllers/UserBalance.controller");
-const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../../Middleware/VerifyToken");
 
 const { validator } = require("../../Middleware/Validator");
 const {
@@ -15,6 +15,7 @@ const { USER_BALANCE_ENDPOINTS: EP } = require("../EndPoints/userBalance.endpoin
 router.post(
   EP.ROUTER.CREATE_USER_BALANCE,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(createUserBalance),
   userBalanceController.createUserBalance,
 );
@@ -30,6 +31,7 @@ router.get(
 router.put(
   EP.ROUTER.UPDATE_USER_BALANCE,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(balanceParams, "params"),
   validator(updateUserBalance),
   userBalanceController.updateUserBalance,
@@ -39,6 +41,7 @@ router.put(
 router.delete(
   EP.ROUTER.DELETE_USER_BALANCE,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(balanceParams, "params"),
   userBalanceController.deleteUserBalance,
 );

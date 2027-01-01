@@ -3,7 +3,7 @@
 const express = require("express");
 const router = express.Router();
 const controller = require("../../Controllers/CompanyRole.controller");
-const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../../Middleware/VerifyToken");
 const { validator } = require("../../Middleware/Validator");
 const {
   createCompanyRole,
@@ -21,7 +21,7 @@ router.use(verifyTokenOfAxios);
  * @desc    Create a new company role
  * @access  Private
  */
-router.post(EP.ROUTER.CREATE_COMPANY_ROLE, validator(createCompanyRole), controller.createCompanyRole);
+router.post(EP.ROUTER.CREATE_COMPANY_ROLE, verifyIfUserIsAdminOrSupperAdmin, validator(createCompanyRole), controller.createCompanyRole);
 
 /**
  * @route   GET /api/company/roles
@@ -42,13 +42,13 @@ router.get(EP.ROUTER.GET_COMPANY_ROLE_BY_UNIQUE_ID, validator(companyRoleParams,
  * @desc    Update a specific company role by unique ID
  * @access  Private
  */
-router.put(EP.ROUTER.UPDATE_COMPANY_ROLE, validator(companyRoleParams, "params"), validator(updateCompanyRole), controller.updateCompanyRole);
+router.put(EP.ROUTER.UPDATE_COMPANY_ROLE, verifyIfUserIsAdminOrSupperAdmin, validator(companyRoleParams, "params"), validator(updateCompanyRole), controller.updateCompanyRole);
 
 /**
  * @route   DELETE /api/company/roles/:companyRoleUniqueId
  * @desc    Soft-delete a specific company role by unique ID
  * @access  Private
  */
-router.delete(EP.ROUTER.DELETE_COMPANY_ROLE, validator(companyRoleParams, "params"), controller.deleteCompanyRole);
+router.delete(EP.ROUTER.DELETE_COMPANY_ROLE, verifyIfUserIsAdminOrSupperAdmin, validator(companyRoleParams, "params"), controller.deleteCompanyRole);
 
 module.exports = router;

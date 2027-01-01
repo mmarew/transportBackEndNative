@@ -107,6 +107,9 @@ const {
 const {
   runAdminRouteAuthorizationTests,
 } = require("./Security/AdminRouteAuthorization");
+const {
+  runOwnershipAccessControlTests,
+} = require("./Security/OwnershipAccessControl");
 const { runUploadAccessTests } = require("./Security/UploadAccess");
 const { runOtpEnumerationTests } = require("./Security/OtpEnumeration");
 const { runQueueTests } = require("./Queue");
@@ -230,6 +233,11 @@ const initiateTest = async () => {
     await safe(
       "runAdminRouteAuthorizationTests",
       runAdminRouteAuthorizationTests,
+    )();
+    // CWE-639 / CWE-862: ownership & role scoping across all 7 API categories.
+    await safe(
+      "runOwnershipAccessControlTests",
+      runOwnershipAccessControlTests,
     )();
     // CWE-306: /uploads must not be anonymously readable.
     await safe("runUploadAccessTests", runUploadAccessTests)();

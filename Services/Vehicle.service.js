@@ -478,6 +478,7 @@ const getVehicles = async (query) => {
     vehicleTypeUniqueId,
     search,
     status,
+    companyUniqueId,
   } = query;
 
   const pageNum = parseInt(page);
@@ -551,6 +552,13 @@ const getVehicles = async (query) => {
     params.push(status);
   }
 
+  if (companyUniqueId) {
+    whereConditions.push(
+      "EXISTS (SELECT 1 FROM CompanyVehicle cv WHERE cv.vehicleUniqueId = v.vehicleUniqueId AND cv.companyUniqueId = ? AND cv.companyVehicleDeletedAt IS NULL AND cv.assignmentEndDate IS NULL)",
+    );
+    params.push(companyUniqueId);
+  }
+
   const whereClause = whereConditions.length
     ? `WHERE ${whereConditions.join(" AND ")}`
     : "";
@@ -568,6 +576,8 @@ const getVehicles = async (query) => {
       MAX(ownerCompany.companyName) as ownerCompanyName,
       MAX(ownerCompany.companyPhone) as ownerCompanyPhone,
       MAX(ownerCompany.companyEmail) as ownerCompanyEmail,
+      (SELECT tc.companyName FROM CompanyVehicle cv JOIN TransportCompany tc ON tc.companyUniqueId = cv.companyUniqueId WHERE cv.vehicleUniqueId = v.vehicleUniqueId AND cv.companyVehicleDeletedAt IS NULL AND cv.assignmentEndDate IS NULL ORDER BY cv.assignmentStartDate DESC LIMIT 1) AS companyName,
+      (SELECT tc.companyPhone FROM CompanyVehicle cv JOIN TransportCompany tc ON tc.companyUniqueId = cv.companyUniqueId WHERE cv.vehicleUniqueId = v.vehicleUniqueId AND cv.companyVehicleDeletedAt IS NULL AND cv.assignmentEndDate IS NULL ORDER BY cv.assignmentStartDate DESC LIMIT 1) AS companyPhone,
       MAX(driver.fullName) as driverFullName,
       MAX(driver.phoneNumber) as driverPhoneNumber,
       MAX(vs.VehicleStatusTypeId) as VehicleStatusTypeId,
@@ -676,6 +686,8 @@ const getVehicles = async (query) => {
       ownerCompanyName: isCompany ? row.ownerCompanyName : null,
       ownerCompanyPhone: isCompany ? row.ownerCompanyPhone : null,
       ownerCompanyEmail: isCompany ? row.ownerCompanyEmail : null,
+      companyName: row.companyName || (isCompany ? row.ownerCompanyName : null),
+      companyPhone: row.companyPhone || (isCompany ? row.ownerCompanyPhone : null),
       driverFullName:
         row.driverFullName || (isDriverOwner ? row.ownerUserFullName : null),
       driverPhoneNumber:

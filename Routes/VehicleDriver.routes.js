@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const { verifyTokenOfAxios } = require("../Middleware/VerifyToken");
+const { requireVehicleDriverAccess } = require("../Middleware/RequireResourceAccess");
 const ctrl = require("../Controllers/VehicleDriver.controller");
 
 const { validator } = require("../Middleware/Validator");
@@ -18,6 +19,7 @@ router.post(
   VEHICLE_DRIVER_ENDPOINTS.CREATE_VEHICLE_DRIVER,
   verifyTokenOfAxios,
   validator(createVehicleDriver),
+  requireVehicleDriverAccess(),
   ctrl.createVehicleDriverController,
 );
 
@@ -26,6 +28,7 @@ router.get(
   VEHICLE_DRIVER_ENDPOINTS.GET_ALL_VEHICLE_DRIVERS,
   verifyTokenOfAxios,
   validator(vehicleDriverQuery, "query"),
+  requireVehicleDriverAccess(),
   ctrl.getVehicleDriversController,
 );
 
@@ -35,6 +38,7 @@ router.put(
   verifyTokenOfAxios,
   validator(vehicleDriverParams, "params"),
   validator(updateVehicleDriver),
+  requireVehicleDriverAccess(),
   ctrl.updateVehicleDriverController,
 );
 
@@ -44,6 +48,7 @@ router.delete(
   verifyTokenOfAxios,
   validator(vehicleDriverParams, "params"),
   validator(deleteVehicleDriver),
+  requireVehicleDriverAccess(),
   ctrl.deleteVehicleDriverController,
 );
 

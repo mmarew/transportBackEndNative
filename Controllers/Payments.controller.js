@@ -1,6 +1,8 @@
 const paymentsService = require("../Services/Payments.service");
 const ServerResponder = require("../Utils/ServerResponder");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
+const { usersRoles } = require("../Utils/ListOfSeedData");
+const AppError = require("../Utils/AppError");
 
 // Create a new payment
 exports.createPayment = async (req, res, next) => {
@@ -32,6 +34,9 @@ exports.createPayment = async (req, res, next) => {
 // Get all payments
 exports.getAllPayments = async (req, res, next) => {
   try {
+    if (![usersRoles.adminRoleId, usersRoles.supperAdminRoleId].includes(Number(req?.user?.roleId))) {
+      throw new AppError("Admin access required", AppError.FORBIDDEN);
+    }
     const result = await paymentsService.getAllPayments();
     ServerResponder(res, result);
   } catch (error) {
@@ -48,6 +53,9 @@ exports.getPaymentsByUserUniqueId = async (req, res, next) => {
     if (params?.userUniqueId === "self") {
       userUniqueId = user?.userUniqueId;
     }
+    if (![usersRoles.adminRoleId, usersRoles.supperAdminRoleId].includes(Number(user?.roleId)) && userUniqueId !== user?.userUniqueId) {
+      throw new AppError("Access denied", AppError.FORBIDDEN);
+    }
     const result = await paymentsService.getPaymentsByUserUniqueId(
       params,
       userUniqueId,
@@ -61,6 +69,9 @@ exports.getPaymentsByUserUniqueId = async (req, res, next) => {
 // Get a specific payment by ID
 exports.getPaymentById = async (req, res, next) => {
   try {
+    if (![usersRoles.adminRoleId, usersRoles.supperAdminRoleId].includes(Number(req?.user?.roleId))) {
+      throw new AppError("Admin access required", AppError.FORBIDDEN);
+    }
     const { id } = req.params;
     const result = await paymentsService.getPaymentById(id);
     ServerResponder(res, result);
@@ -72,6 +83,9 @@ exports.getPaymentById = async (req, res, next) => {
 // Update a specific payment by ID
 exports.updatePayment = async (req, res, next) => {
   try {
+    if (![usersRoles.adminRoleId, usersRoles.supperAdminRoleId].includes(Number(req?.user?.roleId))) {
+      throw new AppError("Admin access required", AppError.FORBIDDEN);
+    }
     const { id } = req.params;
     const {
       amount,
@@ -97,6 +111,9 @@ exports.updatePayment = async (req, res, next) => {
 // Delete a specific payment by ID
 exports.deletePayment = async (req, res, next) => {
   try {
+    if (![usersRoles.adminRoleId, usersRoles.supperAdminRoleId].includes(Number(req?.user?.roleId))) {
+      throw new AppError("Admin access required", AppError.FORBIDDEN);
+    }
     const { id } = req.params;
     const result = await executeInTransaction(async () => {
       return await paymentsService.deletePayment(id);

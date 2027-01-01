@@ -1,6 +1,13 @@
 const service = require("../Services/UserRefund.service");
 const ServerResponder = require("../Utils/ServerResponder");
+const AppError = require("../Utils/AppError");
+const { usersRoles } = require("../Utils/ListOfSeedData");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
+
+const isPlatformAdmin = (user) =>
+  [usersRoles.adminRoleId, usersRoles.supperAdminRoleId].includes(
+    Number(user?.roleId),
+  );
 
 exports.createUserRefund = async (req, res, next) => {
   try {
@@ -11,6 +18,10 @@ exports.createUserRefund = async (req, res, next) => {
 
     if (userUniqueId === "self") {
       userUniqueId = authenticatedUserUniqueId;
+    }
+
+    if (!isPlatformAdmin(user) && userUniqueId !== authenticatedUserUniqueId) {
+      throw new AppError("Access denied", AppError.FORBIDDEN);
     }
 
     const { refundAmount, refundReason, accountUniqueId } = req.body;
@@ -55,6 +66,13 @@ exports.getUserRefunds = async (req, res, next) => {
       } else {
         userRefundUniqueId = req.params.userRefundUniqueId;
       }
+    }
+
+    if (!isPlatformAdmin(user)) {
+      if (userUniqueId && userUniqueId !== user?.userUniqueId) {
+        throw new AppError("Access denied", AppError.FORBIDDEN);
+      }
+      userUniqueId = user?.userUniqueId;
     }
 
     const result = await service.getUserRefunds({

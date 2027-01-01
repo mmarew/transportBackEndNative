@@ -216,11 +216,11 @@ const testGetUserBalanceTransferById = async () => {
 };
 
 const testUpdateUserBalanceTransfer = async () => {
-  const token = usersData?.driver?.token;
+  const token = usersData?.admin?.token;
   if (!token)
     return report.skip(
       "PUT /api/finance/userBalanceTransfer/:id",
-      "no driver token",
+      "no admin token",
     );
   let tid = createdTransferId;
   if (!tid) {
@@ -261,11 +261,11 @@ const testUpdateUserBalanceTransfer = async () => {
 };
 
 const testDeleteUserBalanceTransfer = async () => {
-  const token = usersData?.driver?.token;
+  const token = usersData?.admin?.token;
   if (!token)
     return report.skip(
       "DELETE /api/finance/userBalanceTransfer/:id",
-      "no driver token",
+      "no admin token",
     );
   let tid = createdTransferId;
   if (!tid) {

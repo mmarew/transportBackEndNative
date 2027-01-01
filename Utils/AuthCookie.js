@@ -207,6 +207,40 @@ const clearAuthCookie = (res) => {
   });
 };
 
+/**
+ * Parses a raw `Cookie` header into an object and resolves the origin-scoped
+ * session token from it. Used by non-Express transports (e.g. Socket.IO
+ * handshakes) that do not run cookie-parser.
+ *
+ * @param {Object} headers - Handshake/request headers (must include `cookie`).
+ * @returns {string|null} The resolved access token, or null.
+ */
+const getTokenFromHeaders = (headers) => {
+  if (!headers) return null;
+
+  const cookies = {};
+  const raw = headers.cookie || headers.Cookie;
+  if (typeof raw === "string") {
+    raw.split(";").forEach((part) => {
+      const idx = part.indexOf("=");
+      if (idx > 0) {
+        const name = part.slice(0, idx).trim();
+        const value = part.slice(idx + 1).trim();
+        if (name) {
+          try {
+            cookies[name] = decodeURIComponent(value);
+          } catch {
+            cookies[name] = value;
+          }
+        }
+      }
+    });
+  }
+
+  const fakeReq = { headers, cookies };
+  return getTokenFromRequest(fakeReq);
+};
+
 /** Reads the request's Bearer token or its origin-scoped session cookie. */
 const getTokenFromRequest = (req) => {
   if (!req) return null;
@@ -245,6 +279,7 @@ module.exports = {
   setAuthCookies,
   clearAuthCookie,
   getTokenFromRequest,
+  getTokenFromHeaders,
   getRefreshTokenFromRequest,
   cookieIsPresent,
 };

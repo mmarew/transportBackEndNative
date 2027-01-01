@@ -331,7 +331,9 @@ const getVehicleDrivers = async (filters = {}) => {
     params.push(driverUserUniqueId);
   }
   if (phoneNumber) {
-    where.push("dr.phoneNumber = ?");
+    where.push(
+      "EXISTS (SELECT 1 FROM Users dr WHERE dr.userUniqueId = vd.driverUserUniqueId AND dr.phoneNumber = ?)",
+    );
     params.push(phoneNumber);
   }
   const statusFilter = resolveDriverLinkStatus(
@@ -395,12 +397,10 @@ const getVehicleDrivers = async (filters = {}) => {
     SELECT 
       vd.*, 
       v.vehicleTypeUniqueId, v.licensePlate, v.color,
-      vt.*,
-      dr.fullName, dr.phoneNumber
+      vt.*
     FROM VehicleDriver vd
     LEFT JOIN   Vehicle v ON vd.vehicleUniqueId = v.vehicleUniqueId
     LEFT JOIN VehicleTypes vt ON v.   vehicleTypeUniqueId = vt.vehicleTypeUniqueId
-    LEFT JOIN Users dr ON vd.driverUserUniqueId = dr.userUniqueId
     ${whereClause}
     ORDER BY ${safeSortBy} ${safeSortOrder}
     LIMIT ? OFFSET ?

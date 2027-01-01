@@ -281,15 +281,13 @@ const getVehiclesController = async (req, res, next) => {
       ownerUserUniqueId = undefined;
     } else if (ownerUserUniqueId === "self" || !ownerUserUniqueId) {
       ownerUserUniqueId = user?.userUniqueId;
-    } else if (roleId === usersRoles.driverRoleId) {
-      if (ownerUserUniqueId !== user?.userUniqueId) {
-        return next(
-          new AppError(
-            "You can't get vehicles for another driver",
-            AppError.FORBIDDEN,
-          ),
-        );
-      }
+    } else if (ownerUserUniqueId !== user?.userUniqueId) {
+      return next(
+        new AppError(
+          "You can't get vehicles for another user",
+          AppError.FORBIDDEN,
+        ),
+      );
     }
 
     const response = await getVehicles({

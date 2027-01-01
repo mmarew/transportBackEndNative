@@ -264,8 +264,8 @@ const testGetUserSubscriptions = async () => {
 };
 
 const testUpdateUserSubscription = async () => {
-  const token = usersData?.driver?.token;
-  if (!token) return report.skip("PUT /api/finance/userSubscription/:userSubscriptionUniqueId", "no driver token");
+  const token = usersData?.admin?.token;
+  if (!token) return report.skip("PUT /api/finance/userSubscription/:userSubscriptionUniqueId", "no admin token");
   let sid = createdSubscriptionId;
   if (!sid) return report.skip("PUT /api/finance/userSubscription/:userSubscriptionUniqueId", "no test-created subscription (POST was skipped)");
   console.log("\n── PUT /api/finance/userSubscription/:userSubscriptionUniqueId ──");
@@ -276,8 +276,8 @@ const testUpdateUserSubscription = async () => {
 };
 
 const testDeleteUserSubscription = async () => {
-  const token = usersData?.driver?.token;
-  if (!token) return report.skip("DELETE /api/finance/userSubscription/:userSubscriptionUniqueId", "no driver token");
+  const token = usersData?.admin?.token;
+  if (!token) return report.skip("DELETE /api/finance/userSubscription/:userSubscriptionUniqueId", "no admin token");
   let sid = createdSubscriptionId;
   if (!sid) return report.skip("DELETE /api/finance/userSubscription/:userSubscriptionUniqueId", "no test-created subscription (POST was skipped)");
   console.log("\n── DELETE /api/finance/userSubscription/:userSubscriptionUniqueId ──");

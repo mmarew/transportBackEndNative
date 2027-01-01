@@ -2,7 +2,7 @@
 const express = require("express");
 const router = express.Router();
 const vehicleStatusTypeController = require("../Controllers/VehicleStatusType.controller");
-const { verifyTokenOfAxios } = require("../Middleware/VerifyToken");
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../Middleware/VerifyToken");
 const { validator } = require("../Middleware/Validator");
 
 const {
@@ -17,6 +17,7 @@ const { VEHICLE_STATUS_TYPE_ENDPOINTS } = require("./EndPoints/vehicleStatusType
 router.post(
   VEHICLE_STATUS_TYPE_ENDPOINTS.CREATE_VEHICLE_STATUS_TYPE,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(createVehicleStatusType),
   vehicleStatusTypeController.createVehicleStatusType,
 );
@@ -31,6 +32,7 @@ router.get(
 router.put(
   VEHICLE_STATUS_TYPE_ENDPOINTS.UPDATE_VEHICLE_STATUS_TYPE,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(vehicleStatusTypeParams, "params"),
   validator(updateVehicleStatusType),
   vehicleStatusTypeController.updateVehicleStatusType,
@@ -39,6 +41,7 @@ router.put(
 router.delete(
   VEHICLE_STATUS_TYPE_ENDPOINTS.DELETE_VEHICLE_STATUS_TYPE,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(vehicleStatusTypeParams, "params"),
   vehicleStatusTypeController.deleteVehicleStatusType,
 );

@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const controller = require("../../Controllers/UserSubscription.controller");
-const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../../Middleware/VerifyToken");
 
 const { validator } = require("../../Middleware/Validator");
 const {
@@ -39,6 +39,7 @@ router.get(
 router.put(
   EP.ROUTER.UPDATE_USER_SUBSCRIPTION,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(userSubscriptionUuidParams, "params"),
   validator(updateUserSubscription),
   controller.updateUserSubscriptionByUniqueId,
@@ -48,6 +49,7 @@ router.put(
 router.delete(
   EP.ROUTER.DELETE_USER_SUBSCRIPTION,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(userSubscriptionUuidParams, "params"),
   controller.deleteUserSubscriptionByUniqueId,
 );

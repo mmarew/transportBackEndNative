@@ -15,7 +15,7 @@ const {
   getTableColumnsController,
   installPreDefinedDataController, // New
 } = require("../Controllers/Database.controller");
-const { verifyTokenOfAxios } = require("../Middleware/VerifyToken");
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../Middleware/VerifyToken");
 const { validator } = require("../Middleware/Validator");
 const {
   tableParams,
@@ -57,6 +57,7 @@ router.post(
 router.get(
   DATABASE_ENDPOINTS.GET_ALL_TABLES,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   getAllTablesController,
 );
 
@@ -64,7 +65,8 @@ router.get(
 router.delete(
   DATABASE_ENDPOINTS.DROP_TABLES,
   blockDatabaseWritesInProduction,
-  // verifyTokenOfAxios,
+  verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   dropTableController,
 );
 
@@ -80,7 +82,8 @@ router.delete(
 router.put(
   DATABASE_ENDPOINTS.UPDATE_TABLE,
   blockDatabaseWritesInProduction,
-  // verifyTokenOfAxios,
+  verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(tableParams, "params"),
   // validator(updateTable), // optional body validation
   updateTableController,
@@ -91,6 +94,7 @@ router.put(
   DATABASE_ENDPOINTS.ALTER_COLUMN,
   blockDatabaseWritesInProduction,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(tableParams, "params"),
   changeColumnPropertyController,
 );
@@ -100,6 +104,7 @@ router.delete(
   DATABASE_ENDPOINTS.DROP_COLUMN,
   blockDatabaseWritesInProduction,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(tableParams, "params"),
   dropColumnController,
 );
@@ -109,6 +114,7 @@ router.put(
   DATABASE_ENDPOINTS.ADD_INDEX,
   blockDatabaseWritesInProduction,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(tableParams, "params"),
   addIndexController,
 );
@@ -118,6 +124,7 @@ router.delete(
   DATABASE_ENDPOINTS.DROP_INDEX,
   blockDatabaseWritesInProduction,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(tableParams, "params"),
   dropIndexController,
 );
@@ -127,6 +134,7 @@ router.delete(
   DATABASE_ENDPOINTS.DROP_FK,
   blockDatabaseWritesInProduction,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(tableParams, "params"),
   dropForeignKeyController,
 );
@@ -136,6 +144,7 @@ router.put(
   DATABASE_ENDPOINTS.ADD_FK,
   blockDatabaseWritesInProduction,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(tableParams, "params"),
   addForeignKeyController,
 );
@@ -144,12 +153,14 @@ router.put(
 router.get(
   DATABASE_ENDPOINTS.GET_TABLE_COLUMNS,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(tableParams, "params"),
   getTableColumnsController,
 );
 router.get(
   DATABASE_ENDPOINTS.GET_INSTALL_PREDEFINED_DATA,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(installDataQuery, "query"),
   installPreDefinedDataController,
 );
@@ -158,6 +169,7 @@ router.get(
 router.post(
   DATABASE_ENDPOINTS.POST_INSTALL_PREDEFINED_DATA,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(installDataQuery, "query"),
   installPreDefinedDataController,
 );

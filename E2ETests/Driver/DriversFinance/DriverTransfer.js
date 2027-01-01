@@ -196,9 +196,9 @@ const testDriverTransferFlow = async ({ userType = "driver" } = {}) => {
         transferStatus: "COMPLETED",
         adminNotes: "Verified by E2E",
       },
-      userType,
+      userType: "admin",
     });
-    await deleteDriverTransfer({ depositTransferUniqueId, userType });
+    await deleteDriverTransfer({ depositTransferUniqueId, userType: "admin" });
 
     console.log("✅ ========== DRIVER TRANSFER FLOW COMPLETED ==========");
     return { depositTransferUniqueId };

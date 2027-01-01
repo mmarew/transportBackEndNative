@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const paymentsController = require("../../Controllers/Payments.controller");
-const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../../Middleware/VerifyToken");
 
 const { validator } = require("../../Middleware/Validator");
 const {
@@ -16,12 +16,13 @@ const { PAYMENTS_ENDPOINTS: EP } = require("../EndPoints/payments.endpoints");
 router.post(
   EP.ROUTER.CREATE_PAYMENT,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(createPayment),
   paymentsController.createPayment,
 );
 
 // Get all payments
-router.get(EP.ROUTER.GET_ALL_PAYMENTS, verifyTokenOfAxios, paymentsController.getAllPayments);
+router.get(EP.ROUTER.GET_ALL_PAYMENTS, verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin, paymentsController.getAllPayments);
 
 // Get a specific payment by ID
 router.get(

@@ -1,6 +1,13 @@
 const service = require("../Services/UserSubscription");
 const ServerResponder = require("../Utils/ServerResponder");
+const AppError = require("../Utils/AppError");
+const { usersRoles } = require("../Utils/ListOfSeedData");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
+
+const isPlatformAdmin = (user) =>
+  [usersRoles.adminRoleId, usersRoles.supperAdminRoleId].includes(
+    Number(user?.roleId),
+  );
 
 // Create
 exports.createUserSubscription = async (req, res, next) => {
@@ -12,6 +19,10 @@ exports.createUserSubscription = async (req, res, next) => {
       req?.params?.userUniqueId || req?.params?.driverUniqueId;
     if (userUniqueId === "self") {
       userUniqueId = user?.userUniqueId;
+    }
+
+    if (!isPlatformAdmin(user) && userUniqueId !== user?.userUniqueId) {
+      throw new AppError("Access denied", AppError.FORBIDDEN);
     }
 
     const result = await executeInTransaction(async () => {
@@ -102,6 +113,12 @@ exports.getUserSubscriptions = async (req, res, next) => {
     if (isSelf) {
       userUniqueId = user?.userUniqueId;
     }
+    if (!isPlatformAdmin(user)) {
+      if (userUniqueId && userUniqueId !== user?.userUniqueId) {
+        throw new AppError("Access denied", AppError.FORBIDDEN);
+      }
+      userUniqueId = user?.userUniqueId;
+    }
     const ownerType =
       req.query.ownerType ||
       (isSelf || req.query.driverUniqueId ? "DRIVER" : undefined);
@@ -113,7 +130,9 @@ exports.getUserSubscriptions = async (req, res, next) => {
       userSubscriptionUniqueId,
       ownerType,
       userUniqueId,
-      driverUniqueId: req.query.driverUniqueId,
+      driverUniqueId: isPlatformAdmin(user)
+        ? req.query.driverUniqueId
+        : undefined,
       subscriptionPlanUniqueId,
       isActive:
         isActive !== undefined

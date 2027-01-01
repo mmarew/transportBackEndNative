@@ -7,6 +7,7 @@ const { setSocket } = require("./WsConnectionStore");
 const { joinSessionRoom } = require("./SessionSocket");
 const { getShipperJourneyStatus } = require("../Services/ShipperRequest");
 const { getDriverJourneyStatus } = require("../Services/DriverRequest");
+const { getTokenFromHeaders } = require("../Utils/AuthCookie");
 const messageTypes = require("./MessageTypes");
 const logger = require("./logger");
 const { getLastLocationsForShipper } = require("./LastLocationStore");
@@ -29,11 +30,10 @@ async function WSPusher({ socket }) {
       token = token || headers.token || headers.authorization;
       // Web apps authenticate via an httpOnly cookie (no JS-accessible token);
       // read it from the WS handshake Cookie header when no auth/header token.
-      if (!token && headers.cookie) {
-        const match = headers.cookie.match(/(?:^|;\s*)token=([^;]+)/);
-        if (match) {
-          token = decodeURIComponent(match[1]);
-        }
+      // The cookie name is origin-scoped (see AuthCookie), so resolve it with
+      // the same logic as HTTP requests instead of a hard-coded "token" name.
+      if (!token) {
+        token = getTokenFromHeaders(headers);
       }
       phoneNumber = phoneNumber || headers.phoneNumber || headers.phonenumber;
       user = user || headers.user;

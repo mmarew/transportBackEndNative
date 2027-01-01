@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const tariffRateController = require("../../Controllers/TariffRate.controller");
-const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../../Middleware/VerifyToken");
 
 // Create a new tariff rate
 const { validator } = require("../../Middleware/Validator");
@@ -17,6 +17,7 @@ const { TARIFF_RATE_ENDPOINTS: EP } = require("../EndPoints/tariffRate.endpoints
 router.post(
   EP.ROUTER.CREATE_TARIFF_RATE,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(createTariffRate),
   tariffRateController.createTariffRate,
 );
@@ -37,6 +38,7 @@ router.get(
 router.put(
   EP.ROUTER.UPDATE_TARIFF_RATE,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(tariffRateParams, "params"),
   validator(updateTariffRate),
   tariffRateController.updateTariffRate,
@@ -46,6 +48,7 @@ router.put(
 router.delete(
   EP.ROUTER.DELETE_TARIFF_RATE,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(tariffRateParams, "params"),
   tariffRateController.deleteTariffRate,
 );

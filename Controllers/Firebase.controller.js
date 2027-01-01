@@ -1,5 +1,6 @@
 const ServerResponder = require("../Utils/ServerResponder");
 const AppError = require("../Utils/AppError");
+const { usersRoles } = require("../Utils/ListOfSeedData");
 const {
   upsertDeviceToken,
   getDeviceTokenByUniqueId,
@@ -10,6 +11,11 @@ const {
   sendFCMNotificationToUser,
 } = require("../Services/Firebase.service");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
+
+const isPlatformAdmin = (user) =>
+  [usersRoles.adminRoleId, usersRoles.supperAdminRoleId].includes(
+    Number(user?.roleId),
+  );
 
 const firebaseController = {
   // POST /api/user/updateFCMToken
@@ -39,6 +45,13 @@ const firebaseController = {
     try {
       const { deviceTokenUniqueId } = req.params;
       const result = await getDeviceTokenByUniqueId(deviceTokenUniqueId);
+      if (
+        !isPlatformAdmin(req?.user) &&
+        result?.data?.userUniqueId &&
+        result.data.userUniqueId !== req?.user?.userUniqueId
+      ) {
+        return next(new AppError("Access denied", AppError.FORBIDDEN));
+      }
       return ServerResponder(res, result);
     } catch (error) {
       next(error);
@@ -48,7 +61,13 @@ const firebaseController = {
   // GET /api/user/getFCMTokens?userUniqueId=&roleId=&active=
   getFirebaseByFilter: async (req, res, next) => {
     try {
-      const { userUniqueId, roleId, active } = req.query;
+      let { userUniqueId, roleId, active } = req.query;
+      if (!isPlatformAdmin(req?.user)) {
+        if (userUniqueId && userUniqueId !== req?.user?.userUniqueId) {
+          return next(new AppError("Access denied", AppError.FORBIDDEN));
+        }
+        userUniqueId = req?.user?.userUniqueId;
+      }
       const result = await getDeviceTokensByFilter({
         userUniqueId,
         roleId,
@@ -64,6 +83,15 @@ const firebaseController = {
   updateFirebase: async (req, res, next) => {
     try {
       const { deviceTokenUniqueId } = req.params;
+      if (!isPlatformAdmin(req?.user)) {
+        const existing = await getDeviceTokenByUniqueId(deviceTokenUniqueId);
+        if (
+          !existing?.data ||
+          existing.data.userUniqueId !== req?.user?.userUniqueId
+        ) {
+          return next(new AppError("Access denied", AppError.FORBIDDEN));
+        }
+      }
       const {
         platform = null,
         appVersion = null,
@@ -89,6 +117,15 @@ const firebaseController = {
   deleteFirebase: async (req, res, next) => {
     try {
       const { deviceTokenUniqueId } = req.params;
+      if (!isPlatformAdmin(req?.user)) {
+        const existing = await getDeviceTokenByUniqueId(deviceTokenUniqueId);
+        if (
+          !existing?.data ||
+          existing.data.userUniqueId !== req?.user?.userUniqueId
+        ) {
+          return next(new AppError("Access denied", AppError.FORBIDDEN));
+        }
+      }
       const result = await executeInTransaction(async () => {
         return await deleteDeviceTokenByUniqueId(deviceTokenUniqueId);
       });

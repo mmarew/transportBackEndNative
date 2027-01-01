@@ -164,9 +164,9 @@ const testDriverSubscriptionFlow = async ({ userType = "driver" } = {}) => {
   await updateDriverSubscription({
     userSubscriptionUniqueId,
     updateData: { status: "ACTIVE" },
-    userType,
+    userType: "admin",
   });
-  await deleteDriverSubscription({ userSubscriptionUniqueId, userType });
+  await deleteDriverSubscription({ userSubscriptionUniqueId, userType: "admin" });
 
   console.log("✅ ========== DRIVER SUBSCRIPTION FLOW COMPLETED ==========");
   return { userSubscriptionUniqueId };

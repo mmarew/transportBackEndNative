@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const commissionStatusController = require("../../Controllers/CommissionStatus.controller");
-const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../../Middleware/VerifyToken");
 
 const { validator } = require("../../Middleware/Validator");
 const {
@@ -15,6 +15,7 @@ const { COMMISSION_STATUS_ENDPOINTS: EP } = require("../EndPoints/commissionStat
 router.post(
   EP.ROUTER.CREATE_COMMISSION_STATUS,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(createCommissionStatus),
   commissionStatusController.createCommissionStatus,
 );
@@ -31,6 +32,7 @@ router.get(
 router.put(
   EP.ROUTER.UPDATE_COMMISSION_STATUS,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(updateCommissionStatus),
   commissionStatusController.updateCommissionStatus,
 );
@@ -39,6 +41,7 @@ router.put(
 router.delete(
   EP.ROUTER.DELETE_COMMISSION_STATUS,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(updateCommissionStatus),
   commissionStatusController.deleteCommissionStatus,
 );

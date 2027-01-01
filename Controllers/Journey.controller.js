@@ -42,12 +42,39 @@ exports.getAllJourneys = async (req, res, next) => {
 
 // Get a specific journey by ID
 exports.getJourneyByJourneyUniqueId = async (req, res, next) => {
-  const { journeyUniqueId } = req.params;
-  await handleServiceResponse(
-    journeyService.getJourneyByJourneyUniqueId(journeyUniqueId),
-    res,
-    next,
-  );
+  try {
+    const { journeyUniqueId } = req.params;
+    const result = await journeyService.getJourneyByJourneyUniqueId(journeyUniqueId);
+    const userRoleId = req?.user?.roleId;
+    const isAdmin =
+      userRoleId === usersRolesList.admin.roleId ||
+      userRoleId === usersRolesList.supperAdmin.roleId;
+    if (!isAdmin && result?.data) {
+      const { pool } = require("../Middleware/Database.config");
+      const [[owner]] = await pool.query(
+        `SELECT dr.userUniqueId AS driverUserUniqueId,
+                sr.userUniqueId AS shipperUserUniqueId
+         FROM Journey j
+         JOIN JourneyDecisions jd ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
+         JOIN DriverRequest dr ON dr.driverRequestId = jd.driverRequestId
+         JOIN ShipperRequest sr ON sr.shipperRequestId = jd.shipperRequestId
+         WHERE j.journeyUniqueId = ?
+         LIMIT 1`,
+        [journeyUniqueId],
+      );
+      const callerId = req?.user?.userUniqueId;
+      if (
+        !owner ||
+        (owner.driverUserUniqueId !== callerId &&
+          owner.shipperUserUniqueId !== callerId)
+      ) {
+        return next(new AppError("Unauthorized access", AppError.FORBIDDEN));
+      }
+    }
+    ServerResponder(res, result);
+  } catch (error) {
+    next(error);
+  }
 };
 
 // Update a specific journey by ID
@@ -160,18 +187,21 @@ exports.getOngoingJourney = async (req, res, next) => {
     );
 
     let ownerUserUniqueId = req?.query?.ownerUserUniqueId;
+    const isAdmin =
+      userRoleId === usersRolesList.admin.roleId ||
+      userRoleId === usersRolesList.supperAdmin.roleId;
 
-    // Authorization check: only allow admin (3) or super admin (6) to access all data
-    if (ownerUserUniqueId === "all") {
-      const isAdmin =
-        userRoleId === usersRolesList.admin.roleId ||
-        userRoleId === usersRolesList.supperAdmin.roleId;
-      if (!isAdmin) {
+    // Authorization check: only allow admin (3) or super admin (6) to access all or other users' data
+    if (!isAdmin) {
+      if (
+        ownerUserUniqueId &&
+        ownerUserUniqueId !== "self" &&
+        ownerUserUniqueId !== req?.user?.userUniqueId
+      ) {
         return next(new AppError("Unauthorized access", AppError.FORBIDDEN));
       }
-    }
-
-    if (ownerUserUniqueId === "self") {
+      ownerUserUniqueId = req?.user?.userUniqueId;
+    } else if (ownerUserUniqueId === "self") {
       ownerUserUniqueId = req?.user?.userUniqueId;
     }
 
@@ -203,12 +233,17 @@ exports.getAllCompletedJourneys = async (req, res, next) => {
     page,
     limit,
   );
+  const userRoleId = req?.user?.roleId;
+  const isAdmin =
+    userRoleId === usersRolesList.admin.roleId ||
+    userRoleId === usersRolesList.supperAdmin.roleId;
 
   await handleServiceResponse(
     journeyService.getAllCompletedJourneys({
       roleId,
       page: validatedPage,
       limit: validatedLimit,
+      viewerUniqueId: isAdmin ? undefined : req?.user?.userUniqueId,
     }),
     res,
     next,
@@ -272,19 +307,25 @@ exports.getJourneys = async (req, res, next) => {
     );
 
     let finalOwnerUserUniqueId = ownerUserUniqueId;
+    const isAdmin =
+      userRoleId === usersRolesList.admin.roleId ||
+      userRoleId === usersRolesList.supperAdmin.roleId;
 
-    if (ownerUserUniqueId === "all") {
-      const isAdmin =
-        userRoleId === usersRolesList.admin.roleId ||
-        userRoleId === usersRolesList.supperAdmin.roleId;
-      if (!isAdmin) {
+    if (!isAdmin) {
+      if (
+        ownerUserUniqueId &&
+        ownerUserUniqueId !== "self" &&
+        ownerUserUniqueId !== userUniqueId
+      ) {
         return next(
           new AppError(
-            "Unauthorized access. Only admin can view all journeys",
+            "Unauthorized access. Only admin can view other users' journeys",
             AppError.FORBIDDEN,
           ),
         );
       }
+      finalOwnerUserUniqueId = userUniqueId;
+      roleId = userRoleId;
     } else if (ownerUserUniqueId === "self" || !ownerUserUniqueId) {
       finalOwnerUserUniqueId = userUniqueId;
       roleId = userRoleId;

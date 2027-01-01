@@ -206,12 +206,21 @@ exports.getJourneyRoutePoints = async (journeyDecisionUniqueId, user = {}) => {
     const shipperUserUniqueId = ownerRows?.[0]?.shipperUserUniqueId || null;
 
     const callerId = user?.userUniqueId;
+    const { usersRoles } = require("../Utils/ListOfSeedData");
+    const isAdmin = [
+      usersRoles.adminRoleId,
+      usersRoles.supperAdminRoleId,
+    ].includes(Number(user?.roleId));
     const isOwner =
       !!callerId &&
       (callerId === driverUserUniqueId || callerId === shipperUserUniqueId);
 
-    if (ownedCompanyUniqueId && !isOwner) {
-      await assertCompanyAccess(user || {}, ownedCompanyUniqueId);
+    if (!isAdmin && !isOwner) {
+      if (ownedCompanyUniqueId) {
+        await assertCompanyAccess(user || {}, ownedCompanyUniqueId);
+      } else {
+        throw new AppError("Access denied", AppError.FORBIDDEN);
+      }
     }
 
     const executor = transactionStorage.getStore() || pool;

@@ -20,6 +20,7 @@ const {
   updateDriverRequestController,
 } = require("../Controllers/Driver.controller");
 const { verifyTokenOfAxios } = require("../Middleware/VerifyToken");
+const { requireDriverRequestOwnerOrAdmin } = require("../Middleware/RequireResourceAccess");
 const {
   verifyDriversIdentity,
   verifyShippersIdentity,
@@ -1391,6 +1392,7 @@ router.put(
   verifyDriversIdentity,
   validator(requestIdParamsSchema, "params"),
   validator(updateDriverRequestSchema),
+  requireDriverRequestOwnerOrAdmin(),
   updateDriverRequestController,
 );
 router.delete(

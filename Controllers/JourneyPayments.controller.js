@@ -1,5 +1,6 @@
 const journeyPaymentsService = require("../Services/JourneyPayments.service");
 const ServerResponder = require("../Utils/ServerResponder");
+const { usersRoles } = require("../Utils/ListOfSeedData");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 
 // Create a new journey payment
@@ -28,6 +29,12 @@ exports.createJourneyPayment = async (req, res, next) => {
   }
 };
 
+
+const isPlatformAdmin = (user) =>
+  [usersRoles.adminRoleId, usersRoles.supperAdminRoleId].includes(
+    Number(user?.roleId),
+  );
+
 // Get all journey payments with pagination and filtering
 exports.getAllJourneyPayments = async (req, res, next) => {
   try {
@@ -43,9 +50,14 @@ exports.getAllJourneyPayments = async (req, res, next) => {
       amountMax,
       paymentTimeFrom,
       paymentTimeTo,
-      driverUniqueId,
-      shipperUniqueId,
+      driverUniqueId: requestedDriverUniqueId,
+      shipperUniqueId: requestedShipperUniqueId,
     } = req.query;
+
+    const isAdmin = isPlatformAdmin(req?.user);
+    const driverUniqueId = isAdmin ? requestedDriverUniqueId : undefined;
+    const shipperUniqueId = isAdmin ? requestedShipperUniqueId : undefined;
+    const viewerUniqueId = isAdmin ? undefined : req?.user?.userUniqueId;
 
     const result = await journeyPaymentsService.getAllJourneyPayments({
       page,
@@ -61,6 +73,7 @@ exports.getAllJourneyPayments = async (req, res, next) => {
       paymentTimeTo,
       driverUniqueId,
       shipperUniqueId,
+      viewerUniqueId,
     });
 
     ServerResponder(res, result);
@@ -76,6 +89,29 @@ exports.getJourneyPaymentById = async (req, res, next) => {
 
     const result =
       await journeyPaymentsService.getJourneyPaymentById(paymentUniqueId);
+
+    if (!isPlatformAdmin(req?.user) && result?.data) {
+      const { pool } = require("../Middleware/Database.config");
+      const [[owner]] = await pool.query(
+        `SELECT dr.userUniqueId AS driverUserUniqueId,
+                sr.userUniqueId AS shipperUserUniqueId
+         FROM JourneyDecisions jd
+         JOIN DriverRequest dr ON dr.driverRequestId = jd.driverRequestId
+         JOIN ShipperRequest sr ON sr.shipperRequestId = jd.shipperRequestId
+         WHERE jd.journeyDecisionUniqueId = ?
+         LIMIT 1`,
+        [result.data.journeyDecisionUniqueId],
+      );
+      const callerId = req?.user?.userUniqueId;
+      if (
+        !owner ||
+        (owner.driverUserUniqueId !== callerId &&
+          owner.shipperUserUniqueId !== callerId)
+      ) {
+        const AppError = require("../Utils/AppError");
+        throw new AppError("Access denied", AppError.FORBIDDEN);
+      }
+    }
 
     ServerResponder(res, result);
   } catch (error) {

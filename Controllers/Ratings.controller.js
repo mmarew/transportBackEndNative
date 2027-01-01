@@ -1,5 +1,6 @@
 const ratingsService = require("../Services/Ratings.service");
 const ServerResponder = require("../Utils/ServerResponder");
+const { usersRoles } = require("../Utils/ListOfSeedData");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 
 // Create a new rating
@@ -21,6 +22,11 @@ exports.createRating = async (req, res, next) => {
   }
 };
 
+const isPlatformAdmin = (user) =>
+  [usersRoles.adminRoleId, usersRoles.supperAdminRoleId].includes(
+    Number(user?.roleId),
+  );
+
 // Get all ratings with pagination and filtering
 exports.getAllRatings = async (req, res, next) => {
   try {
@@ -31,12 +37,14 @@ exports.getAllRatings = async (req, res, next) => {
       searchBy = "",
       journeyDecisionUniqueId = "",
     } = req.query;
+    const isAdmin = isPlatformAdmin(req?.user);
     const result = await ratingsService.getAllRatings({
       page: parseInt(page),
       limit: parseInt(limit),
-      search,
-      searchBy,
-      journeyDecisionUniqueId,
+      search: isAdmin ? search : "",
+      searchBy: isAdmin ? searchBy : "",
+      journeyDecisionUniqueId: isAdmin ? journeyDecisionUniqueId : "",
+      viewerUniqueId: isAdmin ? undefined : req?.user?.userUniqueId,
     });
     ServerResponder(res, result);
   } catch (error) {
@@ -50,7 +58,7 @@ exports.updateRating = async (req, res, next) => {
     const { id } = req.params;
     const { rating, comment } = req.body;
     const result = await executeInTransaction(async () => {
-      return await ratingsService.updateRating(id, rating, comment);
+      return await ratingsService.updateRating(id, rating, comment, req?.user?.userUniqueId);
     });
     ServerResponder(res, result);
   } catch (error) {
@@ -63,7 +71,7 @@ exports.deleteRating = async (req, res, next) => {
   try {
     const { id } = req.params;
     const result = await executeInTransaction(async () => {
-      return await ratingsService.deleteRating(id);
+      return await ratingsService.deleteRating(id, req?.user?.userUniqueId);
     });
     ServerResponder(res, result);
   } catch (error) {

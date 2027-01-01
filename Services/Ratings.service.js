@@ -85,6 +85,7 @@ exports.getAllRatings = async ({
   search = "",
   searchBy = "",
   journeyDecisionUniqueId = "",
+  viewerUniqueId,
 }) => {
   const offset = (page - 1) * limit;
 
@@ -98,6 +99,10 @@ exports.getAllRatings = async ({
   if (journeyDecisionUniqueId) {
     whereClause += ` AND r.journeyDecisionUniqueId = ?`;
     params.push(journeyDecisionUniqueId);
+  }
+  if (viewerUniqueId) {
+    whereClause += ` AND r.ratedBy = ?`;
+    params.push(viewerUniqueId);
   } else if (searchBy) {
     // Search by specific field
     switch (searchBy) {

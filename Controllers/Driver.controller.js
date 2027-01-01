@@ -6,6 +6,7 @@ const ServerResponder = require("../Utils/ServerResponder");
 const AppError = require("../Utils/AppError");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 const { HTTP_STATUS } = require("../Utils/Constants");
+const { usersRoles } = require("../Utils/ListOfSeedData");
 const { uploadToFTP } = require("../Utils/FTPHandler");
 const { compressBuffer } = require("../Utils/compressImage");
 
@@ -150,7 +151,10 @@ const verifyDriverJourneyStatusController = async (req, res, next) => {
 
 const getDriverRequestController = async (req, res, next) => {
   try {
-    const { userUniqueId } = req?.user || {};
+    const { userUniqueId, roleId } = req?.user || {};
+    const isAdmin = [usersRoles.adminRoleId, usersRoles.supperAdminRoleId].includes(
+      Number(roleId),
+    );
     const {
       driverUserUniqueId,
       target = "all",
@@ -186,14 +190,16 @@ const getDriverRequestController = async (req, res, next) => {
     if (originPlace) {
       filters.originPlace = originPlace;
     }
-    if (username) {
-      filters.username = username;
-    }
-    if (email) {
-      filters.email = email;
-    }
-    if (phoneNumber) {
-      filters.phoneNumber = phoneNumber;
+    if (isAdmin) {
+      if (username) {
+        filters.username = username;
+      }
+      if (email) {
+        filters.email = email;
+      }
+      if (phoneNumber) {
+        filters.phoneNumber = phoneNumber;
+      }
     }
     if (sortBy) {
       filters.sortBy = sortBy;
@@ -202,10 +208,16 @@ const getDriverRequestController = async (req, res, next) => {
       filters.sortOrder = sortOrder;
     }
 
+    // Non-admins can only read their own driver requests.
+    const resolvedDriverUserUniqueId = isAdmin
+      ? driverUserUniqueId === "self"
+        ? userUniqueId
+        : driverUserUniqueId
+      : userUniqueId;
+
     const data = {
-      userUniqueId:
-        driverUserUniqueId === "self" ? userUniqueId : driverUserUniqueId,
-      target,
+      userUniqueId: resolvedDriverUserUniqueId,
+      target: isAdmin ? target : "self",
       page: parseInt(page),
       limit: parseInt(limit),
       filters,
@@ -396,6 +408,10 @@ const updateDriverRequestController = async (req, res, next) => {
   try {
     const { driverRequestUniqueId } = req.params;
     const updateValues = req.body || {};
+    const user = req?.user || {};
+    const isAdmin = [usersRoles.adminRoleId, usersRoles.supperAdminRoleId].includes(
+      Number(user?.roleId),
+    );
 
     if (!driverRequestUniqueId) {
       throw new AppError(

@@ -203,9 +203,11 @@ const onStartUp = async () => {
       const {
         startDocumentExpiryReminderService,
       } = require("./Services/DocumentExpiryReminder.service");
-      global.documentExpiryReminderControl = startDocumentExpiryReminderService({
-        runImmediately: true,
-      });
+      global.documentExpiryReminderControl = startDocumentExpiryReminderService(
+        {
+          runImmediately: true,
+        },
+      );
     } catch (docExpiryStartError) {
       logger.error("Document expiry reminder service failed to start", {
         message: docExpiryStartError.message,

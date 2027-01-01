@@ -301,7 +301,7 @@ const testTQ18DriverRejectAdvances = async () => {
       reEntry.status !== 1 ||
       reEntry.queueNumber <= 3
     ) {
-      throw new Error(`d2 re-check-in failed (expect waiting at the back): ${JSON.stringify(reEntry)}`);
+      throw new Error(`d2 re-check-in failed (expect waiting at the back): reEntry=${JSON.stringify(reEntry)} adminCheckin=${JSON.stringify(adminCheckin)}`);
     }
 
     await createQueueOrder({

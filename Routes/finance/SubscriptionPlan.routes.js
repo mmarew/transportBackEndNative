@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const subscriptionPlanController = require("../../Controllers/SubscriptionPlan.controller");
-const { verifyTokenOfAxios } = require("../../Middleware/VerifyToken");
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../../Middleware/VerifyToken");
 
 const { validator } = require("../../Middleware/Validator");
 const {
@@ -16,6 +16,7 @@ const { SUBSCRIPTION_PLAN_ENDPOINTS: EP } = require("../EndPoints/subscriptionPl
 router.post(
   EP.ROUTER.CREATE_SUBSCRIPTION_PLAN,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(createSubscriptionPlan),
   subscriptionPlanController.createSubscriptionPlan,
 );
@@ -32,6 +33,7 @@ router.get(
 router.put(
   EP.ROUTER.UPDATE_SUBSCRIPTION_PLAN,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(subscriptionPlanParams, "params"),
   validator(updateSubscriptionPlan),
   subscriptionPlanController.updateSubscriptionPlan,
@@ -41,6 +43,7 @@ router.put(
 router.delete(
   EP.ROUTER.DELETE_SUBSCRIPTION_PLAN,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(subscriptionPlanParams, "params"),
   subscriptionPlanController.deleteSubscriptionPlan,
 );

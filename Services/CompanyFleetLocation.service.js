@@ -123,9 +123,10 @@ const getFleetVehicleLocation = async (companyVehicleUniqueId, user = {}) => {
   }
   await assertCompanyAccess(user, rows[0].companyUniqueId);
 
-  const latest = await companyVehicleLocationService.getLatestCompanyVehicleLocation(
-    companyVehicleUniqueId,
-  );
+  const latest =
+    await companyVehicleLocationService.getLatestCompanyVehicleLocation(
+      companyVehicleUniqueId,
+    );
   const record =
     latest ||
     (await locationStore.getCompanyVehicleLocation(companyVehicleUniqueId));
@@ -138,7 +139,9 @@ const getFleetVehicleLocation = async (companyVehicleUniqueId, user = {}) => {
 
   const updatedAt = record.updatedAt || record.recordedAt;
   const updatedMs = new Date(updatedAt).getTime();
-  const ageMs = Number.isFinite(updatedMs) ? Math.max(0, Date.now() - updatedMs) : null;
+  const ageMs = Number.isFinite(updatedMs)
+    ? Math.max(0, Date.now() - updatedMs)
+    : null;
   return {
     message: "success",
     data: {
@@ -148,8 +151,7 @@ const getFleetVehicleLocation = async (companyVehicleUniqueId, user = {}) => {
       updatedAt,
       placeName: record.placeName || null,
       ageSeconds: ageMs === null ? null : Math.floor(ageMs / 1000),
-      stale:
-        ageMs === null || ageMs > locationStore.STALE_AFTER_MS,
+      stale: ageMs === null || ageMs > locationStore.STALE_AFTER_MS,
       journeyDecisionUniqueId: record.journeyDecisionUniqueId || null,
     },
   };

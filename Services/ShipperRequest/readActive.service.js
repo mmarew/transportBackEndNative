@@ -538,11 +538,6 @@ const tagCorridorMatches = (rows, boxes) => {
  */
 const getAllActiveRequests = async (filters = {}) => {
   const {
-    // User filters
-    userUniqueId,
-    email,
-    phoneNumber,
-    fullName,
     // Request filters
     vehicleTypeUniqueId,
     journeyStatusId,
@@ -687,17 +682,12 @@ const getAllActiveRequests = async (filters = {}) => {
   let baseQuery = `
     SELECT
       sr.*,
-      u.fullName,
-      u.phoneNumber,
-      u.email,
-      u.userCreatedAt as userCreatedAt,
       vt.vehicleTypeName,
       js.journeyStatusName,
       srb.batchId,
       srb.queueOrganizationUniqueId AS batchQueueOrganizationUniqueId
       ${distanceSelect}
     FROM ShipperRequest sr
-    JOIN Users u ON u.userUniqueId = sr.userUniqueId
     LEFT JOIN VehicleTypes vt ON sr.vehicleTypeUniqueId = vt.vehicleTypeUniqueId
     LEFT JOIN JourneyStatus js ON sr.journeyStatusId = js.journeyStatusId
     LEFT JOIN ShipperRequestBatch srb ON srb.batchUniqueId = sr.shipperRequestBatchUniqueId
@@ -720,24 +710,6 @@ const getAllActiveRequests = async (filters = {}) => {
     whereConditions.push("sr.shipperRequestDeletedAt IS NULL");
     whereConditions.push(clause);
     values.push(...corridorValues);
-  }
-
-  // User filters
-  if (userUniqueId) {
-    whereConditions.push("sr.userUniqueId = ?");
-    values.push(userUniqueId);
-  }
-  if (email) {
-    whereConditions.push("u.email LIKE ?");
-    values.push(`%${email}%`);
-  }
-  if (phoneNumber) {
-    whereConditions.push("u.phoneNumber LIKE ?");
-    values.push(`%${phoneNumber}%`);
-  }
-  if (fullName) {
-    whereConditions.push("u.fullName LIKE ?");
-    values.push(`%${fullName}%`);
   }
 
   // Request filters

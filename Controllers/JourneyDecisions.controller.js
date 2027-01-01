@@ -1,6 +1,7 @@
 const journeyDecisionsService = require("../Services/JourneyDecisions.service");
 const ServerResponder = require("../Utils/ServerResponder");
 const AppError = require("../Utils/AppError");
+const { usersRoles } = require("../Utils/ListOfSeedData");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 
 // Create a new journey decision
@@ -39,7 +40,6 @@ exports.getJourneyDecision4AllOrSingleUser = async (req, res, next) => {
     const {
       target,
       decidersUserUniqueId,
-      roleId,
       page = 1,
       limit = 10,
       journeyDecisionUniqueId,
@@ -61,7 +61,10 @@ exports.getJourneyDecision4AllOrSingleUser = async (req, res, next) => {
       sortOrder,
     } = req.query;
 
-    const { userUniqueId } = req?.user || {};
+    const { userUniqueId, roleId } = req?.user || {};
+    const isAdmin = [usersRoles.adminRoleId, usersRoles.supperAdminRoleId].includes(
+      Number(roleId),
+    );
 
     // Build filters object from query parameters
     const filters = {};
@@ -123,10 +126,13 @@ exports.getJourneyDecision4AllOrSingleUser = async (req, res, next) => {
     }
 
     const data = {
-      target: target || "all",
-      userUniqueId:
-        decidersUserUniqueId === "self" ? userUniqueId : decidersUserUniqueId,
-      roleId,
+      target: isAdmin ? target || "all" : "self",
+      userUniqueId: isAdmin
+        ? decidersUserUniqueId === "self"
+          ? userUniqueId
+          : decidersUserUniqueId
+        : userUniqueId,
+      roleId: isAdmin ? roleId : roleId,
       page: parseInt(page),
       limit: parseInt(limit),
       filters,

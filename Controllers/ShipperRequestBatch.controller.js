@@ -7,6 +7,41 @@ const logger = require("../Utils/logger");
 const { usersRoles } = require("../Utils/ListOfSeedData");
 const { resolveQueueStaffOrgScope } = require("../Services/QueueOrganization/helpers");
 const { HTTP_STATUS } = require("../Utils/Constants");
+const AppError = require("../Utils/AppError");
+const { pool } = require("../Middleware/Database.config");
+
+const assertBatchAccess = async (batchUniqueId, user) => {
+  const { userUniqueId, roleId } = user || {};
+  if (
+    roleId === usersRoles.adminRoleId ||
+    roleId === usersRoles.supperAdminRoleId
+  ) {
+    return;
+  }
+  const [[batch]] = await pool.query(
+    `SELECT shipperUserUniqueId, queueOrganizationUniqueId
+     FROM ShipperRequestBatch
+     WHERE batchUniqueId = ? AND batchDeletedAt IS NULL
+     LIMIT 1`,
+    [batchUniqueId],
+  );
+  if (!batch) {
+    throw new AppError("Batch not found", AppError.NOT_FOUND);
+  }
+  if (
+    roleId === usersRoles.queueOrgAdminRoleId ||
+    roleId === usersRoles.queueDispatcherRoleId
+  ) {
+    if (!batch.queueOrganizationUniqueId) {
+      throw new AppError("Access denied", AppError.FORBIDDEN);
+    }
+    await resolveQueueStaffOrgScope(userUniqueId, batch.queueOrganizationUniqueId);
+    return;
+  }
+  if (batch.shipperUserUniqueId !== userUniqueId) {
+    throw new AppError("Access denied", AppError.FORBIDDEN);
+  }
+};
 
 /**
  * GET /api/shipperRequestBatch
@@ -76,6 +111,7 @@ exports.getBatches = async (req, res, next) => {
  */
 exports.updateBatch = async (req, res, next) => {
   try {
+    await assertBatchAccess(req.params.batchUniqueId, req.user);
     const result = await executeInTransaction(() =>
       service.updateBatch(
         req.params.batchUniqueId,
@@ -95,6 +131,7 @@ exports.updateBatch = async (req, res, next) => {
  */
 exports.deleteBatch = async (req, res, next) => {
   try {
+    await assertBatchAccess(req.params.batchUniqueId, req.user);
     const result = await executeInTransaction(() =>
       service.deleteBatch(req.params.batchUniqueId, req.user.userUniqueId),
     );
@@ -172,6 +209,7 @@ exports.cancelBatch = async (req, res, next) => {
 exports.getCancellableSlots = async (req, res, next) => {
   try {
     const { batchUniqueId } = req.params;
+    await assertBatchAccess(batchUniqueId, req.user);
     const result = await service.getCancellableSlots(batchUniqueId, req.query);
     ServerResponder(res, result);
   } catch (e) {

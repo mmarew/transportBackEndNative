@@ -2,13 +2,25 @@ const vehicleStatusService = require("../Services/VehicleStatus.service");
 const ServerResponder = require("../Utils/ServerResponder");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
 const { HTTP_STATUS } = require("../Utils/Constants");
+const { usersRoles } = require("../Utils/ListOfSeedData");
+const { assertCompanyAccess } = require("../Services/CompanyHelper.service");
 const { VEHICLE_STATUS_TYPES } = require("../Utils/ListOfSeedData");
 const { isManualHoldStatus } = require("../Services/VehicleStatus.service");
 const logger = require("../Utils/logger");
 
+const resolveVehicleCompany = async (vehicleUniqueId) => {
+  const { pool } = require("../Middleware/Database.config");
+  const [[row]] = await pool.query(
+    `SELECT companyUniqueId FROM CompanyVehicle WHERE vehicleUniqueId = ? AND companyVehicleDeletedAt IS NULL LIMIT 1`,
+    [vehicleUniqueId],
+  );
+  return row?.companyUniqueId || null;
+};
+
 const createVehicleStatus = async (req, res, next) => {
   try {
-    const vehicleStatusCreatedBy = req.user.userUniqueId;
+    const user = req.user;
+    const vehicleStatusCreatedBy = user.userUniqueId;
     const result = await executeInTransaction(async () => {
       return await vehicleStatusService.createVehicleStatus({
         ...req.body,

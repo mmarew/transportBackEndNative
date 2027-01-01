@@ -23,7 +23,8 @@ const { PAGINATION } = require("../../../Utils/Constants");
 // Get all completed journeys with pagination (OPTIMIZED)
 const getAllCompletedJourneys = async ({
   page = 1,
-  limit = 10
+  limit = 10,
+  viewerUniqueId,
 }) => {
   const executor = transactionStorage.getStore() || pool;
   try {
@@ -99,9 +100,13 @@ const getAllCompletedJourneys = async ({
       INNER JOIN DriverRequest ON JourneyDecisions.driverRequestId = DriverRequest.driverRequestId
       INNER JOIN Users as driverUser ON DriverRequest.userUniqueId = driverUser.userUniqueId
       WHERE Journey.journeyStatusId = ?
+        ${viewerUniqueId ? "AND (DriverRequest.userUniqueId = ? OR ShipperRequest.userUniqueId = ?)" : ""}
       ORDER BY Journey.journeyCompletedAt DESC
       LIMIT ? OFFSET ?`;
-    const [completedJourneys] = await executor.query(dataSql, [journeyStatusMap.journeyCompleted, safeLimit, offset]);
+    const queryParams = viewerUniqueId
+      ? [journeyStatusMap.journeyCompleted, viewerUniqueId, viewerUniqueId, safeLimit, offset]
+      : [journeyStatusMap.journeyCompleted, safeLimit, offset];
+    const [completedJourneys] = await executor.query(dataSql, queryParams);
 
     // Transform data into structured format
     const fullData = completedJourneys.map(row => ({
@@ -162,11 +167,21 @@ const getAllCompletedJourneys = async ({
     }));
 
     // Get total count of completed journeys
-    const countSql = `
-      SELECT COUNT(*) as total
-      FROM Journey 
-      WHERE Journey.journeyStatusId = ?`;
-    const [countResult] = await executor.query(countSql, [journeyStatusMap.journeyCompleted]);
+    const countSql = viewerUniqueId
+      ? `SELECT COUNT(*) as total
+         FROM Journey
+         INNER JOIN JourneyDecisions ON Journey.journeyDecisionUniqueId = JourneyDecisions.journeyDecisionUniqueId
+         INNER JOIN ShipperRequest ON JourneyDecisions.shipperRequestId = ShipperRequest.shipperRequestId
+         INNER JOIN DriverRequest ON JourneyDecisions.driverRequestId = DriverRequest.driverRequestId
+         WHERE Journey.journeyStatusId = ?
+           AND (DriverRequest.userUniqueId = ? OR ShipperRequest.userUniqueId = ?)`
+      : `SELECT COUNT(*) as total
+         FROM Journey 
+         WHERE Journey.journeyStatusId = ?`;
+    const countParams = viewerUniqueId
+      ? [journeyStatusMap.journeyCompleted, viewerUniqueId, viewerUniqueId]
+      : [journeyStatusMap.journeyCompleted];
+    const [countResult] = await executor.query(countSql, countParams);
     const totalCount = countResult[0]?.total || 0;
     const totalPages = Math.ceil(totalCount / safeLimit);
     return {

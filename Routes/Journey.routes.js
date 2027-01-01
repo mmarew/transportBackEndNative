@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const journeyController = require("../Controllers/Journey.controller");
-const { verifyTokenOfAxios } = require("../Middleware/VerifyToken");
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../Middleware/VerifyToken");
 const { registerRoutes } = require("../Utils/RouteUtils");
 
 // Apply common middleware once for all routes in this router
@@ -37,7 +37,7 @@ const routes = [
   {
     method: "post",
     path: JOURNEY_ENDPOINTS.CREATE_JOURNEY,
-    middleware: [verifyTokenOfAxios, validator(createJourney)],
+    middleware: [verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin, validator(createJourney)],
     handler: journeyController.createJourney,
   },
   {
@@ -51,6 +51,7 @@ const routes = [
     path: JOURNEY_ENDPOINTS.UPDATE_JOURNEY,
     middleware: [
       verifyTokenOfAxios,
+      verifyIfUserIsAdminOrSupperAdmin,
       validator(journeyParams, "params"),
       validator(updateJourney),
     ],
@@ -59,7 +60,7 @@ const routes = [
   {
     method: "delete",
     path: JOURNEY_ENDPOINTS.DELETE_JOURNEY,
-    middleware: [verifyTokenOfAxios, validator(journeyParams, "params")],
+    middleware: [verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin, validator(journeyParams, "params")],
     handler: journeyController.deleteJourney,
   },
   {
@@ -76,6 +77,7 @@ const routes = [
     path: JOURNEY_ENDPOINTS.SEARCH_COMPLETED_JOURNEY_BY_USER_DATA,
     middleware: [
       verifyTokenOfAxios,
+      verifyIfUserIsAdminOrSupperAdmin,
       validator(searchCompletedJourneyByUserDataQuery, "query"),
     ],
     handler: journeyController.searchCompletedJourneyByUserData,

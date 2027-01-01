@@ -173,16 +173,18 @@ const pollOnce = async (offset) => {
  * Starts the long-polling loop. Returns a control object with .stop().
  */
 const startTelegramBotPolling = () => {
+  if (["test", "development"].includes(process.env.NODE_ENV)) {
+    logger.info(
+      `Telegram bot polling skipped in ${process.env.NODE_ENV} environment`,
+    );
+    return null;
+  }
   if (!isConfigured()) {
     logger.warn("Telegram bot polling skipped — token/chat not configured");
     return null;
   }
   if (process.env.TELEGRAM_POLLING === "false") {
     logger.info("Telegram bot polling disabled via TELEGRAM_POLLING=false");
-    return null;
-  }
-  if (process.env.NODE_ENV === "test") {
-    logger.info("Telegram bot polling skipped in test environment");
     return null;
   }
 

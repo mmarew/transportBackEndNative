@@ -1,6 +1,13 @@
 const service = require("../Services/UserBalanceTransfer.service");
 const ServerResponder = require("../Utils/ServerResponder");
+const AppError = require("../Utils/AppError");
+const { usersRoles } = require("../Utils/ListOfSeedData");
 const { executeInTransaction } = require("../Utils/DatabaseTransaction");
+
+const isPlatformAdmin = (user) =>
+  [usersRoles.adminRoleId, usersRoles.supperAdminRoleId].includes(
+    Number(user?.roleId),
+  );
 
 exports.createTransfer = async (req, res, next) => {
   try {
@@ -11,6 +18,13 @@ exports.createTransfer = async (req, res, next) => {
     const userUniqueId = user?.userUniqueId;
     if (transferredBy === "self") {
       transferredBy = userUniqueId;
+    }
+
+    if (
+      !isPlatformAdmin(user) &&
+      (fromDriverUniqueId !== userUniqueId || transferredBy !== userUniqueId)
+    ) {
+      throw new AppError("Access denied", AppError.FORBIDDEN);
     }
 
     const result = await executeInTransaction(async () => {
@@ -31,7 +45,7 @@ exports.createTransfer = async (req, res, next) => {
 
 exports.getAllTransfers = async (req, res, next) => {
   try {
-    const {
+    let {
       page = 1,
       limit = 10,
       fromDriverUniqueId,
@@ -40,6 +54,22 @@ exports.getAllTransfers = async (req, res, next) => {
       sortBy = "transferTime",
       sortOrder = "DESC",
     } = req.query;
+
+    const user = req?.user;
+    if (!isPlatformAdmin(user)) {
+      const selfId = user?.userUniqueId;
+      if (fromDriverUniqueId === "self") fromDriverUniqueId = selfId;
+      if (toDriverUniqueId === "self") toDriverUniqueId = selfId;
+      if (
+        (fromDriverUniqueId && fromDriverUniqueId !== selfId) ||
+        (toDriverUniqueId && toDriverUniqueId !== selfId)
+      ) {
+        throw new AppError("Access denied", AppError.FORBIDDEN);
+      }
+      if (!fromDriverUniqueId && !toDriverUniqueId) {
+        fromDriverUniqueId = selfId;
+      }
+    }
 
     const result = await service.getAllTransfers({
       page,
@@ -60,6 +90,16 @@ exports.getTransferByUniqueId = async (req, res, next) => {
   try {
     const { depositTransferUniqueId } = req.params;
     const result = await service.getTransferByUniqueId(depositTransferUniqueId);
+    const user = req?.user;
+    if (!isPlatformAdmin(user) && result?.data) {
+      const selfId = user?.userUniqueId;
+      if (
+        result.data.fromDriverUniqueId !== selfId &&
+        result.data.toDriverUniqueId !== selfId
+      ) {
+        throw new AppError("Access denied", AppError.FORBIDDEN);
+      }
+    }
     ServerResponder(res, result);
   } catch (error) {
     next(error);
@@ -68,8 +108,13 @@ exports.getTransferByUniqueId = async (req, res, next) => {
 
 exports.getTransfersByFromDriverId = async (req, res, next) => {
   try {
-    const { fromDriverUniqueId } = req.params;
+    let { fromDriverUniqueId } = req.params;
     const { page = 1, limit = 10 } = req.query;
+    const user = req?.user;
+    if (fromDriverUniqueId === "self") fromDriverUniqueId = user?.userUniqueId;
+    if (!isPlatformAdmin(user) && fromDriverUniqueId !== user?.userUniqueId) {
+      throw new AppError("Access denied", AppError.FORBIDDEN);
+    }
     const result = await service.getTransfersByFromDriverId(
       fromDriverUniqueId,
       { page, limit },
@@ -82,8 +127,13 @@ exports.getTransfersByFromDriverId = async (req, res, next) => {
 
 exports.getTransfersByToDriverId = async (req, res, next) => {
   try {
-    const { toDriverUniqueId } = req.params;
+    let { toDriverUniqueId } = req.params;
     const { page = 1, limit = 10 } = req.query;
+    const user = req?.user;
+    if (toDriverUniqueId === "self") toDriverUniqueId = user?.userUniqueId;
+    if (!isPlatformAdmin(user) && toDriverUniqueId !== user?.userUniqueId) {
+      throw new AppError("Access denied", AppError.FORBIDDEN);
+    }
     const result = await service.getTransfersByToDriverId(toDriverUniqueId, {
       page,
       limit,

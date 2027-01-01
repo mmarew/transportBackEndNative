@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const userRoleStatusController = require("../Controllers/UserRoleStatus.controller");
-const { verifyTokenOfAxios } = require("../Middleware/VerifyToken");
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../Middleware/VerifyToken");
 
 const { validator } = require("../Middleware/Validator");
 const {
@@ -15,6 +15,8 @@ const { USER_ROLE_STATUS_ENDPOINTS } = require("./EndPoints/userRoleStatus.endpo
 // Define routes for CRUD operations
 router.post(
   USER_ROLE_STATUS_ENDPOINTS.CREATE_USER_ROLE_STATUS,
+  verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(createUserRoleStatus),
   userRoleStatusController.createUserRoleStatus,
 );
@@ -34,6 +36,7 @@ router.post(
 router.get(
   USER_ROLE_STATUS_ENDPOINTS.GET_CURRENT_USER_ROLE_STATUS,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(getUserRoleStatusQuery, "query"),
   userRoleStatusController.getUserRoleStatusCurrent,
 );
@@ -41,12 +44,14 @@ router.get(
 router.get(
   USER_ROLE_STATUS_ENDPOINTS.GET_USER_ROLE_STATUS_BY_PHONE,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   // validator(getUserRoleStatusQuery, "query"), // Optional
   userRoleStatusController.userRoleStatusByPhone,
 );
 router.put(
   USER_ROLE_STATUS_ENDPOINTS.UPDATE_USER_ROLE_STATUS,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(userRoleStatusParams, "params"),
   validator(updateUserRoleStatus),
   userRoleStatusController.updateUserRoleStatus,
@@ -54,6 +59,7 @@ router.put(
 router.delete(
   USER_ROLE_STATUS_ENDPOINTS.DELETE_USER_ROLE_STATUS,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(userRoleStatusParams, "params"),
   userRoleStatusController.deleteUserRoleStatus,
 );

@@ -2,7 +2,7 @@
 const express = require("express");
 const router = express.Router();
 const vehicleTypeController = require("../Controllers/VehicleType.controller");
-const { verifyTokenOfAxios } = require("../Middleware/VerifyToken"); // Route to create a new vehicle type
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../Middleware/VerifyToken"); // Route to create a new vehicle type
 const upload = require("../Config/MulterConfig");
 const checkVehicleTypeNameExists = require("../Middleware/CheckVehicleTypeNameExists");
 
@@ -37,6 +37,7 @@ const { VEHICLE_TYPE_ENDPOINTS } = require("./EndPoints/vehicleType.endpoints");
 router.post(
   VEHICLE_TYPE_ENDPOINTS.CREATE_VEHICLE_TYPE,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   upload.single("vehicleTypeIconName"), // field name from frontend form-data
   validator(createVehicleType),
   checkVehicleTypeNameExists,
@@ -55,6 +56,7 @@ router.get(
 router.put(
   VEHICLE_TYPE_ENDPOINTS.UPDATE_VEHICLE_TYPE,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   upload.single("vehicleTypeIconName"),
   // verifyTokenOfAxios, // Duplicated in original
   validator(vehicleTypeParams, "params"),
@@ -66,6 +68,7 @@ router.put(
 router.delete(
   VEHICLE_TYPE_ENDPOINTS.DELETE_VEHICLE_TYPE,
   verifyTokenOfAxios,
+  verifyIfUserIsAdminOrSupperAdmin,
   validator(vehicleTypeParams, "params"),
   vehicleTypeController.deleteVehicleType,
 );

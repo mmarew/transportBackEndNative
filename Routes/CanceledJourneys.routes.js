@@ -1,7 +1,7 @@
 // const express = require("express");
 // const router = express.Router();
 // const canceledJourneyController = require("../Controllers/CanceledJourneys.controller");
-// const { verifyTokenOfAxios } = require("../Middleware/VerifyToken");
+// const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../Middleware/VerifyToken");
 // const { registerRoutes } = require("../Utils/RouteUtils");
 
 // // Route configuration
@@ -91,7 +91,7 @@
 const express = require("express");
 const router = express.Router();
 const canceledJourneyController = require("../Controllers/CanceledJourneys.controller");
-const { verifyTokenOfAxios } = require("../Middleware/VerifyToken");
+const { verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin } = require("../Middleware/VerifyToken");
 const { registerRoutes } = require("../Utils/RouteUtils");
 const { validator } = require("../Middleware/Validator");
 const {
@@ -109,13 +109,13 @@ const routes = [
   {
     path: CANCELED_JOURNEYS_ENDPOINTS.CREATE_CANCELED_JOURNEY,
     method: "post",
-    middleware: [verifyTokenOfAxios, validator(createCanceledJourney)],
+    middleware: [verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin, validator(createCanceledJourney)],
     handler: canceledJourneyController.createCanceledJourney,
   },
   {
     path: CANCELED_JOURNEYS_ENDPOINTS.CANCEL_JOURNEY_BY_SYSTEM,
     method: "post",
-    middleware: [verifyTokenOfAxios, validator(cancelJourneyBySystem)],
+    middleware: [verifyTokenOfAxios, verifyIfUserIsAdminOrSupperAdmin, validator(cancelJourneyBySystem)],
     handler: canceledJourneyController.cancelJourneyBySystem,
   },
   // SINGLE UNIFIED GET ENDPOINT - Replaces all other GET endpoints
@@ -140,6 +140,7 @@ const routes = [
     method: "put",
     middleware: [
       verifyTokenOfAxios,
+      verifyIfUserIsAdminOrSupperAdmin,
       validator(canceledJourneyParams, "params"),
       validator(updateCanceledJourney),
     ],
@@ -150,6 +151,7 @@ const routes = [
     method: "delete",
     middleware: [
       verifyTokenOfAxios,
+      verifyIfUserIsAdminOrSupperAdmin,
       validator(canceledJourneyParams, "params"),
     ],
     handler: canceledJourneyController.deleteCanceledJourney,
@@ -159,6 +161,7 @@ const routes = [
     method: "put",
     middleware: [
       verifyTokenOfAxios,
+      verifyIfUserIsAdminOrSupperAdmin,
       validator(canceledJourneyParams, "params"),
     ],
     handler: canceledJourneyController.updateSeenByAdmin,
