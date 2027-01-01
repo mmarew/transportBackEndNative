@@ -57,9 +57,16 @@ exports.getCompanyVehiclesQuery = Joi.object({
   sortOrder: Joi.string().valid("asc", "desc").optional(),
   expiringSoon: Joi.boolean().optional(),
   maintenanceDue: Joi.boolean().optional(),
+  // Radius search around a point. lat and lng must be sent together.
+  lat: Joi.number().min(-90).max(90).optional(),
+  lng: Joi.number().min(-180).max(180).optional(),
+  radiusKm: Joi.number().min(0.1).max(200).optional(),
   page: Joi.number().integer().min(1).default(1).optional(),
   limit: Joi.number().integer().min(1).max(PAGINATION.MAX_PAGE_SIZE).default(PAGINATION.DEFAULT_PAGE_SIZE).optional(),
-}).unknown(true);
+})
+  .with("lat", "lng")
+  .with("lng", "lat")
+  .unknown(true);
 
 exports.getFleetReportQuery = Joi.object({
   companyUniqueId: uuidSchema.optional(),

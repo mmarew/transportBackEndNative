@@ -4,6 +4,7 @@ const AppError = require("../Utils/AppError");
 const logger = require("../Utils/logger");
 const { db, assertCompanyAccess } = require("./CompanyHelper.service");
 const locationStore = require("../Utils/CompanyVehicleLocationStore");
+const companyVehicleLocationService = require("./CompanyVehicleLocation.service");
 
 // journeyDecisionUniqueId -> { companyVehicleUniqueId, expiresAt }
 const journeyVehicleCache = new Map();
@@ -22,11 +23,13 @@ const resolveCompanyVehicleForJourney = async (journeyDecisionUniqueId) => {
   const now = Date.now();
   const cached = journeyVehicleCache.get(journeyDecisionUniqueId);
   if (cached && cached.expiresAt > now) {
-    return cached.companyVehicleUniqueId;
+    return cached.vehicle || null;
   }
 
   const [rows] = await db().query(
-    `SELECT cv.companyVehicleUniqueId
+    `SELECT cv.companyVehicleUniqueId,
+            cv.companyUniqueId,
+            cv.vehicleUniqueId
        FROM CompanyBidVehicleAssignment cba
        JOIN CompanyBidRequest cbr
          ON cbr.companyBidRequestUniqueId = cba.companyBidRequestUniqueId
@@ -40,12 +43,12 @@ const resolveCompanyVehicleForJourney = async (journeyDecisionUniqueId) => {
       LIMIT 1`,
     [journeyDecisionUniqueId],
   );
-  const companyVehicleUniqueId = rows?.[0]?.companyVehicleUniqueId || null;
+  const vehicle = rows?.[0]?.companyVehicleUniqueId ? rows[0] : null;
   journeyVehicleCache.set(journeyDecisionUniqueId, {
-    companyVehicleUniqueId,
+    vehicle,
     expiresAt: now + JOURNEY_CACHE_MS,
   });
-  return companyVehicleUniqueId;
+  return vehicle;
 };
 
 /**
@@ -58,6 +61,7 @@ const recordCompanyVehicleLocationFromJourney = async ({
   latitude,
   longitude,
   recordedAt = null,
+  placeName = null,
 } = {}) => {
   try {
     if (!journeyDecisionUniqueId) return false;
@@ -65,16 +69,29 @@ const recordCompanyVehicleLocationFromJourney = async ({
     const lng = Number(longitude);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
 
-    const companyVehicleUniqueId =
-      await resolveCompanyVehicleForJourney(journeyDecisionUniqueId);
-    if (!companyVehicleUniqueId) return false;
+    const vehicle = await resolveCompanyVehicleForJourney(
+      journeyDecisionUniqueId,
+    );
+    if (!vehicle?.companyVehicleUniqueId) return false;
 
+    // Durable latest row + point history; every screen reads the latest table.
+    await companyVehicleLocationService.saveCompanyVehicleLocation({
+      companyVehicleUniqueId: vehicle.companyVehicleUniqueId,
+      journeyDecisionUniqueId,
+      latitude: lat,
+      longitude: lng,
+      recordedAt,
+      placeName,
+    });
+
+    // Short-lived cache for fast reads and as fallback when the table write fails.
     await locationStore.saveCompanyVehicleLocation({
-      companyVehicleUniqueId,
+      companyVehicleUniqueId: vehicle.companyVehicleUniqueId,
       latitude: lat,
       longitude: lng,
       journeyDecisionUniqueId,
       recordedAt,
+      placeName,
     });
     return true;
   } catch (error) {
@@ -106,9 +123,12 @@ const getFleetVehicleLocation = async (companyVehicleUniqueId, user = {}) => {
   }
   await assertCompanyAccess(user, rows[0].companyUniqueId);
 
-  const record = await locationStore.getCompanyVehicleLocation(
+  const latest = await companyVehicleLocationService.getLatestCompanyVehicleLocation(
     companyVehicleUniqueId,
   );
+  const record =
+    latest ||
+    (await locationStore.getCompanyVehicleLocation(companyVehicleUniqueId));
   if (!record) {
     return {
       message: "success",
@@ -116,15 +136,17 @@ const getFleetVehicleLocation = async (companyVehicleUniqueId, user = {}) => {
     };
   }
 
-  const updatedMs = new Date(record.updatedAt).getTime();
+  const updatedAt = record.updatedAt || record.recordedAt;
+  const updatedMs = new Date(updatedAt).getTime();
   const ageMs = Number.isFinite(updatedMs) ? Math.max(0, Date.now() - updatedMs) : null;
   return {
     message: "success",
     data: {
       companyVehicleUniqueId: record.companyVehicleUniqueId,
-      latitude: record.latitude,
-      longitude: record.longitude,
-      updatedAt: record.updatedAt,
+      latitude: Number(record.latitude),
+      longitude: Number(record.longitude),
+      updatedAt,
+      placeName: record.placeName || null,
       ageSeconds: ageMs === null ? null : Math.floor(ageMs / 1000),
       stale:
         ageMs === null || ageMs > locationStore.STALE_AFTER_MS,

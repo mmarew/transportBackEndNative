@@ -125,6 +125,9 @@ const {
 const {
   runFleetMaintenanceReportTests,
 } = require("./Vehicles/FleetMaintenanceReport");
+const {
+  runFleetLocationSearchTests,
+} = require("./Vehicles/FleetLocationSearch");
 const { runCoverageGapTests } = require("./CoverageGaps");
 const { runReceiptTests } = require("./Receipts");
 
@@ -486,6 +489,11 @@ const initiateTest = async () => {
     // ── Fleet maintenance, report, and location endpoints ────────────────
     await safe("runFleetMaintenanceReportTests", () =>
       runFleetMaintenanceReportTests({ reset: false }),
+    )();
+
+    // ── Fleet last location and radius search (lat/lng/radiusKm) ─────────
+    await safe("runFleetLocationSearchTests", () =>
+      runFleetLocationSearchTests({ reset: false }),
     )();
 
     // ── Coverage gap: routes registered but never referenced by the main

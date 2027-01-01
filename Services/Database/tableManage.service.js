@@ -10,6 +10,7 @@ const companyBalancePostingDdl = require("../../Database/schema/26_company_balan
 const companyCommissionDdl = require("../../Database/schema/27_company_commission_rates");
 const taxRateDdl = require("../../Database/schema/28_tax_rates");
 const companyFinanceExtensionsDdl = require("../../Database/schema/29_company_finance_extensions");
+const companyVehicleLocationDdl = require("../../Database/schema/31_company_vehicle_location");
 const { historyTablesDdl } = require("../../Database/HistoryTables");
 const { pool, config: dbConfig } = require("../../Middleware/Database.config");
 const {
@@ -2008,6 +2009,94 @@ const ensureCompanyIncomeSettlementColumns = async (connection) => {
 };
 
 /**
+ * Idempotent company fleet location tables migration. Fresh databases get the
+ * same tables from Database/schema/31_company_vehicle_location.js.
+ */
+const ensureCompanyVehicleLocationTables = async (connection) => {
+  await connection.query(companyVehicleLocationDdl);
+
+  const dbName = dbConfig.database;
+  const [rows] = await connection.query(
+    `SELECT COUNT(*) AS cnt FROM information_schema.columns
+      WHERE table_schema = ? AND table_name = 'CompanyVehicleLocationLatest'
+        AND column_name = 'locationLatestId'`,
+    [dbName],
+  );
+  if (Number(rows?.[0]?.cnt || 0) === 0) {
+    // Older table used companyVehicleUniqueId as its primary key. Add its own
+    // auto-increment id and UUID, and keep one row per fleet vehicle.
+    await connection.query(
+      `ALTER TABLE CompanyVehicleLocationLatest
+         DROP PRIMARY KEY,
+         ADD COLUMN locationLatestId INT NOT NULL AUTO_INCREMENT PRIMARY KEY FIRST,
+         ADD COLUMN locationLatestUniqueId VARCHAR(36) NULL AFTER locationLatestId,
+         ADD UNIQUE KEY uq_companyVehLocLatest_companyVehicle (companyVehicleUniqueId)`,
+    );
+    await connection.query(
+      `UPDATE CompanyVehicleLocationLatest
+          SET locationLatestUniqueId = UUID()
+        WHERE locationLatestUniqueId IS NULL`,
+    );
+    await connection.query(
+      `ALTER TABLE CompanyVehicleLocationLatest
+         MODIFY COLUMN locationLatestUniqueId VARCHAR(36) NOT NULL,
+         ADD UNIQUE KEY uq_companyVehLocLatest_uniqueId (locationLatestUniqueId)`,
+    );
+    logger.info(
+      "Migration: added CompanyVehicleLocationLatest id and uniqueId columns",
+    );
+  }
+
+  // Older tables stored companyUniqueId and vehicleUniqueId too. Read them
+  // from CompanyVehicle with a join instead, so drop the copies.
+  for (const tableName of [
+    "CompanyVehicleLocationLatest",
+    "CompanyVehicleLocationPoint",
+  ]) {
+    const legacyColumns = ["companyUniqueId", "vehicleUniqueId"];
+    const [cols] = await connection.query(
+      `SELECT column_name AS name FROM information_schema.columns
+        WHERE table_schema = ? AND table_name = ? AND column_name IN (?)`,
+      [dbName, tableName, legacyColumns],
+    );
+    if (!cols || cols.length === 0) continue;
+
+    const [fks] = await connection.query(
+      `SELECT DISTINCT constraint_name AS name
+         FROM information_schema.key_column_usage
+        WHERE table_schema = ? AND table_name = ?
+          AND referenced_table_name IS NOT NULL
+          AND column_name IN (?)`,
+      [dbName, tableName, legacyColumns],
+    );
+    for (const fk of fks || []) {
+      await connection.query(
+        `ALTER TABLE \`${tableName}\` DROP FOREIGN KEY \`${fk.name}\``,
+      );
+    }
+    const [indexes] = await connection.query(
+      `SELECT DISTINCT index_name AS name FROM information_schema.statistics
+        WHERE table_schema = ? AND table_name = ?
+          AND column_name IN (?) AND index_name <> 'PRIMARY'`,
+      [dbName, tableName, legacyColumns],
+    );
+    for (const idx of indexes || []) {
+      await connection.query(
+        `ALTER TABLE \`${tableName}\` DROP INDEX \`${idx.name}\``,
+      );
+    }
+    await connection.query(
+      `ALTER TABLE \`${tableName}\`
+         DROP COLUMN companyUniqueId,
+         DROP COLUMN vehicleUniqueId`,
+    );
+    logger.info(
+      `Migration: dropped legacy company/vehicle columns from ${tableName}`,
+    );
+  }
+};
+
+/**
  * Idempotent company income commission rate table migration. Fresh databases
  * get the same table from Database/schema/27_company_commission_rates.js.
  */
@@ -2246,6 +2335,7 @@ const runSchemaMigrations = async () => {
     await ensureCompanyFinanceTables(adminConnection);
     await ensureCompanyIncomeCommissionTable(adminConnection);
     await ensureTaxRateTable(adminConnection);
+    await ensureCompanyVehicleLocationTables(adminConnection);
     await adminConnection.query(companyBalancePostingDdl);
     await ensureCompanyFinanceExtensions(adminConnection);
     // Drop the redundant daily snapshot table from the earlier iteration if it

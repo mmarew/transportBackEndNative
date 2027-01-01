@@ -353,6 +353,7 @@ async function initSocket({ httpServer }) {
           journeyDecisionUniqueId: data?.journeyDecisionUniqueId,
           latitude: data?.latitude,
           longitude: data?.longitude,
+          placeName: data?.placeName || data?.description || null,
         });
 
         let delivered = false;
@@ -411,6 +412,7 @@ async function initSocket({ httpServer }) {
           journeyDecisionUniqueId: data?.journeyDecisionUniqueId,
           latitude: data?.latitude,
           longitude: data?.longitude,
+          placeName: data?.placeName || data?.description || null,
         });
 
         // Resolve the owning company from the payload or the journey decision.

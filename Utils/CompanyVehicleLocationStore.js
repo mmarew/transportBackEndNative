@@ -41,6 +41,7 @@ const isExpired = (record) => {
  * @param {number} args.longitude
  * @param {string} [args.journeyDecisionUniqueId]
  * @param {string} [args.recordedAt]
+ * @param {string|null} [args.placeName] - Place name resolved by the driver app.
  */
 const saveCompanyVehicleLocation = async ({
   companyVehicleUniqueId,
@@ -48,6 +49,7 @@ const saveCompanyVehicleLocation = async ({
   longitude,
   journeyDecisionUniqueId = null,
   recordedAt = null,
+  placeName = null,
 } = {}) => {
   try {
     if (!companyVehicleUniqueId) return;
@@ -56,12 +58,18 @@ const saveCompanyVehicleLocation = async ({
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
     if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return;
 
+    const normalizedPlaceName =
+      typeof placeName === "string" && placeName.trim()
+        ? placeName.trim().slice(0, 255)
+        : null;
+
     const now = Date.now();
     const record = {
       companyVehicleUniqueId,
       latitude: lat,
       longitude: lng,
       journeyDecisionUniqueId,
+      placeName: normalizedPlaceName,
       updatedAt: recordedAt || new Date(now).toISOString(),
       storedAt: now,
     };

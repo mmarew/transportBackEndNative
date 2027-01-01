@@ -318,6 +318,7 @@ const transitionLoadingStage = (stage) => async (body) => {
         journeyDecisionUniqueId: body.journeyDecisionUniqueId,
         latitude,
         longitude,
+        placeName: body?.placeName || body?.description || null,
       });
     } catch (locationRecordError) {
       logger.debug("Could not record company fleet location", {

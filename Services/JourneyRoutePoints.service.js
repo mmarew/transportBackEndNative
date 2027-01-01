@@ -78,11 +78,14 @@ exports.createJourneyRoutePoint = async (body, connection = null) => {
 
     await queryExecutor.query(sql, values);
     // Keep the company fleet vehicle's last position for the fleet map.
+    // The driver app resolves the place name (reverse geocode) and sends it as
+    // `description` (or `placeName`) so the backend makes no external calls.
     await recordCompanyVehicleLocationFromJourney({
       journeyDecisionUniqueId,
       latitude,
       longitude,
       recordedAt: currentDate(),
+      placeName: additionalData?.placeName || additionalData?.description || null,
     });
     // Send notification if shipper phone number is provided
     // Note: Notifications sent outside transaction to avoid blocking

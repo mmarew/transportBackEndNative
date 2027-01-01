@@ -10,6 +10,8 @@ const {
   assertCompanyManageAccess,
 } = require("./CompanyHelper.service");
 const { getData } = require("../CRUD/Read/ReadData");
+const locationStore = require("../Utils/CompanyVehicleLocationStore");
+const companyVehicleLocationService = require("./CompanyVehicleLocation.service");
 const {
   usersRoles,
   companyRoles,
@@ -19,6 +21,19 @@ const {
 
 // Fleet assignment is a dispatch action: owner, manager and dispatcher are
 // allowed; ordinary driver members are not.
+const EARTH_RADIUS_KM = 6371;
+const toRadians = (deg) => (deg * Math.PI) / 180;
+const distanceKmBetween = (lat1, lng1, lat2, lng2) => {
+  const dLat = toRadians(lat2 - lat1);
+  const dLng = toRadians(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRadians(lat1)) *
+      Math.cos(toRadians(lat2)) *
+      Math.sin(dLng / 2) ** 2;
+  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(a)));
+};
+
 const FLEET_MANAGER_ROLE_IDS = [
   companyRoles.ownerUniqueId,
   companyRoles.managerUniqueId,
@@ -711,8 +726,7 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
   const sortOrder =
     String(filters.sortOrder || "").toLowerCase() === "asc" ? "ASC" : "DESC";
   const orderBy = `ORDER BY ${sortColumn} ${sortOrder}`;
-  const result = await paginatedQuery(
-    `SELECT cv.*,
+  const baseSql = `SELECT cv.*,
             v.licensePlate, v.color,
             vt.vehicleTypeName, vt.carryingCapacity,
             tc.companyName, tc.companyPhone, tc.companyEmail, tc.companyAddress, tc.approvalStatus AS companyApprovalStatus,
@@ -778,8 +792,8 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
             ON vst.VehicleStatusTypeId = vs.VehicleStatusTypeId
            AND vst.VehicleStatusTypeDeletedAt IS NULL
      ${where}
-     ${orderBy}`,
-    `SELECT COUNT(DISTINCT cv.companyVehicleUniqueId) AS total FROM CompanyVehicle cv
+     ${orderBy}`;
+  const countSql = `SELECT COUNT(DISTINCT cv.companyVehicleUniqueId) AS total FROM CompanyVehicle cv
      JOIN Vehicle v ON cv.vehicleUniqueId = v.vehicleUniqueId
      JOIN VehicleTypes vt ON v.vehicleTypeUniqueId = vt.vehicleTypeUniqueId
      LEFT JOIN VehicleDriver vd
@@ -791,12 +805,44 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
            AND ur.roleId = ${usersRoles.driverRoleId}
            AND ur.userRoleDeletedAt IS NULL
      LEFT JOIN UserRoleStatusCurrent ursc ON ursc.userRoleId = ur.userRoleId
-     ${where}`,
-    params,
-    page,
-    limit,
-    offset,
-  );
+     ${where}`;
+
+  // Radius search needs the location of every candidate before paging, because
+  // the location lives in the live store, not in a SQL column.
+  let radiusKm = null;
+  let radiusLat = null;
+  let radiusLng = null;
+  if (filters.lat !== undefined && filters.lat !== null && filters.lat !== "" &&
+      filters.lng !== undefined && filters.lng !== null && filters.lng !== "") {
+    const lat = Number(filters.lat);
+    const lng = Number(filters.lng);
+    if (Number.isFinite(lat) && Number.isFinite(lng) &&
+        lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+      radiusLat = lat;
+      radiusLng = lng;
+      const requested = Number(filters.radiusKm);
+      radiusKm = Number.isFinite(requested)
+        ? Math.min(Math.max(requested, 0.1), 200)
+        : 30;
+    }
+  }
+  const radiusActive = radiusKm !== null;
+
+  const result = radiusActive
+    ? await (async () => {
+        const [rows] = await db().query(baseSql, params);
+        return {
+          message: "Query results fetched",
+          data: rows || [],
+          pagination: {
+            currentPage: page,
+            limit,
+            totalItems: 0,
+            totalPages: 1,
+          },
+        };
+      })()
+    : await paginatedQuery(baseSql, countSql, params, page, limit, offset);
 
   result.data = (result.data || []).map(
     ({
@@ -827,6 +873,7 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
       `SELECT cba.vehicleUniqueId,
               cba.assignmentStatus AS tripAssignmentStatus,
               cba.assignmentUpdatedAt AS tripUpdatedAt,
+              cba.journeyDecisionUniqueId AS tripJourneyDecisionUniqueId,
               sr.journeyStatusId     AS tripJourneyStatusId,
               js.journeyStatusName   AS tripJourneyStatusName
          FROM CompanyBidVehicleAssignment cba
@@ -844,6 +891,98 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
         tripsByVehicle.set(trip.vehicleUniqueId, trip);
       }
     }
+  }
+
+  // Latest driver location per fleet vehicle. Read the durable location table
+  // first. Fall back to the short-lived store and then to the latest
+  // JourneyRoutePoints row for the active trip.
+  const locationByCompanyVehicle = new Map();
+  const tripJourneyIds = [];
+  const fleetLocationIds = (result.data || [])
+    .map((row) => row.companyVehicleUniqueId)
+    .filter(Boolean);
+  const latestLocations =
+    await companyVehicleLocationService.getLatestCompanyVehicleLocations(
+      fleetLocationIds,
+    );
+  for (const row of result.data || []) {
+    const id = row.companyVehicleUniqueId;
+    if (!id) continue;
+    const latest = latestLocations.get(id);
+    if (latest) {
+      locationByCompanyVehicle.set(id, {
+        latitude: Number(latest.latitude),
+        longitude: Number(latest.longitude),
+        updatedAt: latest.updatedAt,
+        placeName: latest.placeName || null,
+      });
+    }
+  }
+  for (const row of result.data || []) {
+    const id = row.companyVehicleUniqueId;
+    if (!id || locationByCompanyVehicle.has(id)) continue;
+    const record = await locationStore.getCompanyVehicleLocation(id);
+    if (record) {
+      locationByCompanyVehicle.set(id, {
+        latitude: Number(record.latitude),
+        longitude: Number(record.longitude),
+        updatedAt: record.updatedAt,
+        placeName: record.placeName || null,
+      });
+      continue;
+    }
+    const trip = tripsByVehicle.get(row.vehicleUniqueId);
+    if (trip?.tripJourneyDecisionUniqueId) {
+      tripJourneyIds.push(trip.tripJourneyDecisionUniqueId);
+    }
+  }
+
+  if (tripJourneyIds.length > 0) {
+    const uniqueJourneyIds = [...new Set(tripJourneyIds)];
+    const [pointRows] = await db().query(
+      `SELECT jrp.journeyDecisionUniqueId, jrp.latitude, jrp.longitude, jrp.timestamp
+         FROM JourneyRoutePoints jrp
+         JOIN (
+           SELECT journeyDecisionUniqueId, MAX(pointId) AS maxPointId
+             FROM JourneyRoutePoints
+            WHERE journeyDecisionUniqueId IN (?)
+              AND journeyRoutePointsDeletedAt IS NULL
+            GROUP BY journeyDecisionUniqueId
+         ) latest ON latest.maxPointId = jrp.pointId`,
+      [uniqueJourneyIds],
+    );
+    const pointByJourney = new Map(
+      (pointRows || []).map((p) => [p.journeyDecisionUniqueId, p]),
+    );
+    for (const row of result.data || []) {
+      if (locationByCompanyVehicle.has(row.companyVehicleUniqueId)) continue;
+      const trip = tripsByVehicle.get(row.vehicleUniqueId);
+      const point = trip?.tripJourneyDecisionUniqueId
+        ? pointByJourney.get(trip.tripJourneyDecisionUniqueId)
+        : null;
+      if (point) {
+        locationByCompanyVehicle.set(row.companyVehicleUniqueId, {
+          latitude: Number(point.latitude),
+          longitude: Number(point.longitude),
+          updatedAt: point.timestamp,
+        });
+      }
+    }
+  }
+
+  const lastLocationByCompanyVehicle = new Map();
+  for (const [id, loc] of locationByCompanyVehicle.entries()) {
+    const updatedMs = new Date(loc.updatedAt).getTime();
+    const stale =
+      !Number.isFinite(updatedMs) ||
+      Date.now() - updatedMs > locationStore.STALE_AFTER_MS;
+    lastLocationByCompanyVehicle.set(id, {
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      updatedAt: loc.updatedAt,
+      stale,
+      placeName: loc.placeName || null,
+    });
   }
 
   const today = new Date();
@@ -870,8 +1009,41 @@ exports.getCompanyVehicles = async (filters = {}, user = {}) => {
         !trip &&
         !serviceDue,
       lastActivityAt: trip?.tripUpdatedAt || row.companyVehicleUpdatedAt || null,
+      lastLocation:
+        lastLocationByCompanyVehicle.get(row.companyVehicleUniqueId) || null,
     };
   });
+
+  if (radiusActive) {
+    // Keep only vehicles with a known location inside the radius, nearest first.
+    result.data = result.data
+      .map((row) => {
+        const loc = row.lastLocation;
+        if (!loc) return null;
+        const distanceKm = distanceKmBetween(
+          radiusLat,
+          radiusLng,
+          loc.latitude,
+          loc.longitude,
+        );
+        if (distanceKm > radiusKm) return null;
+        return {
+          ...row,
+          distanceKm: Math.round(distanceKm * 10) / 10,
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.distanceKm - b.distanceKm);
+
+    const total = result.data.length;
+    result.data = result.data.slice(offset, offset + limit);
+    result.pagination = {
+      currentPage: page,
+      limit,
+      totalItems: total,
+      totalPages: Math.ceil(total / limit) || 1,
+    };
+  }
 
   return result;
 };
