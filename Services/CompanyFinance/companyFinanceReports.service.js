@@ -65,6 +65,206 @@ const mergeProfitability = (incomeRows, expenseRows, idKey, labelKey) => {
   );
 };
 
+const addEntityFilter = (where, params, column, id) =>
+  id
+    ? { where: `${where} AND ${column} = ?`, params: [...params, id] }
+    : { where, params };
+
+const addLikeFilter = (filter, column, value) =>
+  value
+    ? {
+        where: `${filter.where} AND LOWER(${column}) LIKE ?`,
+        params: [...filter.params, `%${value.trim().toLowerCase()}%`],
+      }
+    : filter;
+
+const addDriverSearchFilter = (filter, value) => {
+  if (!value) return filter;
+  const searchPattern = `%${value.trim().toLowerCase()}%`;
+  return {
+    where: `${filter.where} AND (
+      LOWER(COALESCE(u.fullName, '')) LIKE ?
+      OR LOWER(COALESCE(u.phoneNumber, '')) LIKE ?
+    )`,
+    params: [...filter.params, searchPattern, searchPattern],
+  };
+};
+
+const getProfitabilityBreakdowns = async (
+  filters,
+  incomeWhere,
+  incomeParams,
+  expenseWhere,
+  expenseParams,
+) => {
+  const requested = filters.breakdown;
+  const result = {};
+
+  if (!requested || requested === "byVehicle") {
+    const incomeFilter = addLikeFilter(
+      addEntityFilter(
+        incomeWhere,
+        incomeParams,
+        "i.vehicleUniqueId",
+        filters.vehicleUniqueId,
+      ),
+      "v.licensePlate",
+      filters.licensePlate,
+    );
+    const expenseFilter = addLikeFilter(
+      addEntityFilter(
+        expenseWhere,
+        expenseParams,
+        "e.vehicleUniqueId",
+        filters.vehicleUniqueId,
+      ),
+      "v.licensePlate",
+      filters.licensePlate,
+    );
+    const [incomeRows] = await db().query(
+      `SELECT i.vehicleUniqueId AS id, v.licensePlate AS label,
+              COALESCE(SUM(i.companyIncomeAmount), 0) AS amount
+         FROM CompanyIncome i
+         LEFT JOIN Vehicle v ON v.vehicleUniqueId = i.vehicleUniqueId
+        WHERE ${incomeFilter.where} AND i.settlementStatus = 'SETTLED'
+        GROUP BY i.vehicleUniqueId, v.licensePlate`,
+      incomeFilter.params,
+    );
+    const [expenseRows] = await db().query(
+      `SELECT e.vehicleUniqueId AS id, v.licensePlate AS label,
+              COALESCE(SUM(e.amount), 0) AS amount
+         FROM CompanyExpense e
+         LEFT JOIN Vehicle v ON v.vehicleUniqueId = e.vehicleUniqueId
+        WHERE ${expenseFilter.where}
+        GROUP BY e.vehicleUniqueId, v.licensePlate`,
+      expenseFilter.params,
+    );
+    result.byVehicle = mergeProfitability(
+      incomeRows,
+      expenseRows,
+      "id",
+      "label",
+    );
+  }
+
+  if (!requested || requested === "byDriver") {
+    const incomeFilter = addDriverSearchFilter(
+      addEntityFilter(
+        incomeWhere,
+        incomeParams,
+        "i.driverUserUniqueId",
+        filters.driverUserUniqueId,
+      ),
+      filters.driverSearch,
+    );
+    const expenseFilter = addDriverSearchFilter(
+      addEntityFilter(
+        expenseWhere,
+        expenseParams,
+        "e.driverUserUniqueId",
+        filters.driverUserUniqueId,
+      ),
+      filters.driverSearch,
+    );
+    const [incomeRows] = await db().query(
+      `SELECT i.driverUserUniqueId AS id,
+              COALESCE(NULLIF(u.fullName, ''), u.phoneNumber) AS label,
+              COALESCE(SUM(i.companyIncomeAmount), 0) AS amount
+         FROM CompanyIncome i
+         LEFT JOIN Users u ON u.userUniqueId = i.driverUserUniqueId
+        WHERE ${incomeFilter.where} AND i.settlementStatus = 'SETTLED'
+        GROUP BY i.driverUserUniqueId, u.fullName, u.phoneNumber`,
+      incomeFilter.params,
+    );
+    const [expenseRows] = await db().query(
+      `SELECT e.driverUserUniqueId AS id,
+              COALESCE(NULLIF(u.fullName, ''), u.phoneNumber) AS label,
+              COALESCE(SUM(e.amount), 0) AS amount
+         FROM CompanyExpense e
+         LEFT JOIN Users u ON u.userUniqueId = e.driverUserUniqueId
+        WHERE ${expenseFilter.where}
+        GROUP BY e.driverUserUniqueId, u.fullName, u.phoneNumber`,
+      expenseFilter.params,
+    );
+    result.byDriver = mergeProfitability(
+      incomeRows,
+      expenseRows,
+      "id",
+      "label",
+    );
+  }
+
+  if (!requested || requested === "byJourney") {
+    const incomeFilter = addEntityFilter(
+      incomeWhere,
+      incomeParams,
+      "i.journeyUniqueId",
+      filters.journeyUniqueId,
+    );
+    const expenseFilter = addEntityFilter(
+      expenseWhere,
+      expenseParams,
+      "e.journeyUniqueId",
+      filters.journeyUniqueId,
+    );
+    const [incomeRows] = await db().query(
+      `SELECT i.journeyUniqueId AS id,
+              CASE
+                WHEN srb.batchId IS NOT NULL AND sr.shipperRequestId IS NOT NULL
+                  THEN CONCAT(srb.batchId, '/', sr.shipperRequestId)
+                WHEN srb.batchId IS NOT NULL THEN CAST(srb.batchId AS CHAR)
+                WHEN sr.shipperRequestId IS NOT NULL THEN CAST(sr.shipperRequestId AS CHAR)
+                ELSE CONCAT(i.journeyUniqueId, '')
+              END AS label,
+              COALESCE(SUM(i.companyIncomeAmount), 0) AS amount
+         FROM CompanyIncome i
+         LEFT JOIN Journey j ON j.journeyUniqueId = i.journeyUniqueId
+           AND j.journeyDeletedAt IS NULL
+         LEFT JOIN JourneyDecisions jd
+           ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
+         LEFT JOIN ShipperRequest sr
+           ON sr.shipperRequestId = jd.shipperRequestId
+         LEFT JOIN ShipperRequestBatch srb
+           ON srb.batchUniqueId = sr.shipperRequestBatchUniqueId
+        WHERE ${incomeFilter.where} AND i.settlementStatus = 'SETTLED'
+          AND i.journeyUniqueId IS NOT NULL
+        GROUP BY i.journeyUniqueId, srb.batchId, sr.shipperRequestId`,
+      incomeFilter.params,
+    );
+    const [expenseRows] = await db().query(
+      `SELECT e.journeyUniqueId AS id,
+              CASE
+                WHEN srb.batchId IS NOT NULL AND sr.shipperRequestId IS NOT NULL
+                  THEN CONCAT(srb.batchId, '/', sr.shipperRequestId)
+                WHEN srb.batchId IS NOT NULL THEN CAST(srb.batchId AS CHAR)
+                WHEN sr.shipperRequestId IS NOT NULL THEN CAST(sr.shipperRequestId AS CHAR)
+                ELSE CONCAT(e.journeyUniqueId, '')
+              END AS label,
+              COALESCE(SUM(e.amount), 0) AS amount
+         FROM CompanyExpense e
+         LEFT JOIN Journey j ON j.journeyUniqueId = e.journeyUniqueId
+           AND j.journeyDeletedAt IS NULL
+         LEFT JOIN JourneyDecisions jd
+           ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
+         LEFT JOIN ShipperRequest sr
+           ON sr.shipperRequestId = jd.shipperRequestId
+         LEFT JOIN ShipperRequestBatch srb
+           ON srb.batchUniqueId = sr.shipperRequestBatchUniqueId
+        WHERE ${expenseFilter.where} AND e.journeyUniqueId IS NOT NULL
+        GROUP BY e.journeyUniqueId, srb.batchId, sr.shipperRequestId`,
+      expenseFilter.params,
+    );
+    result.byJourney = mergeProfitability(
+      incomeRows,
+      expenseRows,
+      "id",
+      "label",
+    );
+  }
+
+  return result;
+};
+
 const getFinanceReports = async (filters = {}, user) => {
   const finance = lazyFinance();
   const companyUniqueId = await finance.resolveCompanyUniqueIdForUser(
@@ -87,6 +287,27 @@ const getFinanceReports = async (filters = {}, user) => {
     ...expenseRange.conditions,
   ].join(" AND ");
   const expenseParams = [companyUniqueId, ...expenseRange.params];
+
+  const profitability = await getProfitabilityBreakdowns(
+    filters,
+    incomeWhere,
+    incomeParams,
+    expenseWhere,
+    expenseParams,
+  );
+  if (filters.breakdown) {
+    return {
+      message: "success",
+      data: {
+        companyUniqueId,
+        fromDate: formatDate(filters.fromDate),
+        toDate: formatDate(filters.toDate),
+        currency: "ETB",
+        breakdown: filters.breakdown,
+        profitability,
+      },
+    };
+  }
 
   const receiptRange = buildRange(filters, "COALESCE(jr.issuedAt, jr.createdAt)");
   const receiptWhere = [
@@ -170,92 +391,6 @@ const getFinanceReports = async (filters = {}, user) => {
     [companyUniqueId],
   );
 
-  const [incomeByVehicle] = await db().query(
-    `SELECT i.vehicleUniqueId AS id, v.licensePlate AS label,
-            COALESCE(SUM(i.companyIncomeAmount), 0) AS amount
-       FROM CompanyIncome i
-       LEFT JOIN Vehicle v ON v.vehicleUniqueId = i.vehicleUniqueId
-      WHERE ${incomeWhere} AND i.settlementStatus = 'SETTLED'
-      GROUP BY i.vehicleUniqueId, v.licensePlate`,
-    incomeParams,
-  );
-  const [expenseByVehicle] = await db().query(
-    `SELECT e.vehicleUniqueId AS id, v.licensePlate AS label,
-            COALESCE(SUM(e.amount), 0) AS amount
-       FROM CompanyExpense e
-       LEFT JOIN Vehicle v ON v.vehicleUniqueId = e.vehicleUniqueId
-      WHERE ${expenseWhere}
-      GROUP BY e.vehicleUniqueId, v.licensePlate`,
-    expenseParams,
-  );
-  const [incomeByDriver] = await db().query(
-    `SELECT i.driverUserUniqueId AS id,
-            COALESCE(NULLIF(u.fullName, ''), u.phoneNumber) AS label,
-            COALESCE(SUM(i.companyIncomeAmount), 0) AS amount
-       FROM CompanyIncome i
-       LEFT JOIN Users u ON u.userUniqueId = i.driverUserUniqueId
-      WHERE ${incomeWhere} AND i.settlementStatus = 'SETTLED'
-      GROUP BY i.driverUserUniqueId, u.fullName, u.phoneNumber`,
-    incomeParams,
-  );
-  const [expenseByDriver] = await db().query(
-    `SELECT e.driverUserUniqueId AS id,
-            COALESCE(NULLIF(u.fullName, ''), u.phoneNumber) AS label,
-            COALESCE(SUM(e.amount), 0) AS amount
-       FROM CompanyExpense e
-       LEFT JOIN Users u ON u.userUniqueId = e.driverUserUniqueId
-      WHERE ${expenseWhere}
-      GROUP BY e.driverUserUniqueId, u.fullName, u.phoneNumber`,
-    expenseParams,
-  );
-  const [incomeByJourney] = await db().query(
-    `SELECT i.journeyUniqueId AS id,
-            CASE
-              WHEN srb.batchId IS NOT NULL AND sr.shipperRequestId IS NOT NULL
-                THEN CONCAT(srb.batchId, '/', sr.shipperRequestId)
-              WHEN srb.batchId IS NOT NULL THEN CAST(srb.batchId AS CHAR)
-              WHEN sr.shipperRequestId IS NOT NULL THEN CAST(sr.shipperRequestId AS CHAR)
-              ELSE CONCAT(i.journeyUniqueId, '')
-            END AS label,
-            COALESCE(SUM(i.companyIncomeAmount), 0) AS amount
-       FROM CompanyIncome i
-       LEFT JOIN Journey j ON j.journeyUniqueId = i.journeyUniqueId
-         AND j.journeyDeletedAt IS NULL
-       LEFT JOIN JourneyDecisions jd
-         ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
-       LEFT JOIN ShipperRequest sr
-         ON sr.shipperRequestId = jd.shipperRequestId
-       LEFT JOIN ShipperRequestBatch srb
-         ON srb.batchUniqueId = sr.shipperRequestBatchUniqueId
-      WHERE ${incomeWhere} AND i.settlementStatus = 'SETTLED'
-        AND i.journeyUniqueId IS NOT NULL
-      GROUP BY i.journeyUniqueId, srb.batchId, sr.shipperRequestId`,
-    incomeParams,
-  );
-  const [expenseByJourney] = await db().query(
-    `SELECT e.journeyUniqueId AS id,
-            CASE
-              WHEN srb.batchId IS NOT NULL AND sr.shipperRequestId IS NOT NULL
-                THEN CONCAT(srb.batchId, '/', sr.shipperRequestId)
-              WHEN srb.batchId IS NOT NULL THEN CAST(srb.batchId AS CHAR)
-              WHEN sr.shipperRequestId IS NOT NULL THEN CAST(sr.shipperRequestId AS CHAR)
-              ELSE CONCAT(e.journeyUniqueId, '')
-            END AS label,
-            COALESCE(SUM(e.amount), 0) AS amount
-       FROM CompanyExpense e
-       LEFT JOIN Journey j ON j.journeyUniqueId = e.journeyUniqueId
-         AND j.journeyDeletedAt IS NULL
-       LEFT JOIN JourneyDecisions jd
-         ON jd.journeyDecisionUniqueId = j.journeyDecisionUniqueId
-       LEFT JOIN ShipperRequest sr
-         ON sr.shipperRequestId = jd.shipperRequestId
-       LEFT JOIN ShipperRequestBatch srb
-         ON srb.batchUniqueId = sr.shipperRequestBatchUniqueId
-      WHERE ${expenseWhere} AND e.journeyUniqueId IS NOT NULL
-      GROUP BY e.journeyUniqueId, srb.batchId, sr.shipperRequestId`,
-    expenseParams,
-  );
-
   const incomeTotals = incomeTotalsRows?.[0] || {};
   const accrued = accruedRows?.[0] || {};
   const expenseTotals = expenseTotalsRows?.[0] || {};
@@ -318,16 +453,7 @@ const getFinanceReports = async (filters = {}, user) => {
       count: Number(row.count || 0),
       amount: money(row.amount),
     })),
-    profitability: {
-      byVehicle: mergeProfitability(
-        incomeByVehicle,
-        expenseByVehicle,
-        "id",
-        "label",
-      ),
-      byDriver: mergeProfitability(incomeByDriver, expenseByDriver, "id", "label"),
-      byJourney: mergeProfitability(incomeByJourney, expenseByJourney, "id", "label"),
-    },
+    profitability,
   };
 
   return { message: "success", data: report };
@@ -340,8 +466,14 @@ const csvEscape = (value) => {
 };
 
 const exportFinanceReportCsv = async (filters = {}, user) => {
-  const finance = lazyFinance();
-  const { data: report } = await getFinanceReports(filters, user);
+  const { data: report } = await getFinanceReports(
+    {
+      companyUniqueId: filters.companyUniqueId,
+      fromDate: filters.fromDate,
+      toDate: filters.toDate,
+    },
+    user,
+  );
   const rows = [];
   const push = (...cells) => rows.push(cells.map(csvEscape).join(","));
 

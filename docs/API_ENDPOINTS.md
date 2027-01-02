@@ -364,6 +364,11 @@
 - POST EP.ROUTER.MARK_SUPPORTER_PAYOUT_PAID
 - POST EP.ROUTER.REVERSE_INCOME
 - GET EP.ROUTER.GET_REPORT
+  - Optional `breakdown=byVehicle|byDriver|byJourney` returns only that profitability breakdown.
+  - `vehicleUniqueId`, `driverUserUniqueId`, or `journeyUniqueId` can further filter the selected breakdown by UUIDv4.
+  - `licensePlate` searches vehicle profitability labels (case-insensitive partial match) when `breakdown=byVehicle`.
+  - `driverSearch` searches driver names and phone numbers (case-insensitive partial match) when `breakdown=byDriver`; use `driverUserUniqueId` for an exact UUID.
+  - Without `breakdown`, the endpoint returns the complete finance report.
 - GET EP.ROUTER.EXPORT_REPORT
 - GET EP.ROUTER.LIST_AUDIT_LOGS
 - GET EP.ROUTER.GET_PERIOD_LOCK

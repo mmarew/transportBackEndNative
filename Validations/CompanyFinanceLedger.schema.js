@@ -3,6 +3,8 @@
 const Joi = require("joi");
 const { uuidSchema } = require("../Middleware/Validator");
 
+const LICENSE_PLATE_MAX = 50;
+const DRIVER_SEARCH_MAX = 150;
 const typeRef = Joi.alternatives().try(uuidSchema, Joi.string().trim().min(2).max(80));
 
 const listQuery = Joi.object({
@@ -200,6 +202,32 @@ exports.listReportsQuery = Joi.object({
   companyUniqueId: uuidSchema.optional(),
   fromDate: Joi.date().iso().optional(),
   toDate: Joi.date().iso().optional(),
+  breakdown: Joi.string().valid("byVehicle", "byDriver", "byJourney").optional(),
+  vehicleUniqueId: Joi.when("breakdown", {
+    is: "byVehicle",
+    then: uuidSchema.optional(),
+    otherwise: Joi.forbidden(),
+  }),
+  licensePlate: Joi.when("breakdown", {
+    is: "byVehicle",
+    then: Joi.string().trim().max(LICENSE_PLATE_MAX).optional(),
+    otherwise: Joi.forbidden(),
+  }),
+  driverUserUniqueId: Joi.when("breakdown", {
+    is: "byDriver",
+    then: uuidSchema.optional(),
+    otherwise: Joi.forbidden(),
+  }),
+  driverSearch: Joi.when("breakdown", {
+    is: "byDriver",
+    then: Joi.string().trim().max(DRIVER_SEARCH_MAX).optional(),
+    otherwise: Joi.forbidden(),
+  }),
+  journeyUniqueId: Joi.when("breakdown", {
+    is: "byJourney",
+    then: uuidSchema.optional(),
+    otherwise: Joi.forbidden(),
+  }),
 });
 
 exports.listAuditLogsQuery = listQuery.keys({
