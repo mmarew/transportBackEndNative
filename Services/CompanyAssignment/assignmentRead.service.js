@@ -48,27 +48,41 @@ exports.getAssignments = async (filters = {}) => {
     user?.roleId === usersRoles.adminRoleId ||
     user?.roleId === usersRoles.supperAdminRoleId;
 
-  // Security: when scoped to a specific bid request, ensure the caller is an
-  // active member of the company that owns that bid request. Non-members
-  // (e.g. drivers) are restricted to their own assignment rows only.
+  // When scoped to a bid, allow its owning shipper or active company members
+  // to read assignments. Other callers (e.g. drivers) stay restricted to their
+  // own assignment rows.
   let isCompanyMember = false;
+  let isShipperOwner = false;
   if (user && !isPlatformAdmin) {
     if (filters.companyBidRequestUniqueId) {
       const [[bid]] = await db().query(
-        "SELECT companyUniqueId FROM CompanyBidRequest WHERE companyBidRequestUniqueId = ? AND companyBidRequestDeletedAt IS NULL LIMIT 1",
+        `SELECT cbr.companyUniqueId, srb.shipperUserUniqueId
+           FROM CompanyBidRequest cbr
+           INNER JOIN ShipperRequestBatch srb
+             ON srb.batchUniqueId = cbr.shipperRequestBatchUniqueId
+            AND srb.batchDeletedAt IS NULL
+          WHERE cbr.companyBidRequestUniqueId = ?
+            AND cbr.companyBidRequestDeletedAt IS NULL
+          LIMIT 1`,
         [filters.companyBidRequestUniqueId],
       );
       if (!bid) {
         throw new AppError("Bid not found", AppError.NOT_FOUND);
       }
-      const [rows] = await db().query(
-        `SELECT 1 FROM CompanyMembership
-          WHERE userUniqueId = ? AND companyUniqueId = ?
-            AND membershipStatus = 'active' AND membershipDeletedAt IS NULL
-          LIMIT 1`,
-        [user.userUniqueId, bid.companyUniqueId],
-      );
-      isCompanyMember = !!(rows && rows.length > 0);
+      isShipperOwner =
+        user.roleId === usersRoles.shipperRoleId &&
+        bid.shipperUserUniqueId === user.userUniqueId;
+
+      if (!isShipperOwner) {
+        const [rows] = await db().query(
+          `SELECT 1 FROM CompanyMembership
+            WHERE userUniqueId = ? AND companyUniqueId = ?
+              AND membershipStatus = 'active' AND membershipDeletedAt IS NULL
+            LIMIT 1`,
+          [user.userUniqueId, bid.companyUniqueId],
+        );
+        isCompanyMember = !!(rows && rows.length > 0);
+      }
     } else {
       const [rows] = await db().query(
         `SELECT 1 FROM CompanyMembership
@@ -81,8 +95,9 @@ exports.getAssignments = async (filters = {}) => {
     }
   }
 
-  // Non-admin, non-company-member callers (drivers) may only see their own rows.
-  if (user && !isPlatformAdmin && !isCompanyMember) {
+  // Non-admins who are neither the owning shipper nor company members
+  // (including drivers) may only see their own rows.
+  if (user && !isPlatformAdmin && !isCompanyMember && !isShipperOwner) {
     filters.driverUserUniqueId = user.userUniqueId;
   }
   const { page, limit, offset } = paginate(filters);

@@ -34,4 +34,4 @@ Maps each status category from `verifyShipperStatus` `totalRecords` to the exist
 |---|---|---|
 | All slots | `requestMode=company_target` | `GET /api/user/getShipperRequest4allOrSingleUser?requestMode=company_target` |
 | Per batch | filter by batch | `GET /api/user/getShipperRequest4allOrSingleUser?shipperRequestBatchId={batchUniqueId}` |
-| With assignment detail | per won batch | `GET /api/company/assignments?shipperRequestBatchId={batchUniqueId}` |
+| With assignment detail | per won batch | `GET /api/company/assignments?companyBidRequestUniqueId={companyBidRequestUniqueId}` |
