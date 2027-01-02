@@ -112,7 +112,8 @@ Super Admin sets tariff rates per vehicle type: POST /api/admin/tariffRateForVeh
 | ------------------------------- | ---------------------------------------- |
 | Create Admin users              | POST /api/auth/createUserByAdmin         |
 | Manage user statuses            | GET/PATCH /api/admin/userRoleStatus      |
-| Manage vehicle types            | GET/POST/PATCH /api/admin/vehicleTypes   |
+| Read vehicle types (any signed-in user) | GET /api/admin/vehicleTypes       |
+| Manage vehicle types (platform admins)  | POST/PUT/DELETE /api/admin/vehicleTypes |
 | Set tariff rates                | POST /api/admin/tariffRateForVehicleType |
 | Ban/unban any user              | POST /api/admin/bannedUsers              |
 | Review and decide delinquencies | POST /api/admin/userDelinquencyDecisions |

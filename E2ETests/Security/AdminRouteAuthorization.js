@@ -206,13 +206,25 @@ const runAdminRouteAuthorizationTests = async () => {
     }
   }
 
-  // Vehicle types on the admin surface are admin-only (CWE-862). Non-admin
-  // clients use /api/users/vehicleTypes for reference data.
-  try {
-    await callGet("/api/admin/vehicleTypes", shipperToken, [401, 403]);
-    report.pass("shipper denied on GET /api/admin/vehicleTypes");
-  } catch (error) {
-    report.fail("shipper denied on GET /api/admin/vehicleTypes", error.message);
+  // Vehicle types are non-sensitive reference data; all authenticated roles
+  // can read them through the admin-mounted endpoint.
+  const vehicleTypeReaders = [
+    ["shipper", usersData?.shipper?.token],
+    ["driver", usersData?.driver?.token],
+    ["company admin", usersData?.companyAdmin?.token],
+    ["queue admin", usersData?.queueOrgAdmin?.token],
+  ];
+  for (const [role, token] of vehicleTypeReaders) {
+    if (!token) {
+      report.skip(`${role} can read /api/admin/vehicleTypes`, "token unavailable");
+      continue;
+    }
+    try {
+      await callGet("/api/admin/vehicleTypes", token, [200]);
+      report.pass(`${role} can read /api/admin/vehicleTypes`);
+    } catch (error) {
+      report.fail(`${role} can read /api/admin/vehicleTypes`, error.message);
+    }
   }
 
   // Writes on the admin surface are admin-only even for routes that previously
@@ -236,6 +248,13 @@ const runAdminRouteAuthorizationTests = async () => {
       method: "DELETE",
       path: "/api/admin/vehicleTypes/00000000-0000-4000-8000-000000000000",
       token: shipperToken,
+      allowed: [401, 403],
+    },
+    {
+      method: "PUT",
+      path: "/api/admin/vehicleTypes/00000000-0000-4000-8000-000000000000",
+      token: shipperToken,
+      body: {},
       allowed: [401, 403],
     },
     {

@@ -230,12 +230,23 @@ describe("central /api/admin authorization gate (CWE-862)", () => {
     expect(verifyTokenOfAxios).not.toHaveBeenCalled();
   });
 
-  it("requires an admin to read vehicle-type reference data", () => {
-    const next = runGuard(buildReq({ method: "GET", urlPath: "/vehicleTypes" }));
+  it("allows any authenticated user to read vehicle-type reference data", () => {
+    const allowedRoleIds = [1, 2, 7, 11];
+    let roleId;
+    verifyTokenOfAxios.mockImplementation((req, res, next) => {
+      req.user = { roleId };
+      next();
+    });
 
-    expect(verifyTokenOfAxios).toHaveBeenCalledTimes(1);
-    expect(verifyAdminsIdentity).toHaveBeenCalledTimes(1);
-    expect(next).toHaveBeenCalledWith();
+    for (roleId of allowedRoleIds) {
+      const next = runGuard(
+        buildReq({ method: "GET", urlPath: "/vehicleTypes" }),
+      );
+      expect(next).toHaveBeenCalledWith();
+    }
+
+    expect(verifyTokenOfAxios).toHaveBeenCalledTimes(allowedRoleIds.length);
+    expect(verifyAdminsIdentity).not.toHaveBeenCalled();
   });
 
   it("still requires an admin to write vehicle-type reference data", () => {
