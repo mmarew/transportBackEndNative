@@ -397,10 +397,52 @@ const getVehicleDrivers = async (filters = {}) => {
     SELECT 
       vd.*, 
       v.vehicleTypeUniqueId, v.licensePlate, v.color,
-      vt.*
+      vt.*,
+      vo.ownerUniqueId,
+      vo.roleId AS vehicleOwnerRoleId,
+      ownerUser.fullName AS ownerUserFullName,
+      ownerUser.phoneNumber AS ownerUserPhoneNumber,
+      ownerCompany.companyName AS ownerCompanyName,
+      ownerCompany.companyPhone AS ownerCompanyPhone,
+      ownerCompany.companyEmail AS ownerCompanyEmail,
+      fleetCompany.companyUniqueId AS companyUniqueId,
+      fleetCompany.companyName AS companyName,
+      fleetCompany.companyPhone AS companyPhone
     FROM VehicleDriver vd
     LEFT JOIN   Vehicle v ON vd.vehicleUniqueId = v.vehicleUniqueId
     LEFT JOIN VehicleTypes vt ON v.   vehicleTypeUniqueId = vt.vehicleTypeUniqueId
+    LEFT JOIN VehicleOwnership vo
+      ON vo.ownershipId = (
+        SELECT activeOwnership.ownershipId
+        FROM VehicleOwnership activeOwnership
+        WHERE activeOwnership.vehicleUniqueId = v.vehicleUniqueId
+          AND activeOwnership.ownershipEndDate IS NULL
+          AND activeOwnership.vehicleOwnershipDeletedAt IS NULL
+        ORDER BY activeOwnership.ownershipStartDate DESC,
+                 activeOwnership.ownershipId DESC
+        LIMIT 1
+      )
+    LEFT JOIN Users ownerUser
+      ON ownerUser.userUniqueId = vo.ownerUniqueId
+      AND vo.roleId IN (${usersRoles.driverRoleId}, ${usersRoles.vehicleOwnerRoleId})
+    LEFT JOIN TransportCompany ownerCompany
+      ON ownerCompany.companyUniqueId = vo.ownerUniqueId
+      AND vo.roleId = ${usersRoles.companyRoleId}
+      AND ownerCompany.isDeleted = 0
+    LEFT JOIN CompanyVehicle activeFleet
+      ON activeFleet.companyVehicleUniqueId = (
+        SELECT currentFleet.companyVehicleUniqueId
+        FROM CompanyVehicle currentFleet
+        WHERE currentFleet.vehicleUniqueId = v.vehicleUniqueId
+          AND currentFleet.companyVehicleDeletedAt IS NULL
+          AND currentFleet.assignmentEndDate IS NULL
+        ORDER BY currentFleet.assignmentStartDate DESC,
+                 currentFleet.companyVehicleCreatedAt DESC
+        LIMIT 1
+      )
+    LEFT JOIN TransportCompany fleetCompany
+      ON fleetCompany.companyUniqueId = activeFleet.companyUniqueId
+      AND fleetCompany.isDeleted = 0
     ${whereClause}
     ORDER BY ${safeSortBy} ${safeSortOrder}
     LIMIT ? OFFSET ?
@@ -420,11 +462,37 @@ const getVehicleDrivers = async (filters = {}) => {
 
   return {
     message: "Vehicle driver operation completed",
-    data: (rows || []).map((row) => ({
-      ...row,
-      // Legacy alias kept so existing clients do not break.
-      assignmentStatus: row.driverLinkStatus,
-    })),
+    data: (rows || []).map((row) => {
+      const ownerRoleId = Number(row.vehicleOwnerRoleId);
+      const isCompanyOwner = ownerRoleId === usersRoles.companyRoleId;
+      const ownerType = isCompanyOwner
+        ? "company"
+        : ownerRoleId === usersRoles.driverRoleId
+          ? "driver"
+          : ownerRoleId === usersRoles.vehicleOwnerRoleId
+            ? "otherindividual"
+            : "unknown";
+
+      return {
+        ...row,
+        ownerType,
+        ownerFullName: isCompanyOwner
+          ? row.ownerCompanyName
+          : row.ownerUserFullName,
+        ownerPhoneNumber: isCompanyOwner
+          ? row.ownerCompanyPhone
+          : row.ownerUserPhoneNumber,
+        ownerCompanyName: isCompanyOwner ? row.ownerCompanyName : null,
+        ownerCompanyPhone: isCompanyOwner ? row.ownerCompanyPhone : null,
+        ownerCompanyEmail: isCompanyOwner ? row.ownerCompanyEmail : null,
+        companyName:
+          row.companyName || (isCompanyOwner ? row.ownerCompanyName : null),
+        companyPhone:
+          row.companyPhone || (isCompanyOwner ? row.ownerCompanyPhone : null),
+        // Legacy alias kept so existing clients do not break.
+        assignmentStatus: row.driverLinkStatus,
+      };
+    }),
     pagination: {
       currentPage: numPage,
       limit: numLimit,
